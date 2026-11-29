@@ -431,6 +431,8 @@ A.createUser = function (b, u) {
   if (b.splitPct !== undefined && b.splitPct !== '') saveSplit(nu.id, b);
   return { user: pub(nu), tempPassword: '' };
 };
+A.setUserDre = function (b, u) { needAdmin(u); var x = user(b.userId); if (!x) Fail('User not found.'); var d = String(b.dre || '').replace(/\D/g, ''); if (d && d.length !== 8) Fail('Enter the 8-digit DRE #.'); x.dre = d; return { userId: x.id, dre: d }; };
+A.getUserDres = function (b, u) { var o = {}; DB.users.forEach(function (x) { if (u.role === 'admin' || x.id === u.id) o[x.id] = x.dre || ''; }); return { dres: o }; };
 A.updateUser = function (b, u) { needAdmin(u); var x = user(b.userId); if (!x) Fail('User not found.'); if (x.owner && !u.owner) Fail('Only the owner can edit this account.');
   var fn = mName(b.firstName, 'First name'), ln = mName(b.lastName, 'Last name'); x.firstName = fn; x.lastName = ln; x.name = fn + ' ' + ln; if (b.phone !== undefined) x.phone = String(b.phone).slice(0, 40);
   return { user: A.listUsers({}, u).filter(function (y) { return y.id === x.id; })[0] }; };
