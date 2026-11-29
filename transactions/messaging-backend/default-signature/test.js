@@ -1,8 +1,11 @@
 /* node test.js — loads the patched Messaging.gs with an in-memory sheet stub and checks the default signature. */
 'use strict';
 var assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-function sheet(rows) { return { getLastRow: function () { return rows.length; }, getLastColumn: function () { return rows[0].length; },
-  getRange: function (r, c, nr, nc) { return { getValues: function () { return rows.slice(r - 1, r - 1 + nr).map(function (x) { return x.slice(c - 1, c - 1 + nc); }); } }; } }; }
+function sheet(rows) { return { rows: rows, getLastRow: function () { return rows.length; }, getLastColumn: function () { return Math.max.apply(null, rows.map(function (x) { return x.length; })); },
+  getMaxColumns: function () { return this.getLastColumn(); }, insertColumnsAfter: function () {},
+  getRange: function (r, c, nr, nc) { nr = nr || 1; nc = nc || 1; return {
+    getValues: function () { return rows.slice(r - 1, r - 1 + nr).map(function (x) { var o = []; for (var j = 0; j < nc; j++) o.push(x[c - 1 + j] == null ? '' : x[c - 1 + j]); return o; }); },
+    setNumberFormat: function (f) { this.fmt = f; return this; }, setValue: function (v) { while (rows[r - 1].length < c) rows[r - 1].push(''); rows[r - 1][c - 1] = v; return this; } }; } }; }
 var users = [
   { id: 'U1', name: 'Enrique Esparza', email: 'enrique@enesmabroker.com', phone: '9095551234', active: '1', role: 'admin' },
   { id: 'U2', name: 'Lilia Amador', email: 'lilia@example.com', phone: '(909) 555-2222', active: '1', role: 'agent' },     // no DRE anywhere
@@ -25,11 +28,12 @@ var g = {
   crmLine_: function (v) { return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim(); },
   fail_: function (m) { throw new Error(m); }, nowIso_: function () { return '2026-11-29T00:00:00Z'; }, audit_: function () {},
   props_: function () { return { getProperty: function (k) { return props[k] || null; }, setProperty: function (k, v) { props[k] = v; } }; },
-  CacheService: (function () { var m = {}; return { getScriptCache: function () { return { get: function (k) { return m[k] || null; }, put: function (k, v) { m[k] = v; } }; } }; })(),
+  CacheService: (function () { var m = {}; return { getScriptCache: function () { return { get: function (k) { return m[k] || null; }, put: function (k, v) { m[k] = v; }, remove: function (k) { delete m[k]; } }; } }; })(),
   UrlFetchApp: { fetch: function () { throw new Error('offline'); } }, hasRole_: function (u, r) { return u.role === r; }
 };
 vm.createContext(g);
-vm.runInContext(fs.readFileSync(path.join(__dirname, process.env.MSG_GS ? process.env.MSG_GS : (require('fs').existsSync(path.join(__dirname, 'Messaging.gs')) ? 'Messaging.gs' : '../Messaging.gs')), 'utf8'), g);
+vm.runInContext(fs.readFileSync(path.join(__dirname, process.env.MSG_GS || (fs.existsSync(path.join(__dirname, 'Messaging.gs')) ? 'Messaging.gs' : '../Messaging.gs')), 'utf8'), g);
+users.forEach(function (u, i) { u._row = i + 2; });
 function lines(id) { return g.msgSigLines_(g.msgSignature_(id)); }
 
 // 1. Full data: name / phone / email / DRE# (leading zero restored), no ENESMA name, no office address.
@@ -38,6 +42,7 @@ assert.ok(!/ENESMA Realty|Haven Ave/.test(lines('U1')));
 assert.strictEqual(g.msgSignature_('U1').text, '- Enrique Esparza');
 assert.strictEqual(g.msgSigPub_('U1').saved, false);
 assert.strictEqual(g.msgSigPub_('U1').defaults.email.dre, '01926362');   // Signatures page prefill
+var sample1 = lines('U1'), sample3 = lines('U3');
 // 2. Missing DRE: no "DRE#" line at all.
 assert.strictEqual(lines('U2'), 'Lilia Amador\n909-555-2222\nlilia@example.com');
 // 3. Missing phone: phone line skipped; DRE found in AgentProfiles by email (case-insensitive).
@@ -65,5 +70,24 @@ assert.throws(function () { g.MSG_ACTIONS.msgSaveSignature({ user: { id: 'U2' },
 var r = g.msgSyncCompanyLenders_(true);
 assert.strictEqual(lenders.filter(function (l) { return l.id === 'LCO_berrios_U1'; })[0].nmls, '155795');
 assert.ok(r.updated >= 1);
+// 9. No address of any kind in a default signature (office or agent).
+users.forEach(function (u) { assert.ok(!/Haven Ave|Rancho|CA 9\d{4}|ENESMA Realty/i.test(g.msgSigLines_({ email: g.msgSignature_(u.id).defaults.email }))); });
+// 10. Admin sets DRE at onboarding / edit: written to the Users tab 'dre' column as text, used by the default signature at once.
+g.audit_ = function () {}; g.CTX = { cache: {} };
+var adminCtx = { user: users[0], role: 'admin', body: { userId: 'U2', dre: '02099999' } };
+assert.deepStrictEqual(JSON.parse(JSON.stringify(g.MSG_ACTIONS.setUserDre(adminCtx))), { userId: 'U2', dre: '02099999' });
+assert.strictEqual(usersTab[2][7], '02099999');
+sigs.splice(1);   // drop U2's saved signature from step 7 so the default shows
+assert.strictEqual(lines('U2'), 'Lilia Amador\n909-555-2222\nlilia@example.com\nDRE# 02099999');
+assert.throws(function () { g.MSG_ACTIONS.setUserDre({ user: users[0], role: 'admin', body: { userId: 'U2', dre: '' } }); }, /Enter the DRE #/);   // required for agents
+assert.throws(function () { g.MSG_ACTIONS.setUserDre({ user: users[0], role: 'admin', body: { userId: 'U2', dre: '123' } }); }, /8-digit/);
+assert.throws(function () { g.MSG_ACTIONS.setUserDre({ user: users[1], role: 'agent', body: { userId: 'U2', dre: '02099999' } }); }, /Admins only/);
+// Users tab without a dre column: the header is added after the last used column (core columns untouched).
+var bare = [['id', 'username', 'name', 'email', 'phone', 'role'], ['U3', 'pat@example.com', 'Pat', 'pat@example.com', '', 'agent']];
+tabs.Users = sheet(bare); g.TABLES.Users = ['id', 'username', 'name', 'email', 'phone', 'role', 'x1', 'x2'];
+users[2]._row = 2;
+g.MSG_ACTIONS.setUserDre({ user: users[0], role: 'admin', body: { userId: 'U3', dre: '01234567' } });
+assert.strictEqual(bare[0][8], 'dre'); assert.strictEqual(bare[1][8], '01234567'); assert.strictEqual(bare[1][5], 'agent');
+assert.strictEqual(JSON.parse(JSON.stringify(g.MSG_ACTIONS.getUserDres({ user: users[0], role: 'admin', body: {} }))).dres.U3, '01234567');
 console.log('default-signature tests: all passed');
-console.log('U1 default:\n' + lines('U1') + '\n\nU2 (no DRE, before saving):\n' + 'Lilia Amador\n909-555-2222\nlilia@example.com' + '\n\nU3 (no phone):\n' + lines('U3'));
+console.log('U1 default:\n' + sample1 + '\n\nU2 (no DRE, before saving):\n' + 'Lilia Amador\n909-555-2222\nlilia@example.com' + '\n\nU3 (no phone):\n' + sample3);
