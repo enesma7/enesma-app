@@ -1,5 +1,5 @@
 /**
- * ENESMA CRM messaging (1.9.0 + company templates, campaign blueprints, signatures). New file. Do not paste over Code.gs or Crm.gs.
+ * ENESMA CRM messaging (1.9.0 + company templates, campaign blueprints, signatures; default signature + DRE). New file. Do not paste over Code.gs or Crm.gs.
  * Uses ss_(), get_(), all_(), insert_(), update_(), TABLES, CTX, crmGate_, crmOwns_, crmIsAdmin_.
  * migrate190() only adds tabs and empty header cells. It never rewrites client rows.
  */
@@ -706,19 +706,74 @@ function msgFmtPhone_(p) {
   return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : crmLine_(p).slice(0, 40);
 }
 function msgUnq_(v) { var s = String(v == null ? '' : v); return /^'[=+\-@]/.test(s) ? s.slice(1) : s; }
-function msgDefaultTextSig_(name, phone) {
-  var s = '- ' + name + (phone ? ', ' + phone : '');
-  return s.length <= 60 ? s : ('- ' + name).slice(0, 60);
+/* Default text sign-off: the agent's name only (texts stay short). Unused 2nd argument kept for older callers. */
+function msgDefaultTextSig_(name) {
+  name = String(name || '').trim();
+  return name ? ('- ' + name).slice(0, 60) : '';
+}
+/* California DRE license: digits only. Sheets can drop the leading zero (01926362 -> 1926362), so 5-7 digits are padded to 8. */
+function msgCleanDre_(v) {
+  var d = String(v == null ? '' : v).replace(/\D/g, '').slice(0, 10);
+  return d.length >= 5 && d.length < 8 ? ('00000000' + d).slice(-8) : d;
+}
+/* The agent's DRE # comes from the brokerage roster: the 'dre' (or 'DRE #' / 'License') column of the Users tab, else the
+   AgentProfiles / Profiles / Roster / Agents tab of the Transaction Center spreadsheet, matched by user id or email.
+   Same data the Agent Hub public roster (publicAgents) shows. Read by header name only; nothing is written. */
+function msgDreHeader_(h) {
+  var k = String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return k === 'dre' || k === 'drenumber' || k === 'dreno' || k === 'license' || k === 'licensenumber' || k === 'agentdre';
+}
+function msgDreIndex_() {
+  var cache = CTX && CTX.cache ? CTX.cache : null;
+  if (cache && cache['msg:dre']) return cache['msg:dre'];
+  var sc = null, hit = null;   // 10-minute script cache so pages don't re-read the roster tabs on every request
+  try { sc = typeof CacheService !== 'undefined' ? CacheService.getScriptCache() : null; hit = sc ? sc.get('msg:dre:v1') : null; } catch (e0) { sc = null; }
+  if (hit) { try { var parsed = JSON.parse(hit); if (cache) cache['msg:dre'] = parsed; return parsed; } catch (e1) {} }
+  var out = { byId: {}, byEmail: {} }, ss = null;
+  try { ss = ss_(); } catch (e) { ss = null; }
+  ['Users', 'AgentProfiles', 'Profiles', 'Roster', 'Agents'].forEach(function (name) {
+    var sh = ss ? ss.getSheetByName(name) : null;
+    if (!sh || sh.getLastRow() < 2) return;
+    var vals = sh.getRange(1, 1, sh.getLastRow(), Math.max(1, sh.getLastColumn())).getValues(), head = vals[0], di = -1, ii = -1, ei = -1, c, r;
+    for (c = 0; c < head.length; c++) {
+      var k = String(head[c] == null ? '' : head[c]).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      if (di < 0 && msgDreHeader_(head[c])) di = c;
+      if (ii < 0 && (k === 'id' || k === 'userid')) ii = c;
+      if (ei < 0 && (k === 'email' || k === 'emailaddress')) ei = c;
+    }
+    if (di < 0) return;
+    for (r = 1; r < vals.length; r++) {
+      var dre = msgCleanDre_(vals[r][di]);
+      if (!dre) continue;
+      var id = ii >= 0 ? String(vals[r][ii] || '').trim() : '', em = ei >= 0 ? String(vals[r][ei] || '').trim().toLowerCase() : '';
+      if (id && !out.byId[id]) out.byId[id] = dre;      // the Users tab is read first, so it wins
+      if (em && !out.byEmail[em]) out.byEmail[em] = dre;
+    }
+  });
+  if (cache) cache['msg:dre'] = out;
+  try { if (sc) sc.put('msg:dre:v1', JSON.stringify(out), 600); } catch (e2) {}
+  return out;
+}
+function msgUserDre_(userId) {
+  var u = userId ? get_('Users', userId) : null;
+  if (!u) return '';
+  var ix = msgDreIndex_();
+  return ix.byId[String(u.id)] || ix.byEmail[String(u.email || '').trim().toLowerCase()] || ix.byEmail[String(u.username || '').trim().toLowerCase()] || '';
+}
+/* Default email signature (used until the agent saves their own): name / phone / email / DRE#. A missing value is left out. */
+function msgDefaultEmailSig_(userId) {
+  var u = get_('Users', userId) || {};
+  return { name: msgUserName_(userId), title: '', phone: msgFmtPhone_(u.phone), email: String(u.email || '').trim(), dre: msgUserDre_(userId), website: '' };
 }
 function msgSigRow_(userId) { return all_('MsgSignatures').filter(function (s) { return s.userId === userId; })[0] || null; }
 function msgSignature_(userId) {
   var cache = CTX && CTX.cache ? CTX.cache : null, ck = 'sig:' + userId;
   if (cache && cache[ck]) return cache[ck];
-  var u = get_('Users', userId) || {}, row = msgSigRow_(userId);
-  var def = { name: msgUserName_(userId), title: '', phone: msgFmtPhone_(u.phone), email: String(u.email || '').trim(), website: '' };
-  var e = row && row.emailSig && typeof row.emailSig === 'object' ? row.emailSig : def;
-  var email = { name: msgUnq_(e.name || ''), title: msgUnq_(e.title || ''), phone: msgUnq_(e.phone || ''), email: msgUnq_(e.email || ''), website: msgUnq_(e.website || '') };
-  var out = { email: email, text: row ? msgUnq_(row.textSig) : msgDefaultTextSig_(def.name, def.phone), imageUrl: row ? String(row.imageUrl || '') : '', saved: !!row, defaults: { email: def, text: msgDefaultTextSig_(def.name, def.phone) } };
+  var row = msgSigRow_(userId);
+  var def = msgDefaultEmailSig_(userId), defText = msgDefaultTextSig_(def.name);
+  var e = row && row.emailSig && typeof row.emailSig === 'object' ? row.emailSig : def;   // a saved signature is used exactly as saved
+  var email = { name: msgUnq_(e.name || ''), title: msgUnq_(e.title || ''), phone: msgUnq_(e.phone || ''), email: msgUnq_(e.email || ''), dre: msgCleanDre_(msgUnq_(e.dre || '')), website: msgUnq_(e.website || '') };
+  var out = { email: email, text: row ? msgUnq_(row.textSig) : defText, imageUrl: row ? String(row.imageUrl || '') : '', saved: !!row, defaults: { email: def, text: defText } };
   if (cache) cache[ck] = out;
   return out;
 }
@@ -735,7 +790,7 @@ function msgFields_(userId, c, x, channel) {
 }
 function msgSigLines_(sig) {
   var e = sig.email || {};
-  return [e.name, e.title, e.phone, e.email, e.website].map(function (v) { return String(v || '').trim(); }).filter(Boolean).join('\n');
+  return [e.name, e.title, e.phone, e.email, e.dre ? 'DRE# ' + e.dre : '', e.website].map(function (v) { return String(v || '').trim(); }).filter(Boolean).join('\n');
 }
 /* Email body + signature block (above the unsubscribe footer). A closing like "Best regards," keeps the name on the next line. */
 function msgWithSig_(userId, body) {
@@ -751,6 +806,7 @@ function msgSigHtml_(sig) {
   if (e.title) bits.push(msgEsc_(e.title));
   if (e.phone) bits.push('<a href="tel:' + msgEsc_(String(e.phone).replace(/[^\d+]/g, '')) + '" style="color:#111;text-decoration:none">' + msgEsc_(e.phone) + '</a>');
   if (e.email) bits.push('<a href="mailto:' + msgEsc_(e.email) + '" style="color:#111">' + msgEsc_(e.email) + '</a>');
+  if (e.dre) bits.push('DRE# ' + msgEsc_(e.dre));
   if (e.website) { var url = /^https?:\/\//i.test(e.website) ? e.website : 'https://' + e.website; bits.push('<a href="' + msgEsc_(url) + '" style="color:#9A0007">' + msgEsc_(e.website.replace(/^https?:\/\//i, '')) + '</a>'); }
   var img = sig.imageUrl ? '<div style="margin-top:8px"><img src="' + msgEsc_(sig.imageUrl) + '" alt="' + msgEsc_(e.name || '') + '" style="display:block;max-width:300px;height:auto;border:0"></div>' : '';
   return '<div style="border-left:3px solid #D5BE87;padding-left:10px;margin:4px 0">' + bits.join('<br>') + img + '</div>';
@@ -763,11 +819,12 @@ function msgHtml_(userId, text) {
   return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + html + '</div>';
 }
 
-/* Signature: email block (name, title, phone, email, website + one image) and a short text signature for {{signature}}. */
+/* Signature: email block (name, title, phone, email, DRE #, website + one image) and a short text signature for {{signature}}. */
 MSG_ACTIONS.msgSaveSignature = function (ctx) {
   msgReady_();
   var b = ctx.body || {}, u = ctx.user.id, row = msgSigRow_(u), e = b.email || {}, warn = '';
-  var email = { name: crmLine_(e.name).slice(0, 80), title: crmLine_(e.title).slice(0, 80), phone: crmLine_(e.phone).slice(0, 40), email: crmLine_(e.email).slice(0, 120), website: crmLine_(e.website).slice(0, 120) };
+  var email = { name: crmLine_(e.name).slice(0, 80), title: crmLine_(e.title).slice(0, 80), phone: crmLine_(e.phone).slice(0, 40), email: crmLine_(e.email).slice(0, 120), dre: msgCleanDre_(crmLine_(e.dre)), website: crmLine_(e.website).slice(0, 120) };
+  if (crmLine_(e.dre) && !email.dre) fail_('Check the DRE #.');
   if (email.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.email)) fail_('Check the signature email.');
   if (email.website && !/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/[^\s]*)?$/i.test(email.website)) fail_('Check the website.');
   var text = crmLine_(b.text);
@@ -956,7 +1013,7 @@ MSG_ACTIONS.msgDeleteItem = function (ctx) {
    source is removed. Runs from seedCompanyMessaging, and at most every 6 hours when someone opens messaging. */
 var MSG_COMPANY_LENDERS_ = [
   { key: 'mirabal', name: 'Eileen Mirabal', company: 'Exclusive Mortgage Company', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', notes: 'Company lender (Agent Hub Partners). eileenmiraballoans.com' },
-  { key: 'berrios', name: 'Mike Berrios', company: 'Integrity Home Finance', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '', notes: 'Company lender (Agent Hub Partners). Team: Jorge Merlos 213-718-1696.' }
+  { key: 'berrios', name: 'Mike Berrios', company: 'Integrity Home Finance', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '155795', notes: 'Company lender (Agent Hub Partners). Team: Jorge Merlos 213-718-1696.' }
 ];
 function msgPartnerLenders_() {
   var url = props_().getProperty('MSG_PARTNERS_URL') || 'https://app.enesmarealty.com/hub/partners.json';
@@ -1007,6 +1064,18 @@ function msgSyncCompanyLenders_(force) {
   });
   if (added || updated || removed) audit_('msg_company_lenders_synced', '', '', { added: added, updated: updated, removed: removed, source: src === MSG_COMPANY_LENDERS_ ? 'builtin' : 'partners' });
   return { added: added, updated: updated, removed: removed, lenders: Object.keys(keys).length };
+}
+/** Editor check after the "Default signature + DRE" update: re-syncs the company lenders (fills Mike Berrios's NMLS on every
+    agent's copy) and logs each active user's default signature lines (name / phone / email / DRE#). Changes no signature. */
+function checkDefaultSignatures() {
+  CTX = CTX || { body: {}, user: null, cache: {} };
+  var lenders = msgSyncCompanyLenders_(true);
+  Logger.log('Company lenders: ' + JSON.stringify(lenders));
+  all_('Users').filter(function (u) { return u.active === '1'; }).forEach(function (u) {
+    var s = msgSignature_(u.id);
+    Logger.log((u.name || u.email) + (s.saved ? ' (own saved signature, unchanged)' : '') + ' | default: ' + msgSigLines_({ email: s.defaults.email }).replace(/\n/g, ' / ') + ' | text: ' + s.defaults.text);
+  });
+  return { lenders: lenders };
 }
 /** Editor entry point (also run by seedCompanyMessaging). */
 function syncCompanyLenders() { CTX = CTX || { body: {}, user: null, cache: {} }; return msgSyncCompanyLenders_(true); }
