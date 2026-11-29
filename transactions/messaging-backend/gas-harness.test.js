@@ -407,7 +407,7 @@ sandbox.update_('Users', sandbox.get_('Users', 'U2'), { phone: '(951) 555-0100' 
 sandbox.CTX.cache = {};
 var sms = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: false, body: 'Hi {{first_name}}, this is {{agent_name}} at {{agent_phone}}. {{signature}}', includeIds: ['C2'], groupIds: ['G1'] });
 assert.strictEqual(sms.ok, true, sms.error);
-assert.ok(/this is .+ at 951-555-0100\. - .+, 951-555-0100$/.test(sms.data.rows[0].body), sms.data.rows[0].body);
+assert.ok(/this is .+ at 951-555-0100\. - U2$/.test(sms.data.rows[0].body), sms.data.rows[0].body);   // default text sign-off = name only (V28)
 var em = call(agentTok, { action: 'msgPreview', channel: 'email', bulk: true, subject: 'Hi', body: 'Hello {{first_name}},\n\nBest regards,', groupIds: ['G1'] });
 assert.strictEqual(em.ok, true, em.error);
 var eb = em.data.rows[0].body;
@@ -523,7 +523,7 @@ var syncA = sandbox.syncCompanyLenders();
 assert.strictEqual(syncA.lenders, 2);
 var coRows = sandbox.all_('CRM_Lenders').filter(function (l) { return /^LCO_/.test(l.id) && l.deleted !== '1'; });
 assert.ok(coRows.some(function (l) { return l.ownerId === 'U2' && l.name === 'Eileen Mirabal' && l.nmls === '1587467' && l.email === 'eileen@yourlendingteam.net'; }));
-assert.ok(coRows.some(function (l) { return l.ownerId === 'U1' && l.name === 'Mike Berrios' && l.company === 'Integrity Home Finance' && l.nmls === ''; }));
+assert.ok(coRows.some(function (l) { return l.ownerId === 'U1' && l.name === 'Mike Berrios' && l.company === 'Integrity Home Finance' && l.nmls === '155795'; }));
 assert.strictEqual(sandbox.syncCompanyLenders().added, 0, 'idempotent');
 var mine = sandbox.get_('CRM_Lenders', 'LCO_mirabal_U2');
 sandbox.update_('CRM_Lenders', mine, { phone: '000-000-0000', deleted: '1' });
@@ -531,5 +531,69 @@ var syncB = sandbox.syncCompanyLenders();
 assert.strictEqual(syncB.updated, 1);
 assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_mirabal_U2').deleted, '');
 assert.ok(/362.?6087/.test(sandbox.get_('CRM_Lenders', 'LCO_mirabal_U2').phone));
+
+// "All agents" lenders (admin): a company lender in every roster, admin-only edits, safe for older frontends
+assert.ok(call('', { action: 'ping' }).data.features.indexOf('crm_lender_all') >= 0, 'ping advertises crm_lender_all');
+var allL = { name: 'Dana Loans', company: 'Acme Mortgage', phone: '9095550123', email: 'Dana@Acme.test', nmls: 'NMLS 445566', notes: 'Preferred FHA' };
+var agAll = failCall(agentTok, { action: 'crmSaveLender', ownerId: '*', lender: allL });
+assert.strictEqual(agAll.code, 'FORBIDDEN', 'agents cannot add for all agents');
+assert.ok(!sandbox.all_('CRM_Lenders').some(function (l) { return l.name === 'Dana Loans'; }), 'nothing written for the agent');
+var mkAll = call(adminTok, { action: 'crmSaveLender', ownerId: '*', lender: allL });
+assert.strictEqual(mkAll.ok, true, mkAll.error);
+assert.strictEqual(mkAll.data.allAgents, true);
+var allKey = mkAll.data.key;
+assert.ok(/^all-[a-z0-9]{10}$/.test(allKey), allKey);
+assert.strictEqual(mkAll.data.lender.id, 'LCO_' + allKey + '_U1', 'returns the admin copy');
+['U1', 'U2'].forEach(function (u) {
+  var r = sandbox.get_('CRM_Lenders', 'LCO_' + allKey + '_' + u);
+  assert.ok(r && r.deleted !== '1' && r.ownerId === u, 'copy for ' + u);
+  assert.strictEqual(r.email, 'dana@acme.test'); assert.strictEqual(r.nmls, '445566'); assert.strictEqual(r.phone, '909-555-0123'); assert.strictEqual(r.createdBy, 'company');
+});
+['Transactions', 'Items', 'Documents', 'Notes', 'CRM_Feeds', 'Teams', 'Goals'].forEach(function (n) { try { sandbox.ensureSheet_(n); } catch (e) { } });
+if (typeof sandbox.crmBirthdayReady_ !== 'function') sandbox.crmBirthdayReady_ = function () { return false; };   // older Crm.gs copies
+var agBoot = call(agentTok, { action: 'crmBoot' });
+assert.strictEqual(agBoot.ok, true, agBoot.error);
+assert.ok(agBoot.data.lenders.some(function (l) { return l.id === 'LCO_' + allKey + '_U2'; }), 'agent sees it in crmBoot');
+assert.ok(!agBoot.data.lenders.some(function (l) { return l.id === 'LCO_' + allKey + '_U1'; }), 'agent sees only their own copy');
+assert.strictEqual(failCall(adminTok, { action: 'crmSaveLender', ownerId: '*', lender: { name: 'dana loans', company: 'ACME MORTGAGE' } }).code, 'DUPLICATE');
+assert.strictEqual(failCall(adminTok, { action: 'crmSaveLender', ownerId: '*', lender: { name: 'Eileen Mirabal', company: 'Exclusive Mortgage Company' } }).code, 'DUPLICATE', 'Partners lender is already for all');
+assert.strictEqual(failCall(adminTok, { action: 'crmSaveLender', ownerId: '*', lender: { name: '' } }).message, 'Lender name is required.');
+// agents can't change or remove any company copy; admins can't change Partners ones here
+assert.strictEqual(failCall(agentTok, { action: 'crmSaveLender', id: 'LCO_' + allKey + '_U2', lender: Object.assign({}, allL, { phone: '9095550999' }) }).code, 'FORBIDDEN');
+assert.strictEqual(failCall(agentTok, { action: 'crmDeleteLender', id: 'LCO_' + allKey + '_U2' }).code, 'FORBIDDEN');
+assert.strictEqual(failCall(agentTok, { action: 'crmSaveLender', id: 'LCO_mirabal_U2', lender: { name: 'Hacked' } }).code, 'FORBIDDEN');
+assert.strictEqual(failCall(agentTok, { action: 'crmDeleteLender', id: 'LCO_mirabal_U2' }).code, 'FORBIDDEN');
+assert.strictEqual(failCall(adminTok, { action: 'crmSaveLender', id: 'LCO_mirabal_U2', lender: { name: 'Eileen X' } }).code, 'FORBIDDEN');
+assert.strictEqual(failCall(adminTok, { action: 'crmDeleteLender', id: 'LCO_berrios_U1' }).code, 'FORBIDDEN');
+assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_' + allKey + '_U2').phone, '909-555-0123', 'unchanged');
+assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_mirabal_U2').deleted, '', 'Partners copy kept');
+// an agent added later gets it on the next sync (same path as the Partners lenders)
+addUser('U3', 'agent', 'new.agent@enesmarealty.com');
+sandbox.CTX.cache = {};
+sandbox.syncCompanyLenders();
+assert.ok(sandbox.get_('CRM_Lenders', 'LCO_' + allKey + '_U3'), 'new agent got the all-agents lender');
+assert.ok(sandbox.get_('CRM_Lenders', 'LCO_mirabal_U3'), 'and the Partners ones');
+// admin edit applies to every copy
+var edAll = call(adminTok, { action: 'crmSaveLender', id: 'LCO_' + allKey + '_U2', lender: Object.assign({}, allL, { phone: '909-555-0999' }) });
+assert.strictEqual(edAll.ok, true, edAll.error);
+['U1', 'U2', 'U3'].forEach(function (u) { assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_' + allKey + '_' + u).phone, '909-555-0999'); });
+// per-agent lenders still work exactly as before
+var own = call(adminTok, { action: 'crmSaveLender', ownerId: 'U2', lender: { name: 'Solo Lender', company: 'Own Co' } });
+assert.strictEqual(own.ok, true, own.error);
+assert.strictEqual(own.data.lender.ownerId, 'U2'); assert.ok(!/^LCO_/.test(own.data.lender.id)); assert.ok(!own.data.allAgents);
+var ownEd = call(agentTok, { action: 'crmSaveLender', id: own.data.lender.id, lender: { name: 'Solo Lender', company: 'Own Co', phone: '9095550111' } });
+assert.strictEqual(ownEd.ok, true, ownEd.error);
+assert.strictEqual(call(agentTok, { action: 'crmDeleteLender', id: own.data.lender.id }).ok, true);
+// admin removes it: every copy soft-deleted, clients that had it show no lender, nothing comes back on sync
+sandbox.update_('CRM_Clients', sandbox.get_('CRM_Clients', 'C2'), { lenderId: 'LCO_' + allKey + '_U2' });
+var rmAll = call(adminTok, { action: 'crmDeleteLender', id: 'LCO_' + allKey + '_U1' });
+assert.strictEqual(rmAll.ok, true, rmAll.error);
+assert.strictEqual(rmAll.data.cleared, 1);
+assert.strictEqual(sandbox.get_('CRM_Clients', 'C2').lenderId, '');
+['U1', 'U2', 'U3'].forEach(function (u) { assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_' + allKey + '_' + u).deleted, '1'); });
+sandbox.syncCompanyLenders();
+assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_' + allKey + '_U2').deleted, '1', 'stays removed');
+assert.strictEqual(sandbox.get_('CRM_Lenders', 'LCO_mirabal_U2').deleted, '', 'Partners lenders untouched');
+assert.ok(!fetches.some(function (f) { return /relay|workers\.dev|mail/i.test(f.url) && /dana|acme/i.test(JSON.stringify(f.opt || {})); }), 'no email for an all-agents lender');
 
 console.log('gas harness ok');

@@ -1,5 +1,5 @@
 /**
- * ENESMA CRM messaging (1.9.0 + company templates, campaign blueprints, signatures; default signature + DRE). New file. Do not paste over Code.gs or Crm.gs.
+ * ENESMA CRM messaging (1.9.0 + company templates, campaign blueprints, signatures; default signature + DRE; lender email CC; all-agents lenders). New file. Do not paste over Code.gs or Crm.gs.
  * Uses ss_(), get_(), all_(), insert_(), update_(), TABLES, CTX, crmGate_, crmOwns_, crmIsAdmin_.
  * migrate190() only adds tabs and empty header cells. It never rewrites client rows.
  */
@@ -28,7 +28,7 @@ var MSG_CANON_ = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName'
   if (typeof JSON_COLS !== 'undefined') { JSON_COLS.fallbacks = true; JSON_COLS.filter = true; JSON_COLS.config = true; JSON_COLS.steps = true; JSON_COLS.emailSig = true; }
 })();
 
-function messagingFeatures_() { return ['messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'messaging_company', 'messaging_blueprints', 'messaging_signatures', 'crm_lender_email']; }
+function messagingFeatures_() { return ['messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'messaging_company', 'messaging_blueprints', 'messaging_signatures', 'crm_lender_email', 'crm_lender_all']; }
 
 function migrate190() {
   CTX = CTX || { body: {}, user: null, cache: {} };
@@ -124,7 +124,11 @@ function msgOpen_(token) {
   }
   return Utilities.newBlob(out).getDataAsString();
 }
-function msgCanon_(o) { var s = MSG_CANON_.map(function (k) { return o[k] == null ? '' : String(o[k]); }).join('\n'); return o.html ? s + '\n' + String(o.html) : s; }
+function msgCanon_(o) {
+  var s = MSG_CANON_.map(function (k) { return o[k] == null ? '' : String(o[k]); }).join('\n');
+  if (o.cc != null && String(o.cc) !== '') s += '\ncc:' + String(o.cc);   // optional CC (relay 1.1.0+), signed only when present
+  return o.html ? s + '\n' + String(o.html) : s;
+}
 function msgRelaySig_(text) { return bytesToB64_(msgHmacBytes_(text, props_().getProperty('MSG_RELAY_KEY'))); }
 
 function msgExtra_(id) {
@@ -631,6 +635,8 @@ function msgRelaySend_(conn, password, mail) {
   var cfg = conn.config || {}, port = Number(cfg.port) === 587 ? 587 : 465;
   var body = { ts: String(Date.now()), host: cfg.host || '', port: String(port), secure: port === 587 ? 'starttls' : 'tls', username: conn.sender, from: mail.from, fromName: mail.fromName || msgUserName_(conn.userId), to: mail.to, subject: mail.subject || '', text: mail.text || '', password: password };
   if (mail.html && props_().getProperty('MSG_RELAY_HTML') === '1') body.html = String(mail.html);
+  var cc = msgCcList_(mail.cc, mail.to);   // optional: one email, To + Cc (needs relay 1.1.0)
+  if (cc.length) body.cc = cc.join(',');
   if (!password) fail_('Your saved mailbox password could not be read. Tap Reconnect on the Mailbox card and paste the app password again.', 'SETUP');
   body.sig = msgRelaySig_(msgCanon_(body));
   var res;
@@ -648,7 +654,19 @@ function msgRelaySend_(conn, password, mail) {
     else if (res.getResponseCode() === 401) err = 'The mail relay rejected the server key (admin: check MSG_RELAY_KEY).';
     fail_(err || ('The mailbox did not accept the message (relay ' + res.getResponseCode() + ').'), 'UPSTREAM');
   }
-  return { id: json.id || '' };
+  return { id: json.id || '', cc: json.cc || [] };
+}
+/* Optional CC list for msgRelaySend_: valid addresses only, lower-cased, no duplicates, never the To address or a
+   blocked one, at most 5. Missing/empty gives [] (the request then carries no cc at all). */
+function msgCcList_(cc, to) {
+  var raw = Array.isArray(cc) ? cc : String(cc == null ? '' : cc).split(/[,;]/), seen = {}, out = [];
+  seen[msgMail_(to)] = 1;
+  raw.forEach(function (a) {
+    var e = msgMail_(a);
+    if (!e || !/^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/.test(e) || seen[e] || msgBlockedSender_(e)) return;
+    seen[e] = 1; out.push(e);
+  });
+  return out.slice(0, 5);
 }
 
 /* Inbound text from Twilio, forwarded by the relay Worker. Public action: add msgTwilioInbound to PUBLIC_ACTIONS in Code.gs.
@@ -1052,7 +1070,8 @@ MSG_ACTIONS.msgDeleteItem = function (ctx) {
    Source of truth: the Agent Hub Partners data (hub/partners.json on the app site; script property MSG_PARTNERS_URL
    overrides the address). If that cannot be read, the built-in copy below (taken from the same Partners cards) is used.
    A sync re-applies the source: edits to a company row are put back, a removed one returns, a lender dropped from the
-   source is removed. Runs from seedCompanyMessaging, and at most every 6 hours when someone opens messaging. */
+   source is removed. Runs from seedCompanyMessaging, and at most every 6 hours when someone opens messaging.
+   Admins can also add a lender for "All agents" from the app (see msgSaveAllLender_ below): it joins this same source. */
 var MSG_COMPANY_LENDERS_ = [
   { key: 'mirabal', name: 'Eileen Mirabal', company: 'Exclusive Mortgage Company', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', notes: 'Company lender (Agent Hub Partners). eileenmiraballoans.com' },
   { key: 'berrios', name: 'Mike Berrios', company: 'Integrity Home Finance', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '155795', notes: 'Company lender (Agent Hub Partners). Team: Jorge Merlos 213-718-1696.' }
@@ -1081,7 +1100,7 @@ function msgSyncCompanyLenders_(force) {
   var p = props_(), last = Number(p.getProperty('MSG_CO_LENDERS_AT') || 0);
   if (!force && Date.now() - last < 6 * 3600000) return { skipped: 'recent' };
   p.setProperty('MSG_CO_LENDERS_AT', String(Date.now()));
-  var src = msgPartnerLenders_(), keys = {}, now = nowIso_(), added = 0, updated = 0, removed = 0;
+  var partners = msgPartnerLenders_(), src = msgCoLenderSource_(partners), keys = {}, now = nowIso_(), added = 0, updated = 0, removed = 0;
   src.forEach(function (l) { keys[String(l.key)] = msgCleanCoLender_(l); });
   var users = all_('Users').filter(function (u) { return u.active === '1' && (u.role === 'admin' || (typeof hasRole_ === 'function' ? hasRole_(u, 'agent') : u.role === 'agent')); });
   var rows = all_('CRM_Lenders'), byId = {};
@@ -1104,14 +1123,115 @@ function msgSyncCompanyLenders_(force) {
     var m = String(r.id).match(/^LCO_([a-z0-9_-]+?)_([^_]+)$/);
     if (m && !keys[m[1]] && r.deleted !== '1') { update_('CRM_Lenders', r, { deleted: '1', deletedAt: now, deletedBy: 'company' }); removed++; }
   });
-  if (added || updated || removed) audit_('msg_company_lenders_synced', '', '', { added: added, updated: updated, removed: removed, source: src === MSG_COMPANY_LENDERS_ ? 'builtin' : 'partners' });
+  if (added || updated || removed) audit_('msg_company_lenders_synced', '', '', { added: added, updated: updated, removed: removed, source: partners === MSG_COMPANY_LENDERS_ ? 'builtin' : 'partners', allAgents: src.length - partners.length });
   return { added: added, updated: updated, removed: removed, lenders: Object.keys(keys).length };
 }
+/* ============================== "All agents" lenders (admin) ==============================
+   An admin picks "All agents" when adding a lender: it becomes a company lender like the Partners ones (a read-only
+   LCO_<key>_<userId> copy in every agent's and admin's roster, agents added later included, via msgSyncCompanyLenders_).
+   Kept in script properties, one per lender (MSG_CO_LENDER_<key>) plus an index (MSG_CO_LENDERS_ALL), keys "all-xxxxxxxxxx".
+   Only an admin can add, edit or remove one. Partners-page company lenders stay read-only here (edited on the Partners page).
+   Agents can't edit or remove any company copy. */
+var MSG_ALL_LENDER_MAX_ = 25;
+/* Same test the CRM uses (an admin, in the admin view). */
+function msgLenderAdmin_(ctx) { return typeof crmIsAdmin_ === 'function' ? crmIsAdmin_(ctx) : msgCompanyAdmin_(ctx); }
+function msgAllLenderKeys_() {
+  try { var k = JSON.parse(props_().getProperty('MSG_CO_LENDERS_ALL') || '[]'); return Array.isArray(k) ? k.filter(function (x) { return /^all-[a-z0-9]{4,20}$/.test(String(x)); }) : []; }
+  catch (e) { return []; }
+}
+function msgAllLenders_() {
+  var p = props_(), out = [];
+  msgAllLenderKeys_().forEach(function (k) {
+    try { var l = JSON.parse(p.getProperty('MSG_CO_LENDER_' + k) || 'null'); if (l && String(l.name || '').trim()) { l.key = k; out.push(l); } } catch (e) { }
+  });
+  return out;
+}
+/** Partners lenders + the admin's "All agents" lenders (a key or name|company already in the Partners list wins). */
+function msgCoLenderSource_(partners) {
+  var seen = {}, nk = function (l) { return String(l.name || '').trim().toLowerCase() + '|' + String(l.company || '').trim().toLowerCase(); };
+  var out = (partners || []).slice();
+  out.forEach(function (l) { seen[String(l.key)] = 1; seen[nk(l)] = 1; });
+  msgAllLenders_().forEach(function (l) { if (!seen[l.key] && !seen[nk(l)]) { seen[l.key] = 1; seen[nk(l)] = 1; out.push(l); } });
+  return out;
+}
+function msgCoKeyOf_(id) { var m = String(id || '').match(/^LCO_([a-z0-9_-]+?)_([^_]+)$/); return m ? m[1] : ''; }
+function msgIsAllKey_(k) { return msgAllLenderKeys_().indexOf(k) >= 0; }
+function msgAllLenderClean_(src) {
+  var r = crmCleanLender_(src || {}, false);
+  if (r.errors.length) fail_(r.errors[0]);
+  return r.l;
+}
+function msgAllLenderDupCheck_(f, exceptKey) {
+  var k = crmLenderKey_(f.name, f.company);
+  var hit = msgCoLenderSource_(msgPartnerLenders_()).filter(function (l) { return l.key !== exceptKey && crmLenderKey_(l.name, l.company) === k; })[0];
+  if (hit) fail_(hit.name + (hit.company ? ' (' + hit.company + ')' : '') + ' is already a company lender for all agents.', 'DUPLICATE');
+}
+function msgAllLenderPut_(key, f, ctx, isNew) {
+  var p = props_(), now = nowIso_(), prev = null;
+  try { prev = JSON.parse(p.getProperty('MSG_CO_LENDER_' + key) || 'null'); } catch (e) { }
+  var rec = { name: f.name, company: f.company, phone: f.phone, email: f.email, nmls: f.nmls, notes: f.notes,
+    addedBy: (prev && prev.addedBy) || ctx.user.id, addedAt: (prev && prev.addedAt) || now, updatedBy: ctx.user.id, updatedAt: now };
+  p.setProperty('MSG_CO_LENDER_' + key, JSON.stringify(rec));
+  if (isNew) { var ks = msgAllLenderKeys_(); ks.push(key); p.setProperty('MSG_CO_LENDERS_ALL', JSON.stringify(ks)); }
+}
+/** The caller's own copy (admin roster) of a company lender, or the first live copy, as the app's lender shape. */
+function msgAllLenderOut_(ctx, key) {
+  var rows = all_('CRM_Lenders').filter(function (r) { return r.deleted !== '1' && msgCoKeyOf_(r.id) === key; });
+  var mine = rows.filter(function (r) { return r.ownerId === ctx.user.id; })[0] || rows[0];
+  return mine ? crmLenderOut_(mine, ctx, usersById_()) : null;
+}
+function msgSaveAllLender_(ctx) {
+  if (!msgLenderAdmin_(ctx)) fail_('Only an admin can add a lender for all agents.', 'FORBIDDEN');
+  if (!crmLendersReady_()) fail_('Lenders are not set up yet. Ask the admin to run migrateV143.', 'SETUP');
+  var f = msgAllLenderClean_(ctx.body.lender);
+  if (msgAllLenderKeys_().length >= MSG_ALL_LENDER_MAX_) fail_('At most ' + MSG_ALL_LENDER_MAX_ + ' lenders for all agents.');
+  msgAllLenderDupCheck_(f, '');
+  var key = 'all-' + String(Utilities.getUuid()).replace(/[^a-f0-9]/gi, '').slice(0, 10).toLowerCase();
+  msgAllLenderPut_(key, f, ctx, true);
+  var sync = msgSyncCompanyLenders_(true);
+  audit_('crm_lender_all_added', '', '', { key: key, added: sync.added || 0 });
+  return { lender: msgAllLenderOut_(ctx, key), allAgents: true, key: key, sync: sync };
+}
+MSG_ACTIONS.crmSaveLender = function (ctx) {
+  if (typeof CRM_ACTIONS === 'undefined' || typeof CRM_ACTIONS.crmSaveLender !== 'function') fail_('Unknown action', 'BAD_REQUEST');
+  var b = ctx.body || {};
+  if (!b.id && String(b.ownerId || '') === '*') return msgSaveAllLender_(ctx);
+  var key = b.id ? msgCoKeyOf_(b.id) : '';
+  if (key) {
+    if (!msgLenderAdmin_(ctx)) fail_('Only an admin can change a company lender.', 'FORBIDDEN');
+    if (!msgIsAllKey_(key)) fail_('This company lender comes from the Agent Hub Partners page. Change it there.', 'FORBIDDEN');
+    var f = msgAllLenderClean_(b.lender);
+    msgAllLenderDupCheck_(f, key);
+    msgAllLenderPut_(key, f, ctx, false);
+    var sync = msgSyncCompanyLenders_(true);
+    audit_('crm_lender_all_updated', '', '', { key: key, updated: sync.updated || 0 });
+    return { lender: msgAllLenderOut_(ctx, key), allAgents: true, key: key, sync: sync };
+  }
+  return CRM_ACTIONS.crmSaveLender(ctx);
+};
+MSG_ACTIONS.crmDeleteLender = function (ctx) {
+  if (typeof CRM_ACTIONS === 'undefined' || typeof CRM_ACTIONS.crmDeleteLender !== 'function') fail_('Unknown action', 'BAD_REQUEST');
+  var key = msgCoKeyOf_((ctx.body || {}).id);
+  if (!key) return CRM_ACTIONS.crmDeleteLender(ctx);
+  if (!msgLenderAdmin_(ctx)) fail_('Only an admin can remove a company lender.', 'FORBIDDEN');
+  if (!msgIsAllKey_(key)) fail_('This company lender comes from the Agent Hub Partners page. Remove it there.', 'FORBIDDEN');
+  var p = props_();
+  p.setProperty('MSG_CO_LENDERS_ALL', JSON.stringify(msgAllLenderKeys_().filter(function (k) { return k !== key; })));
+  if (typeof p.deleteProperty === 'function') p.deleteProperty('MSG_CO_LENDER_' + key); else p.setProperty('MSG_CO_LENDER_' + key, '');
+  var sync = msgSyncCompanyLenders_(true);   // soft-deletes every LCO_<key>_* copy
+  var ids = {}; all_('CRM_Lenders').forEach(function (r) { if (msgCoKeyOf_(r.id) === key) ids[r.id] = r.ownerId; });
+  var now = nowIso_(), cleared = 0;
+  all_('CRM_Clients').forEach(function (c) {
+    if (c.lenderId && ids[c.lenderId] !== undefined && c.ownerId === ids[c.lenderId]) { update_('CRM_Clients', c, { lenderId: '', updatedAt: now, updatedBy: ctx.user.id }); cleared++; }
+  });
+  audit_('crm_lender_all_removed', '', '', { key: key, removed: sync.removed || 0, clientsCleared: cleared });
+  return { cleared: cleared, allAgents: true };
+};
 /* ============================== lender assignment email ==============================
    When a client is saved with a NEW lender (first assignment or a switch; an unchanged re-save sends nothing), the person
    who saved it emails that lender once from their own connected mailbox: "A lead has been assigned to you by <agent>",
-   with the client's name, phone, email, type and latest note, and their signature. A separate copy goes to the agent's
-   own email (the mail relay sends to one address per message, so this stands in for a CC). Logged in the client's
+   with the client's name, phone, email, type and latest note, and their signature. One email: To = the lender,
+   Cc = the agent's own email (relay 1.1.0 CC). Logged in the client's
    history and notes. The save itself never fails because of this email: result.lenderEmail says what happened. */
 MSG_ACTIONS.crmSaveClient = function (ctx) {
   if (typeof CRM_ACTIONS === 'undefined' || typeof CRM_ACTIONS.crmSaveClient !== 'function') fail_('Unknown action', 'BAD_REQUEST');
@@ -1155,20 +1275,15 @@ function msgLenderAssignEmail_(ctx, c, lenderId) {
   var subject = ('New lead assigned by ' + agent).slice(0, 150);
   var body = msgLenderAssignBody_(l.name, agent, c, msgLenderNote_(c.id));
   var full = msgWithSig_(u.id, body), secret = msgSecret_(conn);
-  var res = msgRelaySend_(conn, secret, { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: subject, text: full, html: msgHtml_(u.id, full) });
+  var cc = msgMail_(u.email);   // the agent, CC'd on the same email
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cc) || msgBlockedSender_(cc)) cc = msgMail_(conn.sender);
+  if (!cc || cc === to || msgBlockedSender_(cc)) cc = '';
+  var res = msgRelaySend_(conn, secret, { to: to, cc: cc, from: conn.sender, fromName: cfg.fromName || '', subject: subject, text: full, html: msgHtml_(u.id, full) });
   var row = msgLogRow_({ userId: u.id, clientId: c.id, campaignId: '', channel: 'email', method: 'email_connector', address: to, subject: subject, body: body, status: 'sent', extId: (res && res.id) || '', sentAt: nowIso_() });
   msgActivity_(ctx, c, 'email', 'sent', subject, body);
-  var copy = msgMail_(u.email), copied = false;   // the agent's copy ("CC")
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(copy) || msgBlockedSender_(copy)) copy = msgMail_(conn.sender);
-  if (copy && copy !== to && !msgBlockedSender_(copy)) {
-    try {
-      var cfull = 'Copy of the email sent to ' + (l.name || to) + ' <' + to + '>:\n\n' + full;
-      msgRelaySend_(conn, secret, { to: copy, from: conn.sender, fromName: cfg.fromName || '', subject: 'Copy: ' + subject, text: cfull, html: msgHtml_(u.id, cfull) });
-      copied = true;
-    } catch (e) { console.warn('lender email copy: ' + (e && e.message)); }
-  }
-  audit_('msg_lender_emailed', '', '', { clientId: c.id, lenderId: l.id });
-  return { sent: true, to: to, copied: copied, logId: row.id, message: 'Lender emailed.' };
+  var ccd = !!(cc && res && res.cc && res.cc.indexOf(cc) >= 0);
+  audit_('msg_lender_emailed', '', '', { clientId: c.id, lenderId: l.id, cc: ccd ? cc : '' });
+  return { sent: true, to: to, cc: ccd ? cc : '', copied: ccd, logId: row.id, message: 'Lender emailed.' };
 }
 
 /** Editor check after the "Default signature + DRE" update: re-syncs the company lenders (fills Mike Berrios's NMLS on every
@@ -1182,6 +1297,36 @@ function checkDefaultSignatures() {
     Logger.log((u.name || u.email) + (s.saved ? ' (own saved signature, unchanged)' : '') + ' | default: ' + msgSigLines_({ email: s.defaults.email }).replace(/\n/g, ' / ') + ' | text: ' + s.defaults.text);
   });
   return { lenders: lenders };
+}
+
+/** Editor check, no email: asks the mail relay Worker for its version. Needs 1.1.0+ (CC support) before this file goes live. */
+function checkRelayCc() {
+  var url = String(props_().getProperty('MSG_RELAY_URL') || '').replace(/\/+$/, '');
+  if (!url) throw new Error('MSG_RELAY_URL is not set.');
+  var res = UrlFetchApp.fetch(url + '/version', { muteHttpExceptions: true }), j = {};
+  try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+  var ok = res.getResponseCode() === 200 && (j.features || []).indexOf('cc') >= 0;
+  Logger.log('Relay ' + (j.version || '(old, no /version)') + (ok ? ' — CC supported.' : ' — NO CC support: deploy relay 1.1.0 first.'));
+  return { ok: ok, version: j.version || '' };
+}
+
+/** Editor self-test for the lender CC: sends ONE test email from Enrique's own connected mailbox to Enrique only
+    (To: enrique@enesmabroker.com, Cc: enrique+cc@enesmabroker.com, the same inbox via plus addressing). No client, no
+    lender, no history entry. Optional args must also be Enrique's enesmabroker.com address (enrique@ or enrique+tag@). */
+function testLenderCcSelf(to, cc) {
+  CTX = CTX || { body: {}, user: null, cache: {} };
+  var mine = /^enrique(\+[a-z0-9._-]+)?@enesmabroker\.com$/;
+  to = msgMail_(to || 'enrique@enesmabroker.com'); cc = msgMail_(cc || 'enrique+cc@enesmabroker.com');
+  if (!mine.test(to) || !mine.test(cc) || msgBlockedSender_(to) || msgBlockedSender_(cc)) throw new Error('Self-test only sends to Enrique\'s enesmabroker.com address.');
+  if (!checkRelayCc().ok) throw new Error('Relay has no CC support yet. Nothing sent.');
+  var u = all_('Users').filter(function (x) { return msgMail_(x.email) === 'enrique@enesmabroker.com' && x.active === '1'; })[0];
+  if (!u) throw new Error('Enrique\'s user row not found.');
+  var conn = msgConn_(u.id, 'email');
+  if (!conn || !msgOn_(conn.enabled) || !conn.sender || msgBlockedSender_(conn.sender)) throw new Error('Enrique has no usable connected mailbox. Nothing sent.');
+  var cfg = conn.config || {}, text = 'ENESMA lender-email CC self-test.\n\nTo: ' + to + '\nCc: ' + cc + '\n\nIf this arrived once with both addresses in the header, CC works. No lender was emailed.';
+  var res = msgRelaySend_(conn, msgSecret_(conn), { to: to, cc: cc, from: conn.sender, fromName: cfg.fromName || '', subject: 'ENESMA CC self-test', text: text });
+  Logger.log('Sent from ' + conn.sender + ' to ' + to + ', cc accepted: ' + JSON.stringify(res.cc) + ', id ' + res.id);
+  return res;
 }
 /** Editor entry point (also run by seedCompanyMessaging). */
 function syncCompanyLenders() { CTX = CTX || { body: {}, user: null, cache: {} }; return msgSyncCompanyLenders_(true); }
