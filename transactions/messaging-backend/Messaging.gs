@@ -74,7 +74,10 @@ function msgPhases_() {
   function on(k) { return props_().getProperty('MSG_PHASE_' + k) !== '0'; }
   return { native: on('NATIVE'), bulk: on('BULK'), twilio: on('TWILIO'), email: on('EMAIL') };
 }
-function msgList_(v) { return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
+function msgList_(v) {
+  if (Array.isArray(v)) return v.map(function (x) { return String(x).trim(); }).filter(Boolean);
+  return String(v || '').split(/[,;|]/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
 function msgDigits_(v) { var d = String(v || '').replace(/\D/g, ''); if (d.charAt(0) === '1' && d.length === 11) d = d.slice(1); return d; }
 function msgE164_(v) { var d = msgDigits_(v); return d.length === 10 ? '+1' + d : ''; }
 function msgMail_(v) { return String(v || '').trim().toLowerCase(); }
@@ -145,10 +148,13 @@ function msgPerson_(c, extra) {
 }
 function msgFill_(text, fields, fb) {
   var missing = [], seen = {}, keys = { first_name: 1, last_name: 1, full_name: 1, company: 1 };
-  var out = String(text || '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, raw) {
-    var k = raw.toLowerCase();
-    if (!keys[k]) { if (!seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
-    var v = String((fields && fields[k]) || (fb && fb[k]) || '').trim();
+  var alias = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' };
+  var out = String(text == null ? '' : text).replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, raw) {
+    var k = alias[raw.toLowerCase()] || raw.toLowerCase();
+    if (!keys[k]) return '';
+    var rawV = (fields && fields[k] != null && fields[k] !== '') ? fields[k] : (fb && fb[k]);
+    var v = rawV == null ? '' : String(rawV).trim();
+    if (v === 'null' || v === 'undefined') v = '';
     if (!v) { if (!seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
     return v;
   });
@@ -200,7 +206,7 @@ function msgSenderOnly_(ctx, c) {
 MSG_ACTIONS.msgBoot = function (ctx) {
   msgReady_();
   var u = ctx.user.id;
-  return { phases: msgPhases_(), me: u, office: MSG_OFFICE_, providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.userId === u && t.deleted !== '1'; }), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
+  return { phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.userId === u && t.deleted !== '1'; }), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
 };
 function msgSummary_(c) {
   var rs = all_('MsgRecipients').filter(function (r) { return r.campaignId === c.id; });
@@ -296,7 +302,12 @@ function msgEligible_(ctx, body) {
   var channel = body.channel === 'email' ? 'email' : 'sms';
   var list = msgOwnClients_(ctx);
   if (body.includeIds && body.includeIds.length) list = list.filter(function (c) { return body.includeIds.indexOf(c.id) >= 0; });
-  if (body.groupIds && body.groupIds.length) list = list.filter(function (c) { return msgList_(c.groups).some(function (g) { return body.groupIds.indexOf(g) >= 0; }); });
+  if (body.groupIds && msgList_(body.groupIds).length) {
+    var want = {};
+    msgList_(body.groupIds).forEach(function (id) { want[id] = 1; });
+    all_('CRM_Groups').forEach(function (g) { if (g.deleted !== '1' && (want[g.id] || want[g.name])) { want[g.id] = 1; want[g.name] = 1; } });
+    list = list.filter(function (c) { return msgList_(c.groups).some(function (g) { return want[g]; }); });
+  }
   if (body.types && body.types.length) list = list.filter(function (c) { return body.types.indexOf(c.type) >= 0; });
   if (body.statuses && body.statuses.length) list = list.filter(function (c) { return body.statuses.indexOf(c.status) >= 0; });
   if (body.tags && body.tags.length) list = list.filter(function (c) { return msgList_(c.tags).some(function (t) { return body.tags.some(function (w) { return String(w).toLowerCase() === t.toLowerCase(); }); }); });
@@ -335,7 +346,7 @@ MSG_ACTIONS.msgPreview = function (ctx) {
     var text = msg.text + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address)) : '');
     return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(b.channel === 'email' ? sub.missing : []), ok: msg.ok && (b.channel !== 'email' || !b.subject || sub.ok) };
   });
-  return { rows: rows, excluded: pack.excluded, gsm: msgGsm_((rows[0] && rows[0].body) || b.body || '') };
+  return { rows: rows, excluded: pack.excluded.slice(0, 20), excludedCount: pack.excluded.length, gsm: msgGsm_((rows[0] && rows[0].body) || b.body || '') };
 };
 function msgCamp_(ctx, id) {
   var c = get_('MsgCampaigns', String(id || ''));

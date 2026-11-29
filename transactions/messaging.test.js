@@ -16,9 +16,25 @@ var ui = fs.readFileSync(__dirname + '/messaging.js', 'utf8');
 assert.ok(app.indexOf('href="#/crm/messages"') >= 0);
 assert.ok(app.indexOf('id="cText"') >= 0);
 assert.ok(app.indexOf('id="msgMount"') >= 0);
-assert.ok(ui.indexOf('I sent it') >= 0);
+assert.ok(ui.indexOf("qsa('[data-key]'") >= 0);
+assert.ok(ui.indexOf('class="msg-pick"') >= 0);
+assert.ok(ui.indexOf("qsa('[data-g]'") >= 0);
+assert.ok(ui.indexOf('goBtn.disabled = true') >= 0);
+assert.ok(ui.indexOf('yes.disabled = true') >= 0);
+assert.ok(ui.indexOf('Not set up') >= 0);
+assert.ok(ui.indexOf('Opted out') >= 0);
+assert.ok(ui.indexOf("ht.disabled = opted('sms')") >= 0);
+assert.ok(ui.indexOf('he.disabled = opted(\'email\')') >= 0);
+assert.ok(ui.indexOf('id="msgTpl"') >= 0);
+assert.ok(ui.indexOf('id="tpv"') >= 0);
+assert.ok(ui.indexOf('boot.templates[i] = r.template') >= 0);
+assert.ok(ui.indexOf('noteLine(') >= 0);
+assert.ok(ui.indexOf('function bubble') >= 0);
+assert.ok(ui.indexOf('if (bootP) return bootP') >= 0);
 assert.ok(ui.indexOf('Open Messages') >= 0);
 assert.ok(ui.indexOf('Opt out') >= 0);
+assert.ok(app.indexOf('TCMsg.prefetch()') >= 0);
+assert.ok(app.indexOf('msg-skel') >= 0);
 assert.ok(!/Follow Up Boss|BoldTrail|kvCORE/i.test(ui));
 
 assert.strictEqual(L.hex(L.sha256([])), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
@@ -27,6 +43,25 @@ assert.strictEqual(L.openSeal(L.seal('auth-token', 'k'), 'other'), '');
 var filled = L.fill('Hi {{first_name}} at {{company}}', { first_name: 'Sam', company: '' }, { company: 'your team' });
 assert.strictEqual(filled.text, 'Hi Sam at your team');
 assert.strictEqual(filled.ok, true);
+assert.strictEqual(L.fill('Hi {{firstName}}', { first_name: 'Sam' }, {}).text, 'Hi Sam');
+assert.strictEqual(L.fill('{{null}}', {}, {}).text, '');
+assert.ok(L.fill('{{first_name}}', { first_name: null }, {}).text.indexOf('null') < 0);
+var book = [];
+for (var n = 0; n < 600; n++) book.push({ id: 'B' + n, firstName: 'Person', lastName: String(n), phone: '951-555-0100', email: 'p' + n + '@e.test', groups: '', deleted: false });
+book.push({ id: 'CQ', firstName: 'Only', lastName: 'Member', phone: '951-555-0160', email: 'only@e.test', groups: ' GQ , GX ', deleted: false });
+book.push({ id: 'CN', firstName: 'Named', lastName: 'Member', phone: '951-555-0163', email: 'named@e.test', groups: 'QA Group', deleted: false });
+var crowd = L.eligible(book, { channel: 'sms', bulk: true, groupIds: ['GQ'], extras: { CQ: { smsConsent: 'yes' }, CN: { smsConsent: 'yes' } }, suppression: [] });
+assert.strictEqual(crowd.eligible.length, 1);
+assert.strictEqual(crowd.eligible[0].id, 'CQ');
+assert.strictEqual(crowd.excluded.length, 0);
+var namedGroup = L.eligible(book, { channel: 'sms', bulk: true, groupIds: ['qa group'], extras: { CQ: { smsConsent: 'yes' }, CN: { smsConsent: 'yes' } }, suppression: [] });
+assert.strictEqual(namedGroup.eligible.length, 1);
+assert.strictEqual(namedGroup.eligible[0].id, 'CN');
+book.push({ id: 'CO', firstName: 'Out', lastName: 'Member', phone: '951-555-0164', email: 'out@e.test', groups: 'GQ', deleted: false });
+var optedGroup = L.eligible(book, { channel: 'sms', bulk: true, groupIds: ['GQ'], extras: { CQ: { smsConsent: 'yes' }, CO: { smsConsent: 'yes', smsOptOut: true } }, suppression: [] });
+assert.strictEqual(optedGroup.eligible.length, 1);
+assert.strictEqual(optedGroup.excluded.length, 1);
+assert.strictEqual(optedGroup.excluded[0].reason, 'Opted out');
 var missing = L.fill('Hi {{company}}', { company: '' }, {});
 assert.strictEqual(missing.ok, false);
 var pack = L.eligible([
@@ -62,7 +97,21 @@ call({ action: 'login', email: 'agent@demo.test', password: 'demo' }).then(funct
       assert.strictEqual(logged.log.status, 'user_confirmed_sent');
       assert.ok(logged.log.body.indexOf('Jordan') >= 0);
       assert.ok(logged.log.body.indexOf('{{') < 0);
-      return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, body: 'Hi {{first_name}}' });
+      return call({ action: 'msgSaveClient', token: t, clientId: 'C1', extra: { smsOptOut: true } }).then(function () {
+        return raw({ action: 'msgLog', token: t, clientId: 'C1', channel: 'sms', body: 'Nope', confirmed: true });
+      }).then(function (blockedSms) {
+        assert.strictEqual(blockedSms.ok, false);
+        assert.ok(/opted out/i.test(blockedSms.error));
+        return call({ action: 'msgSaveClient', token: t, clientId: 'C1', extra: { smsOptOut: false, emailOptOut: true } });
+      }).then(function () {
+        return raw({ action: 'msgLog', token: t, clientId: 'C1', channel: 'email', body: 'Nope', subject: 'Hi', confirmed: true });
+      }).then(function (blockedEm) {
+        assert.strictEqual(blockedEm.ok, false);
+        assert.ok(/opted out/i.test(blockedEm.error));
+        return call({ action: 'msgSaveClient', token: t, clientId: 'C1', extra: { emailOptOut: false } });
+      }).then(function () {
+        return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, body: 'Hi {{first_name}}' });
+      });
     }).then(function (prev) {
       var ids = prev.rows.map(function (r) { return r.id; });
       assert.ok(ids.indexOf('C1') >= 0);
@@ -70,7 +119,20 @@ call({ action: 'login', email: 'agent@demo.test', password: 'demo' }).then(funct
       assert.ok(ids.indexOf('M3') < 0);
       assert.ok(prev.excluded.some(function (x) { return x.id === 'M3' && x.reason === 'Opted out'; }));
       assert.ok(prev.excluded.some(function (x) { return x.id === 'M2' && x.reason === 'No mobile'; }));
-      return call({ action: 'msgSaveCampaign', token: t, name: 'Hello list', channel: 'sms', provider: 'native_device', body: 'Hi {{first_name}}', groupIds: [] });
+      assert.ok(prev.excludedCount >= prev.excluded.length);
+      return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, body: 'Hi {{firstName}}', groupIds: ['G1'] }).then(function (grouped) {
+        assert.strictEqual(Array.prototype.map.call(grouped.rows, function (r) { return r.id; }).sort().join(','), 'C1,M1');
+        assert.strictEqual(grouped.excludedCount, 0);
+        assert.ok(grouped.rows.every(function (r) { return r.body.indexOf('{{') < 0 && r.body.indexOf('null') < 0; }));
+        return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, body: '{{null}}', groupIds: ['G1'] });
+      }).then(function (blank) {
+        assert.ok(blank.rows.every(function (r) { return r.body === ''; }));
+        return call({ action: 'msgBoot', token: t });
+      }).then(function (again) {
+        assert.strictEqual(again.relayConfigured, false);
+        assert.ok(JSON.stringify(again).indexOf('http') < 0);
+        return call({ action: 'msgSaveCampaign', token: t, name: 'Hello list', channel: 'sms', provider: 'native_device', body: 'Hi {{first_name}}', groupIds: [] });
+      });
     }).then(function (saved) {
       return call({ action: 'msgApprove', token: t, id: saved.campaign.id }).then(function (ap) {
         assert.strictEqual(ap.campaign.status, 'approved');

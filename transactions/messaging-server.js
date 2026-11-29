@@ -62,7 +62,7 @@
     function msgBoot(b, u) {
       return {
         phases: { native: store.phases.native !== false, bulk: store.phases.bulk !== false, twilio: store.phases.twilio !== false, email: store.phases.email !== false },
-        me: u.id, office: L.OFFICE, providers: L.PROVIDERS,
+        me: u.id, office: L.OFFICE, relayConfigured: false, providers: L.PROVIDERS,
         connectors: { twilio: (function () { var c = connOf(u, 'twilio'); return c ? pubConn(c) : null; })(), email: (function () { var c = connOf(u, 'email'); return c ? pubConn(c) : null; })() },
         templates: (store.templates || []).filter(function (t) { return t.userId === u.id && !t.deleted; }),
         campaigns: (store.campaigns || []).filter(function (c) { return c.userId === u.id; }).map(summary)
@@ -174,7 +174,7 @@
         var text = msg.text + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address)) : '');
         return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(body.channel === 'email' ? sub.missing : []), ok: msg.ok && (body.channel !== 'email' || !body.subject || sub.ok) };
       });
-      return { rows: rows, excluded: pack.excluded, gsm: L.gsm((rows[0] && rows[0].body) || body.body || '') };
+      return { rows: rows, excluded: pack.excluded.slice(0, 20), excludedCount: pack.excluded.length, gsm: L.gsm((rows[0] && rows[0].body) || body.body || '') };
     }
     function msgPreview(b, u) { phase('bulk'); return previewPeople(u, b); }
     function msgSaveCampaign(b, u) {
