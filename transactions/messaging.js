@@ -64,7 +64,7 @@
   }
   function nav(tab) {
     return '<div class="msg-switch" role="tablist">' +
-      [['', 'Campaigns'], ['templates', 'Templates'], ['connections', 'Connections']].map(function (x) {
+      [['', 'Campaigns'], ['templates', 'Templates']].map(function (x) {
         var on = tab === x[0];
         return '<a role="tab" aria-selected="' + on + '" class="' + (on ? 'btn' : 'ub') + '" href="#/crm/messages' + (x[0] ? '/' + x[0] : '') + '">' + x[1] + '</a>';
       }).join('') + '</div>';
@@ -321,10 +321,11 @@
   function route(hs) {
     stop();
     if (!A().canCrm()) { location.hash = '#/'; return; }
+    if (hs.indexOf('/connections') >= 0) { location.replace('#/connections'); return; }
     A().loading('crm');
     ready().then(function () {
       if (hs.indexOf('/templates') >= 0) return templates();
-      if (hs.indexOf('/connections') >= 0) return connections();
+      if (hs.indexOf('/connections') >= 0) { location.replace('#/connections'); return; }
       var send = hs.match(/\/s\/([A-Za-z0-9_-]+)/);
       if (send) return sender(send[1]);
       var edit = hs.match(/\/c\/([A-Za-z0-9_-]+)/);
@@ -380,13 +381,41 @@
     qsa('[data-id]').forEach(function (b) { b.onclick = function () { edit(rows.filter(function (t) { return t.id === b.getAttribute('data-id'); })[0]); }; });
     qsa('[data-del]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-del'); A().api('msgDeleteTemplate', { id: id }).then(function () { boot.templates = (boot.templates || []).filter(function (t) { return t.id !== id; }); templates(); }); }; });
   }
+  /* One place for every connection: user menu → Connections (#/connections). */
+  function connShell(body) {
+    A().page('connections', '<div class="msg"><div class="msg-hero"><div><h1>Connections</h1></div></div>' + body + '</div>');
+  }
+  function calCard() {
+    return '<div class="card gb msg-sec" id="calC"><h2>Calendar ' + info('Calendar', 'A private link that puts your open follow-ups in Google, Apple or Outlook calendar.') + '</h2><p class="msg-metrics" id="calS">Checking…</p><div class="actions"><button class="btn" type="button" id="calOpen">Calendar feed</button></div></div>';
+  }
+  function wireCal() {
+    var me = A().S.user || {};
+    var crmP = A().S.crm ? Promise.resolve(A().S.crm) : A().api('crmBoot', A().isAdmin() ? { agentId: me.id } : {});
+    crmP.then(function (d) {
+      var st = qs('#calS'); if (st) st.textContent = d && d.feed && d.feed.active ? 'On' : 'Off';
+      var b = qs('#calOpen'); if (b) b.onclick = function () { A().feedModal(d); };
+    }).catch(function (e) { var st = qs('#calS'); if (st) st.textContent = e.message; });
+  }
+  function connectionsPage() {
+    stop();
+    if (!A().canCrm()) { location.hash = '#/'; return; }
+    A().loading('connections');
+    ready().then(function () { connections(); }).catch(function () { off = true; connections(); });
+  }
   function connections() {
-    if (!boot) return (off ? campaigns() : reboot().then(function () { return boot ? connections() : campaigns(); }).catch(function (e) { A().failView('crm', e); }));
+    if (!boot && !off) return reboot().then(connections).catch(function (e) { A().failView('connections', e); });
+    if (!boot) { connShell('<div class="msg-grid2">' + calCard() + '</div>'); wireCal(); return; }
     var tw = boot.connectors.twilio || {}, em = boot.connectors.email || {};
-    var emState = !boot.relayConfigured ? 'Not set up — agents use Open Mail' : (em.enabled ? 'On · ' + (em.sender || '') + (em.verifiedAt ? ' · Tested' : '') : (em.id ? 'Off' : 'Not connected'));
+    var emSaved = !!(em.id && em.sender), twSaved = !!tw.id;
+    var emState = emSaved ? ((em.enabled ? 'Connected · ' : 'Off · ') + em.sender + (em.enabled && em.verifiedAt ? ' · Tested' : '')) : 'Not connected';
+    var twState = twSaved ? ((tw.enabled ? 'Connected · ' : 'Off · ') + (tw.sender || 'Messaging Service')) : 'Not connected';
+    function hideIf(x) { return x ? ' style="display:none"' : ''; }
+    function reLink(id, x) { return x ? '<div class="msg-fromname" id="' + id + 'W"><button type="button" class="link" id="' + id + '">Reconnect</button></div>' : ''; }
+    var me = A().S.user || {}, myName = String(me.name || ((me.firstName || '') + ' ' + (me.lastName || ''))).trim();
+    var emName = (em.config && em.config.fromName) || myName;
     var prov = Object.keys(boot.providers || L().PROVIDERS);
-    shell('connections', '<div class="msg-grid2">' +
-      (phase('twilio') ? '<form class="card gb msg-sec" id="twF"><h2>Twilio ' + info('Twilio', 'Optional. Uses your own Twilio account and stays off until you turn it on. ENESMA is not billed.') + '</h2><p class="msg-metrics">' + ((tw && tw.enabled) ? 'On' : 'Off') + '</p>' +
+    connShell('<div class="msg-grid2">' + calCard() +
+      (phase('twilio') ? '<form class="card gb msg-sec" id="twF"><h2>Twilio ' + info('Twilio', 'Optional. Uses your own Twilio account and stays off until you turn it on. ENESMA is not billed.') + '</h2><p class="msg-metrics">' + h(twState) + '</p>' + reLink('twRe', twSaved) +
       '<details class="msg-how"><summary>Setup steps</summary><ol>' +
       '<li><b>Account</b> Create or sign in to your <a href="https://www.twilio.com/try-twilio" target="_blank" rel="noopener">Twilio account</a>.</li>' +
       '<li><b>Number</b> Buy a local number in Twilio.</li>' +
@@ -394,14 +423,28 @@
       '<li><b>Connect</b> Paste your Account SID, Auth Token, and number here. Check Registered once approved.</li>' +
       '<li><b>Replies</b> Save, then copy the Reply link below. In Twilio open your number → Messaging → A message comes in → Webhook, HTTP POST → paste → Save. Replies then show in client history.</li>' +
       '</ol></details>' +
-      (boot.twilioHook ? '<div class="f"><label for="twHook">Reply link</label><div class="msg-copy"><input id="twHook" readonly value="' + h(boot.twilioHook) + '"><button class="ub" type="button" id="twCopy">Copy</button></div></div>' : '') + '<div id="twe"></div><label class="msg-perm"><input type="checkbox" id="twOn"' + (tw.enabled ? ' checked' : '') + '> On</label><div class="f"><label for="twSid">Account SID</label><input id="twSid" value="' + h((tw.config && tw.config.accountSid) || '') + '" autocapitalize="none"></div><div class="f"><label for="twTok">Auth token</label><input id="twTok" type="password" autocomplete="new-password" placeholder="' + (tw.id ? 'Saved' : '') + '"></div><div class="f"><label for="twFrom">From number</label><input id="twFrom" value="' + h(tw.sender || '') + '" placeholder="951-555-0100"></div><div class="f"><label for="twSvc">Messaging Service</label><input id="twSvc" value="' + h((tw.config && tw.config.serviceSid) || '') + '"></div><label class="msg-perm"><input type="checkbox" id="twA2p"' + (tw.config && tw.config.a2p ? ' checked' : '') + '> Registered ' + info('Registration', 'US business texting needs your own A2P registration inside Twilio before a bulk text will send.') + '</label><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="twTest">Send test</button></div></form>' : '') +
-      (phase('email') ? '<form class="card gb msg-sec" id="emF"><h2>Mailbox ' + info('Mailbox', 'Sends as the mailbox you enter, using that provider’s app password. Your password is saved encrypted and is not shown again.') + '</h2><p class="msg-metrics">' + h(emState) + '</p><div id="eme"></div><label class="msg-perm"><input type="checkbox" id="emOn"' + (em.enabled ? ' checked' : '') + '> On</label><div class="f"><label for="emP">Provider</label><select id="emP">' + prov.map(function (k) { var p = boot.providers[k]; return '<option value="' + k + '"' + ((em.config && em.config.provider) === k ? ' selected' : '') + '>' + h(p.label) + '</option>'; }).join('') + '</select></div><div class="f"><label for="emFrom">Email</label><input id="emFrom" type="email" value="' + h(em.sender || '') + '"></div><div class="f"><label for="emName">From name</label><input id="emName" value="' + h((em.config && em.config.fromName) || '') + '"></div><div class="f" id="emHostW"><label for="emHost">Host</label><input id="emHost" value="' + h((em.config && em.config.host) || '') + '"></div><div class="f"><label for="emPw">App password</label><input id="emPw" type="password" autocomplete="new-password" placeholder="' + (em.id ? 'Saved' : '') + '"></div><div class="f"><label for="emCap">Daily cap</label><input id="emCap" inputmode="numeric" value="' + h((em.config && em.config.dailyCap) || 100) + '"></div><div class="f"><label for="emTo">Test to</label><input id="emTo" type="email" autocapitalize="none" placeholder="' + h((A().S.user && A().S.user.email) || 'Your email') + '"></div><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="emTest">Send test</button></div></form>' : '') +
+      (boot.twilioHook ? '<div class="f"><label for="twHook">Reply link</label><div class="msg-copy"><input id="twHook" readonly value="' + h(boot.twilioHook) + '"><button class="ub" type="button" id="twCopy">Copy</button></div></div>' : '') + '<div id="twe"></div><label class="msg-perm"><input type="checkbox" id="twOn"' + (tw.enabled ? ' checked' : '') + '> On</label><div id="twCred"' + hideIf(twSaved) + '><div class="f"><label for="twSid">Account SID</label><input id="twSid" value="' + h((tw.config && tw.config.accountSid) || '') + '" autocapitalize="none"></div><div class="f"><label for="twTok">Auth token</label><input id="twTok" type="password" autocomplete="new-password" placeholder="' + (tw.id ? 'Saved' : '') + '"></div><div class="f"><label for="twFrom">From number</label><input id="twFrom" value="' + h(tw.sender || '') + '" placeholder="951-555-0100"></div><div class="f"><label for="twSvc">Messaging Service</label><input id="twSvc" value="' + h((tw.config && tw.config.serviceSid) || '') + '"></div></div><label class="msg-perm"><input type="checkbox" id="twA2p"' + (tw.config && tw.config.a2p ? ' checked' : '') + '> Registered ' + info('Registration', 'US business texting needs your own A2P registration inside Twilio before a bulk text will send.') + '</label><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="twTest">Send test</button></div></form>' : '') +
+      (phase('email') ? '<form class="card gb msg-sec" id="emF"><h2>Mailbox ' + info('Mailbox', 'Sends as the mailbox you enter, using that provider’s app password. Your password is saved encrypted and is not shown again.') + '</h2><p class="msg-metrics">' + h(emState) + '</p>' + reLink('emRe', emSaved) + '<div id="eme"></div><label class="msg-perm"><input type="checkbox" id="emOn"' + (em.enabled ? ' checked' : '') + '> On</label><div id="emCred"' + hideIf(emSaved) + '><div class="f"><label for="emP">Provider</label><select id="emP">' + prov.map(function (k) { var p = boot.providers[k]; return '<option value="' + k + '"' + ((em.config && em.config.provider) === k ? ' selected' : '') + '>' + h(p.label) + '</option>'; }).join('') + '</select></div><div class="f"><label for="emFrom">Email</label><input id="emFrom" type="email" value="' + h(em.sender || '') + '"></div><div class="f" id="emHostW"><label for="emHost">Host</label><input id="emHost" value="' + h((em.config && em.config.host) || '') + '"></div><div class="f"><label for="emPw">App password</label><input id="emPw" type="password" autocomplete="new-password" placeholder="' + (em.id ? 'Saved' : '') + '"></div><details class="msg-how" id="emHow"><summary>How to get one</summary><div id="emHowB"></div></details></div><div class="msg-fromname"><span class="msg-metrics" id="emNameShow">From name: ' + h(emName || 'Your name') + '</span> <button type="button" class="link" id="emNameEdit">Edit name</button></div><div class="f" id="emNameW" style="display:none"><label for="emName">From name</label><input id="emName" maxlength="80" value="' + h(emName) + '" placeholder="' + h(myName) + '"></div><div class="f"><label for="emCap">Daily cap</label><input id="emCap" inputmode="numeric" value="' + h((em.config && em.config.dailyCap) || 100) + '"></div><div class="f"><label for="emTo">Test to</label><input id="emTo" type="email" autocapitalize="none" placeholder="' + h((A().S.user && A().S.user.email) || 'Your email') + '"></div><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="emTest">Send test</button></div></form>' : '') +
       '</div>' + (A().isAdmin() ? '<form class="card gb msg-sec" id="phF"><h2>Switches ' + info('Switches', 'Turns a piece off for every agent without changing the rest of the CRM.') + '</h2><div class="msg-picks">' +
         [['native', 'Phone'], ['bulk', 'Campaigns'], ['twilio', 'Twilio'], ['email', 'Mailbox']].map(function (x) { return '<label class="msg-perm"><input type="checkbox" data-ph="' + x[0] + '"' + (phase(x[0]) ? ' checked' : '') + '> ' + x[1] + '</label>'; }).join('') +
         '</div><div class="actions"><button class="btn" type="submit">Save switches</button></div></form>' : ''));
+    wireCal();
     var host = qs('#emHostW');
-    function hostVis() { if (host) host.style.display = qs('#emP').value === 'other' ? '' : 'none'; }
+    var HOW = {
+      gmail: ['Turn on <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noopener">2-Step Verification</a>.', 'Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.', 'Name it <b>ENESMA CRM</b> and tap Create.', 'Copy the 16 letters and paste them here.'],
+      yahoo: ['Open <a href="https://login.yahoo.com/account/security" target="_blank" rel="noopener">Account Security</a>.', 'Tap <b>Generate app password</b>, name it ENESMA CRM.', 'Copy it and paste it here.'],
+      icloud: ['Two-factor authentication must be on.', 'Open <a href="https://account.apple.com" target="_blank" rel="noopener">appleid.apple.com</a> → Sign-In and Security → App-Specific Passwords.', 'Name it ENESMA CRM, copy it, paste it here.'],
+      outlook: ['Open your Microsoft account’s app password page (Security → Advanced security options).', 'Create one, copy it, paste it here.'],
+      other: ['Open your email provider’s app password page.', 'Create one for ENESMA CRM, copy it, paste it here.']
+    };
+    function howPaint() { var b = qs('#emHowB'), k = qs('#emP') ? qs('#emP').value : 'gmail'; if (b) b.innerHTML = '<ol>' + (HOW[k] || HOW.other).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; }
+    function hostVis() { if (host) host.style.display = qs('#emP').value === 'other' ? '' : 'none'; howPaint(); }
     if (qs('#emP')) qs('#emP').onchange = hostVis; hostVis();
+    ['tw', 'em'].forEach(function (k) {
+      var b = qs('#' + k + 'Re'); if (!b) return;
+      b.onclick = function () { qs('#' + k + 'Cred').style.display = ''; qs('#' + k + 'ReW').style.display = 'none'; var f = qs('#' + k + 'Cred input, #' + k + 'Cred select'); if (f) f.focus(); };
+    });
+    var nEdit = qs('#emNameEdit'); if (nEdit) nEdit.onclick = function () { qs('#emNameW').style.display = ''; nEdit.parentNode.style.display = 'none'; qs('#emName').focus(); };
     var twF = qs('#twF'); if (twF) twF.onsubmit = function (e) {
       e.preventDefault();
       A().api('msgSaveConnector', { channel: 'twilio', enabled: qs('#twOn').checked, sender: qs('#twFrom').value, secret: qs('#twTok').value, config: { accountSid: qs('#twSid').value.trim(), serviceSid: qs('#twSvc').value.trim(), a2p: qs('#twA2p').checked, gapSec: 2 } }).then(function () { A().toast('Saved.'); return reboot().then(connections); }).catch(function (err) { qs('#twe').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
@@ -414,7 +457,7 @@
     var emF = qs('#emF'); if (emF) emF.onsubmit = function (e) {
       e.preventDefault();
       var p = boot.providers[qs('#emP').value];
-      A().api('msgSaveConnector', { channel: 'email', enabled: qs('#emOn').checked, sender: qs('#emFrom').value, secret: qs('#emPw').value, config: { provider: qs('#emP').value, host: qs('#emP').value === 'other' ? qs('#emHost').value : p.host, port: p.port, secure: p.secure, fromName: qs('#emName').value, dailyCap: Number(qs('#emCap').value) || 100, gapSec: 8 } }).then(function () { A().toast('Saved.'); return reboot().then(connections); }).catch(function (err) { qs('#eme').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
+      A().api('msgSaveConnector', { channel: 'email', enabled: qs('#emOn').checked, sender: qs('#emFrom').value, secret: qs('#emPw').value, config: { provider: qs('#emP').value, host: qs('#emP').value === 'other' ? qs('#emHost').value : p.host, port: p.port, secure: p.secure, fromName: qs('#emName').value.trim() || myName, dailyCap: Number(qs('#emCap').value) || 100, gapSec: 8 } }).then(function () { A().toast('Saved.'); return reboot().then(connections); }).catch(function (err) { qs('#eme').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
     };
     var emT = qs('#emTest'); if (emT) emT.onclick = function () {
       if (emT.disabled) return;
@@ -589,5 +632,5 @@
       qs('#uu').textContent = r && r.ok ? 'You are opted out of email from this agent.' : ((r && r.error) || 'This link is not valid.');
     }).catch(function () { var n = qs('#uu'); if (n) n.textContent = 'This link is not valid.'; });
   }
-  window.TCMsg = { route: route, mountClient: mountClient, prefetch: prefetch, publicHash: publicHash, publicRoute: publicRoute, reset: function () { boot = null; off = false; bootP = null; packs = {}; packP = {}; } };
+  window.TCMsg = { connectionsPage: connectionsPage, route: route, mountClient: mountClient, prefetch: prefetch, publicHash: publicHash, publicRoute: publicRoute, reset: function () { boot = null; off = false; bootP = null; packs = {}; packP = {}; } };
 })();
