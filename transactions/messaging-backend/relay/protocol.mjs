@@ -28,6 +28,10 @@ export function smtpData(mail) {
   ].join('\r\n');
 }
 
+export function canon(body) {
+  var fields = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName', 'to', 'subject', 'text', 'password'];
+  return fields.map(function (k) { return body[k] == null ? '' : String(body[k]); }).join('\n');
+}
 export function allowedPort(port) {
-  return port === 465 || port === 587 || port === 2525;
+  return port === 465 || port === 587;
 }

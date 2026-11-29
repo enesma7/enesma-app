@@ -11,6 +11,7 @@
   function stop() { if (poll) { clearInterval(poll); poll = null; } }
   function ready() {
     if (boot || off) return Promise.resolve(boot);
+    if (A().S && A().S.msgApi === false) { off = true; return Promise.resolve(null); }
     return A().api('msgBoot', {}).then(function (d) { boot = d; off = false; return d; }).catch(function (e) {
       if (/unknown action/i.test(e.message || '')) { off = true; boot = null; return null; }
       throw e;
@@ -307,7 +308,7 @@
       var opts = [['native_device', ch === 'sms' ? 'Phone' : 'Mail app']];
       if (ch === 'sms' && phase('twilio') && boot.connectors.twilio && boot.connectors.twilio.enabled) opts.push(['twilio_byo', 'Twilio']);
       if (ch === 'email' && phase('email') && boot.connectors.email && boot.connectors.email.enabled) opts.push(['email_connector', 'Mailbox']);
-      qs('#pvP').innerHTML = opts.map(function (o) { return '<button type="button" class="ub' + (c.provider === o[0] ? ' on' : '') + '" data-pv="' + o[0] + '">' + o[1] + '</button>'; }).join('');
+      qs('#pvP').innerHTML = '<span class="msg-metrics">Send with</span>' + opts.map(function (o) { return '<button type="button" class="ub' + (c.provider === o[0] ? ' on' : '') + '" data-pv="' + o[0] + '">' + o[1] + '</button>'; }).join('');
       qsa('[data-pv]').forEach(function (b) { b.onclick = function () { c.provider = b.getAttribute('data-pv'); providers(); preview(); }; });
       qs('#csw').style.display = ch === 'email' ? '' : 'none';
     }

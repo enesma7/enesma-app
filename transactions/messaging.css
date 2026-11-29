@@ -74,4 +74,5 @@
 }
 @media(max-width:400px){
   .msg-dock .btn,.msg-dock .ub{flex:1 1 auto;justify-content:center}
+  .top .cact > .btn,.top .cact > .ub,.top .cact > a{flex:1 1 calc(50% - 8px);justify-content:center}
 }

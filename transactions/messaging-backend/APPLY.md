@@ -1,76 +1,138 @@
-# Put Messaging on the live script
+# Messaging 1.9.0 — paste into the live 1.8.3 script
 
-Do this in the Google account that already owns Transaction Center. Do not make a second script, a second spreadsheet, or a second website. Agents keep using https://app.enesmarealty.com/transactions/ and the CRM tab.
+Do not create a second Apps Script project. Do not run `setup()`. Do not paste over Code.gs, Crm.gs, or Cda.gs. `Messaging.gs` is a new file. `migrate190` only adds empty tabs and fills blank header cells. It does not rewrite client rows.
 
-## 1. Add the file
+The find/replace lines below are copied from `Code-1.8.0.gs` (the Code.gs text as of 1.8.0). Live 1.8.2 added `'close_approval'` to the start of the ping feature list and `declineClose` next to `approveClose`. Live 1.8.3 appended spouse fields in Crm.gs. Leave those. Only the six edits in this file, plus the new `Messaging.gs`, are for messaging.
 
-1. Open https://script.google.com and open the existing Transaction Center project.
-2. Click **+** next to Files and choose **Script**. Name it `Messaging`.
-3. Delete the placeholder and paste the entire file `transactions/messaging-backend/Messaging.gs` from this pull request. Save.
+`Code-patch.diff` is the same six edits against the 1.8.0 file.
 
-## 2. Let the existing router call it
+## 1. New file
 
-In the function that already handles `doPost` (the same place `crmBoot` is dispatched), after the user is known and before the “unknown action” error, add:
+In the existing Transaction Center project: **+ → Script → name it Messaging**. Paste all of `transactions/messaging-backend/Messaging.gs`. Save.
 
-```javascript
-if (messagingOwns_(body.action)) {
-  return messagingDispatch_(body.action, body, user);
-}
-```
+## 2. Code.gs — version
 
-Use the same success and error JSON you already return for CRM actions. `messagingDispatch_` returns the data object, or throws an Error with `.message` and `.code`.
-
-`msgUnsubscribe` must run with no sign-in. Skip the sign-in check when `body.action === 'msgUnsubscribe'`.
-
-In `ping`, add the feature names from `messagingFeatures_()` to the array you already return:
+Find this exact line:
 
 ```javascript
-features: features.concat(messagingFeatures_())
+  VERSION: '1.8.0',
 ```
 
-If a person’s role is stored as `userId` instead of `id`, that is already accepted.
+If the live file already says `1.8.2` or `1.8.3` from the close-approval and spouse updates, change that version string instead. Replace with:
 
-## 3. Create the new tabs
+```javascript
+  VERSION: '1.9.0',
+```
 
-1. In the script editor, choose the function **setupMessaging** and click **Run**.
-2. Approve the consent screen if asked. This adds empty tabs (`MsgExtra`, `MsgConnectors`, `MsgTemplates`, `MsgCampaigns`, `MsgRecipients`, `MsgLogs`, `MsgSuppression`) and a 5-minute timer. It does not delete or rewrite client rows.
-3. Read the log. It names the client tab it found. If that name is wrong, set script property `MSG_CLIENT_SHEET` to the real tab name and run `setupMessaging` again.
-4. If the project is not bound to a spreadsheet, set script property `TC_SPREADSHEET_ID` to the existing Transaction Center spreadsheet id and run `setupMessaging` again.
+## 3. Code.gs — unsubscribe needs no sign-in
 
-The client tab must have a header row with columns the script can read: an id, an owner id (`ownerId` or `agentId`), a first name, and a phone or email. Groups and tags can be comma-separated. Run this only after you have looked at that header row.
+Find:
 
-## 4. Publish a new version of the same web app
+```javascript
+var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true };
+```
 
-1. **Deploy → Manage deployments**.
-2. Edit the deployment whose URL is already in `transactions/config.js` (it ends in `/exec`).
-3. **Version → New version**. Description: `Messaging`.
-4. Keep **Execute as: Me** and **Who has access: Anyone**.
-5. Deploy. The URL must not change. Do not edit `config.js`.
+Replace with:
 
-Until this deploy, the website still opens Messages and Mail on the phone, and it does not try to save history.
+```javascript
+var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true, msgUnsubscribe: true };
+```
 
-## 5. Optional mailbox plumbing
+## 4. Code.gs — router
 
-Connected mailboxes send through a private worker. Agents never see it. Phone mail keeps working if you skip this.
+Find these two lines together (they are still the 1.8.0 router; 1.8.1–1.8.3 did not change them):
 
-1. Create a free Cloudflare account. Stay on the Workers Free plan. Do not turn on Workers Paid.
-2. From `transactions/messaging-backend/relay` run `npx wrangler login` and `npx wrangler deploy`.
-3. Run `npx wrangler secret put RELAY_KEY` and paste a long random string.
-4. In Apps Script, Project Settings → Script properties:
-   - `MSG_RELAY_URL` = the workers.dev URL from the deploy
-   - `MSG_RELAY_KEY` = the same string
-5. Do not put that URL or key in the website.
+```javascript
+  var isCda = typeof CDA_ACTIONS !== 'undefined' && own.call(CDA_ACTIONS, action);   // 1.7.1 CDA actions live in Cda.gs
+  var fn = isCda ? CDA_ACTIONS[action] : isMeb ? MEB_ACTIONS[action] : own.call(ACTIONS, action) ? ACTIONS[action] : (isCrm ? CRM_ACTIONS[action] : (isEb && typeof EB_ACTIONS !== 'undefined' && own.call(EB_ACTIONS, action) ? EB_ACTIONS[action] : null));
+```
 
-Free plan limits: 100,000 requests a day, and outbound mail ports 465, 587, and 2525. Port 25 is blocked. Gmail, Yahoo, iCloud, and Outlook presets use 465 or 587. If Cloudflare refuses those ports on the free plan, leave the two properties blank. Agents still use Open Mail. Do not upgrade the plan.
+Replace with:
 
-## 6. Try it with your own phone and email
+```javascript
+  var isCda = typeof CDA_ACTIONS !== 'undefined' && own.call(CDA_ACTIONS, action);   // 1.7.1 CDA actions live in Cda.gs
+  var isMsg = typeof MSG_ACTIONS !== 'undefined' && own.call(MSG_ACTIONS, action);
+  var fn = isMsg ? MSG_ACTIONS[action] : isCda ? CDA_ACTIONS[action] : isMeb ? MEB_ACTIONS[action] : own.call(ACTIONS, action) ? ACTIONS[action] : (isCrm ? CRM_ACTIONS[action] : (isEb && typeof EB_ACTIONS !== 'undefined' && own.call(EB_ACTIONS, action) ? EB_ACTIONS[action] : null));
+```
 
-Sign in at https://app.enesmarealty.com/transactions/ and open CRM.
+Find:
 
-1. Open your own client. Use **Text**. The phone’s Messages app should open with the number and the text. Come back and tap **I sent it**. The line appears under Messages only after that tap.
-2. Use **Email**. Your mail app should open. Tap **I sent it** only after you send it.
-3. Set Text consent to Yes on two test contacts you own. Leave one as Unknown. Open **Messaging → New campaign**, choose Text and Phone, approve, then Start. Each Open Messages is one person. Confirm before the next one.
-4. Twilio stays off. Turn it on only with your own Twilio SID, token, and number. **Send test** bills that Twilio account, so skip it if you do not want a charge. Bulk Twilio also asks you to tick **Registered** after you finish A2P inside Twilio.
-5. Mailbox stays off until step 5. Then connect your own Gmail, Yahoo, iCloud, or Outlook address with an app password from that provider, and send the test to yourself.
-6. On a client you do not own, Text and Email stay hidden. You can still read history.
-7. Switches at the bottom of Connections (admin only) turn Phone, Campaigns, Twilio, or Mailbox off without touching the rest of the CRM.
+```javascript
+    if (isCrm) crmGate_(ctx, action);   // CRM: agents (own clients), agent+TC users in either view (own clients), the admin; never TC-only
+```
+
+Replace with:
+
+```javascript
+    if (isCrm) crmGate_(ctx, action);   // CRM: agents (own clients), agent+TC users in either view (own clients), the admin; never TC-only
+    if (isMsg && action !== 'msgSetPhases') crmGate_(ctx, action);
+```
+
+Find:
+
+```javascript
+  if (READ_ACTIONS[action] || (isCrm && CRM_READ_ACTIONS[action])) return { ok: true, data: fn(ctx) };
+```
+
+Replace with:
+
+```javascript
+  if (READ_ACTIONS[action] || (isCrm && CRM_READ_ACTIONS[action]) || (isMsg && typeof MSG_READ_ACTIONS !== 'undefined' && MSG_READ_ACTIONS[action])) return { ok: true, data: fn(ctx) };
+```
+
+## 5. Code.gs — ping
+
+In 1.8.0 the ping line ends with this exact text:
+
+```javascript
+.concat(typeof CRM_ACTIONS !== 'undefined' ? ['crm', 'crm_tc', 'crm_lender'].concat(typeof crmBirthdayReady_ === 'function' && crmBirthdayReady_() ? ['crm_birthday'] : []) : []) }; };
+```
+
+Replace that ending with:
+
+```javascript
+.concat(typeof CRM_ACTIONS !== 'undefined' ? ['crm', 'crm_tc', 'crm_lender'].concat(typeof crmBirthdayReady_ === 'function' && crmBirthdayReady_() ? ['crm_birthday'] : []) : []).concat(typeof MSG_ACTIONS !== 'undefined' ? messagingFeatures_() : []) }; };
+```
+
+1.8.2 inserted `'close_approval'` right after `'tc'` on that same line. 1.8.3 may also list `crm_spouse` and `crm_note_delete`. Keep those words. Only add the `.concat(typeof MSG_ACTIONS ...)` before `}; };`.
+
+## 6. Tabs
+
+In the script editor run **migrate190** once. It creates `MsgClients`, `MsgConnectors`, `MsgTemplates`, `MsgCampaigns`, `MsgRecipients`, `MsgLogs`, and `MsgSuppression` if they are missing, and it fills blank header cells only. If a header is already a different name, it stops and changes nothing.
+
+Sent texts and emails are also written to `CRM_Notes`, so they show on the client’s existing notes list.
+
+## 7. Deploy
+
+**Deploy → Manage deployments → edit the existing web app → New version → Deploy.** Description: `Messaging 1.9.0`. Execute as Me. Anyone. The `/exec` URL stays the same. Do not edit `transactions/config.js`.
+
+Ping must report `1.9.0` and `messaging`. Until that deploy, the website still opens Messages and Mail and does not save history.
+
+## 8. Mail worker (optional, free plan only)
+
+From `transactions/messaging-backend/relay`:
+
+```bash
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put RELAY_KEY
+```
+
+Stay on Workers Free. Do not enable Workers Paid. The worker speaks SMTP only on port 465 (implicit TLS) and port 587 (STARTTLS), through `cloudflare:sockets`. Port 25 is not used.
+
+In Apps Script → Project Settings → Script properties:
+
+- `MSG_RELAY_URL` = the workers.dev URL
+- `MSG_RELAY_KEY` = the same secret
+
+The script signs each request with HMAC-SHA256 of a timestamp plus the message. The key is not sent to the browser. If these two properties are empty, mailbox send returns `Mailbox sending is not configured. Use Open Mail on the phone.` Phone email still works.
+
+## 9. Tonight’s check
+
+Sign in, open CRM, open your own client.
+
+1. **Text** opens Messages. Come back and tap **I sent it**. The line shows under Messages and as a note.
+2. **Email** opens Mail the same way.
+3. Set Text consent to Yes on two of your clients in one group. Build a text campaign for that group. People with no mobile number, no Yes, or an opt-out are left out. Approve once, then Start.
+4. Leave Twilio off. **Send test** uses your own Twilio account.
+5. Leave Mailbox off until step 8. Then connect your own Gmail, Yahoo, iCloud, or Outlook app password and send the test to yourself.
