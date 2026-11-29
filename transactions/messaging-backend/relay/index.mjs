@@ -1,14 +1,19 @@
 import { connect } from 'cloudflare:sockets';
-import { smtpPlan, smtpData, allowedPort } from './protocol.mjs';
+import { canon, smtpPlan, smtpData, allowedPort } from './protocol.mjs';
 
 export default {
   async fetch(req, env) {
     if (req.method !== 'POST') return json({ ok: false, error: 'POST only' }, 405);
     let body;
     try { body = await req.json(); } catch (e) { return json({ ok: false, error: 'Bad request' }, 400); }
-    if (!env.RELAY_KEY || !timingSame(String(body.secret || ''), String(env.RELAY_KEY))) return json({ ok: false, error: 'Rejected' }, 401);
+    if (!env.RELAY_KEY || !body || !body.sig || !body.ts) return json({ ok: false, error: 'Rejected' }, 401);
+    if (Math.abs(Date.now() - Number(body.ts)) > 5 * 60 * 1000) return json({ ok: false, error: 'Rejected' }, 401);
+    const expected = await hmacB64(env.RELAY_KEY, canon(body));
+    if (!timingSame(expected, String(body.sig))) return json({ ok: false, error: 'Rejected' }, 401);
     const plan = smtpPlan(body);
-    if (!plan.host || !allowedPort(plan.port)) return json({ ok: false, error: 'Use port 465 or 587.' }, 400);
+    if (!plan.host || !allowedPort(plan.port) || (plan.port === 465 && plan.secure !== 'tls') || (plan.port === 587 && plan.secure !== 'starttls')) {
+      return json({ ok: false, error: 'Use port 465 or 587.' }, 400);
+    }
     const to = String(body.to || '').trim();
     const from = String(body.from || body.username || '').trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(from)) return json({ ok: false, error: 'Check the email address.' }, 400);
@@ -30,6 +35,13 @@ function timingSame(a, b) {
   let n = 0;
   for (let i = 0; i < a.length; i++) n |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return n === 0;
+}
+async function hmacB64(key, msg) {
+  const cryptoKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const raw = new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(msg)));
+  let s = '';
+  for (let i = 0; i < raw.length; i++) s += String.fromCharCode(raw[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 async function readReply(reader, decoder, state) {
   while (state.buf.indexOf('\n') < 0) {
