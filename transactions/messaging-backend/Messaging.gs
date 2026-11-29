@@ -236,6 +236,7 @@ MSG_ACTIONS.msgSaveClient = function (ctx) {
     }
   });
   msgSaveExtra_(x);
+  msgGen_(ctx.user.id, true);
   return { extra: MSG_ACTIONS.msgClient(ctx).extra };
 };
 function msgDirect_(ctx, channel) {
@@ -336,9 +337,48 @@ function msgReadUnsub_(token) {
   if (!data || Number(data.exp) < Date.now()) return null;
   return data;
 }
+function msgScriptCache_() {
+  if (typeof CacheService === 'undefined') return null;
+  try { return CacheService.getScriptCache(); } catch (e) { return null; }
+}
+function msgGen_(userId, bump) {
+  var cache = msgScriptCache_(), k = 'mg:' + userId, n = '0';
+  if (cache) { try { n = cache.get(k) || '0'; } catch (e) { n = '0'; } }
+  if (bump) {
+    n = String((Number(n) || 0) + 1);
+    if (cache) { try { cache.put(k, n, 21600); } catch (e2) {} }
+  }
+  return n;
+}
+function msgCountKey_(ctx, b) {
+  return 'pv:' + ctx.user.id + ':' + msgGen_(ctx.user.id, false) + ':' + (b.channel === 'email' ? 'e' : 's') + ':' + msgList_(b.groupIds || []).slice().sort().join('|');
+}
+function msgSlim_(pack) {
+  return {
+    rows: [],
+    count: pack.eligible.length,
+    people: pack.eligible.map(function (p) {
+      return { id: p.id, name: p.name, firstName: p.client.firstName || '', lastName: p.client.lastName || '', company: (p.extra && p.extra.company) || '' };
+    }),
+    excluded: pack.excluded.slice(0, 8).map(function (x) { return { id: x.id, name: x.name, reason: x.reason }; }),
+    excludedCount: pack.excluded.length
+  };
+}
 MSG_ACTIONS.msgPreview = function (ctx) {
   msgReady_(); msgPhase_('bulk');
-  var b = ctx.body, pack = msgEligible_(ctx, b), fb = b.fallbacks || {};
+  var b = ctx.body;
+  if (b.countsOnly) {
+    var cache = msgScriptCache_(), key = msgCountKey_(ctx, b), hit = '';
+    if (cache) { try { hit = cache.get(key) || ''; } catch (e) { hit = ''; } }
+    if (hit) { try { return JSON.parse(hit); } catch (e2) {} }
+    var slim = msgSlim_(msgEligible_(ctx, b));
+    if (cache) {
+      var raw = JSON.stringify(slim);
+      if (raw.length < 90000) { try { cache.put(key, raw, 120); } catch (e3) {} }
+    }
+    return slim;
+  }
+  var pack = msgEligible_(ctx, b), fb = b.fallbacks || {};
   var rows = pack.eligible.map(function (p) {
     var fields = msgPerson_(p.client, p.extra);
     var msg = msgFill_(b.body || '', fields, fb);
@@ -517,6 +557,7 @@ MSG_ACTIONS.msgUnsubscribe = function (ctx) {
       var x = msgExtra_(c.id); x.emailOptOut = '1'; msgSaveExtra_(x);
     }
   });
+  msgGen_(data.u, true);
   return { ok: true };
 };
 function msgTwilioSend_(conn, token, to, body) {
