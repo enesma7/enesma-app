@@ -5,6 +5,7 @@
   var GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ ÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
   var EXT = '^{}\\[~]|€';
   var KEYS = { first_name: 1, last_name: 1, full_name: 1, company: 1 };
+  var ALIAS = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' };
   var OFFICE = { name: 'ENESMA Realty', address: '8311 Haven Ave #150, Rancho Cucamonga, CA 91730' };
   var PROVIDERS = {
     gmail: { label: 'Gmail', host: 'smtp.gmail.com', port: 465, secure: 'tls' },
@@ -185,14 +186,16 @@
   }
   function fill(text, fields, fallbacks) {
     var missing = [], seen = {};
-    var out = String(text || '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, raw) {
-      var k = raw.toLowerCase();
-      if (!KEYS[k]) { if (!seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
-      var v = String((fields && fields[k]) || (fallbacks && fallbacks[k]) || '').trim();
+    var out = String(text == null ? '' : text).replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, raw) {
+      var k = ALIAS[raw.toLowerCase()] || raw.toLowerCase();
+      if (!KEYS[k]) return '';
+      var rawV = (fields && fields[k] != null && fields[k] !== '') ? fields[k] : (fallbacks && fallbacks[k]);
+      var v = rawV == null ? '' : String(rawV).trim();
+      if (v === 'null' || v === 'undefined') v = '';
       if (!v) { if (!seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
       return v;
     });
-    return { text: out, missing: missing, ok: !missing.length && !/\{\{/.test(out) };
+    return { text: out, missing: missing, ok: !missing.length && out.indexOf('{{') < 0 };
   }
   function gsm(text) {
     var s = String(text || ''), i, units = 0, uni = false, ch;
@@ -213,9 +216,14 @@
     var want = String(tag || '').toLowerCase();
     return (c.tags || []).some(function (t) { return String(t).toLowerCase() === want; });
   }
+  function groupTokens(v) {
+    if (Array.isArray(v)) return v.map(function (x) { return String(x).trim(); }).filter(Boolean);
+    return String(v || '').split(/[,;|]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
   function inGroup(c, id) {
-    id = String(id);
-    return (c.groups || []).some(function (g) { return String(g) === id || String(g).toLowerCase() === id.toLowerCase(); });
+    var want = String(id).trim().toLowerCase();
+    if (!want) return false;
+    return groupTokens(c && c.groups).some(function (g) { return g.toLowerCase() === want; });
   }
   function eligible(clients, spec) {
     spec = spec || {};

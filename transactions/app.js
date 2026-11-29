@@ -2075,7 +2075,8 @@ function crmHome() {
 function clientView(id) {
   loading('crm');
   var bootP = S.crm ? Promise.resolve(S.crm) : api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) { S.crm = d; return d; });
-  Promise.all([api('crmGetClient', { id: id }), bootP]).then(function (res) {
+  var msgP = (window.TCMsg && S.msgApi !== false) ? TCMsg.prefetch() : Promise.resolve(null);
+  Promise.all([api('crmGetClient', { id: id }), bootP, msgP]).then(function (res) {
     var g = res[0], d = res[1], c = g.client;
     var gName = {}; d.groups.forEach(function (x) { gName[x.id] = x.name; });
     var by = {}; by[c.id] = c;
@@ -2096,7 +2097,7 @@ function clientView(id) {
         var mine = n.userId && S.user && n.userId === S.user.id;
         var allow = n.canDelete === true || (n.canDelete !== false && n.id && (isAdmin() || mine));
         return '<div class="ev" data-nid="' + h(n.id || '') + '"><small>' + h(fmtTs(n.createdAt)) + (n.by ? ' · ' + h(n.by) : '') + (allow ? ' <button type="button" class="link crmnd" data-nid="' + h(n.id) + '">Delete Note</button>' : '') + '</small><div class="ntext">' + h(n.text) + '</div></div>';
-      }).join('') : '<div class="uempty">No notes yet.</div>') + '</div></div></div><div id="msgMount"></div>';
+      }).join('') : '<div class="uempty">No notes yet.</div>') + '</div></div></div><div id="msgMount"><div class="card gb msg-board"><div class="msg-head"><h3>Messages</h3></div><div class="msg-skel" aria-hidden="true"><i></i><i></i><i></i></div></div></div>';
     page('crm', inner, function () {
       var again = function () { page.keepScroll = true; clientView(id); };
       if (window.TCMsg) {
