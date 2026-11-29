@@ -385,7 +385,7 @@ function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.age
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -1085,7 +1085,7 @@ function crmNoteOut(n, u) {
 A.crmBoot = function (b, u) {
   crmGate(u);
   var clients = DB.crmClients.filter(function (c) { return crmSee(u, c); }).map(crmClientOut);
-  return { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return x.role === 'agent' && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: [{ id: 'G1', ownerId: 'U1', name: 'Sphere', ownerName: 'Enrique Esparza', count: 1 }], txns: [], reminders: [], clients: clients };
+  return { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return x.role === 'agent' && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: [{ id: 'G1', ownerId: 'U1', name: 'Sphere', ownerName: 'Enrique Esparza', count: 2 }, { id: 'G2', ownerId: 'U1', name: 'Past Clients', ownerName: 'Enrique Esparza', count: 1 }], txns: [], reminders: [], clients: clients };
 };
 A.crmGetClient = function (b, u) {
   crmGate(u);
@@ -1188,7 +1188,59 @@ A.crmDeleteNote = function (b, u) {
   DB.crmAudit.push({ action: 'crm_note_deleted', noteId: n.id, clientId: n.clientId, userId: u.id, at: n.deletedAt, text: String(n.text).slice(0, 200) });
   return {};
 };
-var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1 };
+if (!DB.crmClients.some(function (c) { return c.id === 'M1'; })) {
+  DB.crmClients.push(
+    { id: 'M1', ownerId: 'U1', firstName: 'Sam', lastName: 'Sample', phone: '951-555-0160', email: 'sam.sample.client@example.test', address: '10 Sample Ln', type: 'buyer', source: 'Sphere', status: 'Active', tags: ['VIP'], groups: ['G1'], txnIds: [], deleted: false },
+    { id: 'M2', ownerId: 'U1', firstName: 'Pat', lastName: 'Sample', phone: '', email: 'pat.sample.client@example.test', address: '12 Sample Ln', type: 'seller', source: 'Referral', status: 'Past Client', tags: [], groups: ['G2'], txnIds: [], deleted: false },
+    { id: 'M3', ownerId: 'U1', firstName: 'Dana', lastName: 'Sample', phone: '951-555-0162', email: '', address: '14 Sample Ln', type: 'buyer', source: 'Open House', status: 'New Lead', tags: [], groups: [], txnIds: [], deleted: false }
+  );
+}
+function msgStore() {
+  if (DB.msg) return DB.msg;
+  DB.msg = { phases: { native: true, bulk: true, twilio: true, email: true }, extras: {}, connectors: [], secrets: {}, templates: [], campaigns: [], recipients: [], logs: [], suppression: [] };
+  DB.msg.extras.C1 = { company: 'Hale Homes', smsConsent: 'yes', emailConsent: 'yes', smsSource: 'agent', smsAt: daysAgo(3), emailSource: 'agent', emailAt: daysAgo(3), smsOptOut: false, emailOptOut: false };
+  DB.msg.extras.M1 = { company: '', smsConsent: 'yes', emailConsent: 'yes', smsOptOut: false, emailOptOut: false };
+  DB.msg.extras.M2 = { company: 'Sample Co', smsConsent: 'unknown', emailConsent: 'yes', smsOptOut: false, emailOptOut: false };
+  DB.msg.extras.M3 = { company: '', smsConsent: 'yes', emailConsent: 'unknown', smsOptOut: true, emailOptOut: false };
+  DB.msg.logs.push(
+    { id: 'ML1', userId: 'U1', clientId: 'C1', campaignId: '', channel: 'sms', method: 'native_device', address: '+19515550142', subject: '', body: 'Hi Jordan, this is Enrique with ENESMA Realty. Checking in on your search.', status: 'user_confirmed_sent', createdAt: daysAgo(2), sentAt: daysAgo(2) },
+    { id: 'ML2', userId: 'U1', clientId: 'C1', campaignId: '', channel: 'email', method: 'native_device', address: 'jordan.hale.sample.client@example.test', subject: 'Quick update for Jordan', body: 'Hi Jordan, here is a short note from ENESMA Realty.', status: 'user_confirmed_sent', createdAt: daysAgo(1), sentAt: daysAgo(1) }
+  );
+  DB.msg.suppression.push({ id: 'MS1', userId: 'U1', channel: 'sms', address: '+19515550162', reason: 'manual_opt_out', createdAt: daysAgo(1) });
+  DB.msg.templates.push({ id: 'MT1', userId: 'U1', channel: 'sms', name: 'Hello', subject: '', body: 'Hi {{first_name}}, this is Enrique with ENESMA Realty.', createdAt: daysAgo(4), updatedAt: daysAgo(4) });
+  return DB.msg;
+}
+function msgApi(u) {
+  var store = msgStore();
+  return window.TCMsgServer.create(store, {
+    Fail: Fail, nid: nid, now: now,
+    clients: function (user) { return DB.crmClients.filter(function (c) { return !c.deleted && c.ownerId === user.id; }); },
+    allClients: function () { return DB.crmClients.filter(function (c) { return !c.deleted; }); },
+    getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0]; },
+    canSee: function (user, c) { return crmSee(user, c); },
+    isAdmin: function (user) { return user.role === 'admin'; },
+    userEmail: function (user) { return user.email || 'admin@demo.test'; },
+    tokenSecret: function () { return 'demo-msg-secret'; },
+    publicBase: function () { return 'https://app.enesmarealty.com/transactions/'; },
+    sendTwilio: function (conn, sec, to, body) {
+      if (!sec) Fail('Enter the auth token.');
+      if (String(sec).indexOf('bad') === 0) Fail('Twilio rejected the token.', 'UPSTREAM');
+      return { sid: 'SM' + nid(''), status: 'queued' };
+    },
+    pollTwilio: function () { return { status: 'delivered' }; },
+    inboundTwilio: function () { return DB.msg.inbound || []; },
+    sendEmail: function (conn, sec) {
+      if (!sec) Fail('Enter the app password.');
+      if (String(sec).indexOf('bad') === 0) Fail('Mailbox rejected the password.', 'UPSTREAM');
+      return { id: 'EM' + nid('') };
+    }
+  });
+}
+['msgBoot', 'msgClient', 'msgSaveClient', 'msgLog', 'msgSendTwilio', 'msgSendEmail', 'msgSaveTemplate', 'msgDeleteTemplate', 'msgPreview', 'msgSaveCampaign', 'msgApprove', 'msgCampaign', 'msgCampaignAct', 'msgSaveConnector', 'msgTestConnector', 'msgDeleteConnector', 'msgSetPhases', 'msgProcess'].forEach(function (name) {
+  A[name] = function (b, u) { crmGate(u); return msgApi(u)[name](b, u); };
+});
+A.msgUnsubscribe = function (b) { return msgApi({ id: '', role: 'agent' }).msgUnsubscribe(b); };
+var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1 };
 window.TC_MOCK = {
   call: function (body) {
     return new Promise(function (res) {

@@ -1,0 +1,370 @@
+/* Messaging actions for the demo backend. Apps Script mirrors these rules. */
+(function (root) {
+  'use strict';
+  function create(store, deps) {
+    var L = root.TCMsgLogic;
+    function fail(msg, code) { deps.Fail(msg, code || 'BAD_REQUEST'); }
+    function phase(key) { if (!store.phases || store.phases[key] === false) fail('That part of Messaging is turned off.', 'FORBIDDEN'); }
+    function own(u) { return deps.clients(u) || []; }
+    function see(u, id) {
+      var c = deps.getClient(id);
+      if (!c || !deps.canSee(u, c)) fail('Client not found.', 'NOT_FOUND');
+      return c;
+    }
+    function extra(id) { store.extras = store.extras || {}; return store.extras[id] || (store.extras[id] = { smsConsent: 'unknown', emailConsent: 'unknown', smsOptOut: false, emailOptOut: false, company: '' }); }
+    function pubConn(c) {
+      return { id: c.id, channel: c.channel, enabled: !!c.enabled, label: c.label || '', sender: c.sender || '', status: c.status || 'saved', verifiedAt: c.verifiedAt || '', config: publicConfig(c.config) };
+    }
+    function publicConfig(cfg) {
+      cfg = cfg || {};
+      return { provider: cfg.provider || '', host: cfg.host || '', port: cfg.port || '', secure: cfg.secure || '', a2p: !!cfg.a2p, dailyCap: cfg.dailyCap || 100, gapSec: cfg.gapSec || 8, fromName: cfg.fromName || '' };
+    }
+    function connOf(u, channel) {
+      return (store.connectors || []).filter(function (c) { return c.userId === u.id && c.channel === channel && !c.deleted; })[0] || null;
+    }
+    function secret(id) { return (store.secrets && store.secrets[id]) || ''; }
+    function log(row) {
+      store.logs = store.logs || [];
+      row.id = row.id || deps.nid('ML');
+      row.createdAt = row.createdAt || deps.now();
+      store.logs.push(row);
+      return row;
+    }
+    function suppress(u, channel, address, reason) {
+      store.suppression = store.suppression || [];
+      address = channel === 'email' ? L.normEmail(address) : L.e164(address);
+      if (!address) return;
+      if (store.suppression.some(function (s) { return s.userId === u.id && s.channel === channel && s.address === address; })) return;
+      store.suppression.push({ id: deps.nid('MS'), userId: u.id, channel: channel, address: address, reason: reason, createdAt: deps.now() });
+    }
+    function clearSuppress(u, channel, address) {
+      address = channel === 'email' ? L.normEmail(address) : L.e164(address);
+      store.suppression = (store.suppression || []).filter(function (s) { return !(s.userId === u.id && s.channel === channel && s.address === address); });
+    }
+    function specFrom(u, body) {
+      return {
+        channel: body.channel, bulk: body.bulk !== false, groupIds: body.groupIds || [], types: body.types || [],
+        statuses: body.statuses || [], tags: body.tags || [], includeIds: body.includeIds || [], excludeIds: body.excludeIds || [],
+        extras: store.extras, suppression: (store.suppression || []).filter(function (s) { return s.userId === u.id; })
+      };
+    }
+    function campaignOwned(u, id) {
+      var c = (store.campaigns || []).filter(function (x) { return x.id === id; })[0];
+      if (!c || c.userId !== u.id) fail('Campaign not found.', 'NOT_FOUND');
+      return c;
+    }
+    function recipients(id) { return (store.recipients || []).filter(function (r) { return r.campaignId === id; }); }
+    function unsubUrl(u, email) {
+      var tok = L.signToken({ u: u.id, e: L.normEmail(email), exp: Date.now() + 400 * 86400000 }, deps.tokenSecret());
+      return deps.publicBase() + '#/unsub/' + tok;
+    }
+
+    function msgBoot(b, u) {
+      return {
+        phases: { native: store.phases.native !== false, bulk: store.phases.bulk !== false, twilio: store.phases.twilio !== false, email: store.phases.email !== false },
+        me: u.id, office: L.OFFICE, providers: L.PROVIDERS,
+        connectors: { twilio: (function () { var c = connOf(u, 'twilio'); return c ? pubConn(c) : null; })(), email: (function () { var c = connOf(u, 'email'); return c ? pubConn(c) : null; })() },
+        templates: (store.templates || []).filter(function (t) { return t.userId === u.id && !t.deleted; }),
+        campaigns: (store.campaigns || []).filter(function (c) { return c.userId === u.id; }).map(summary)
+      };
+    }
+    function summary(c) {
+      var rs = recipients(c.id);
+      return { id: c.id, name: c.name, channel: c.channel, provider: c.provider, status: c.status, approvedAt: c.approvedAt || '', createdAt: c.createdAt, total: rs.length, done: rs.filter(doneStatus).length };
+    }
+    function doneStatus(r) { return { user_confirmed_sent: 1, sent: 1, delivered: 1, failed: 1, skipped: 1, canceled: 1 }[r.status]; }
+    function msgClient(b, u) {
+      var c = see(u, b.clientId || b.id);
+      var logs = (store.logs || []).filter(function (n) { return n.clientId === c.id && (n.userId === u.id || deps.isAdmin(u)); }).sort(function (a, d) { return String(a.createdAt).localeCompare(String(d.createdAt)); });
+      return { extra: extra(c.id), logs: logs, canSend: c.ownerId === u.id };
+    }
+    function msgSaveClient(b, u) {
+      var c = see(u, b.clientId);
+      if (c.ownerId !== u.id) fail('You can update consent on your own clients.', 'FORBIDDEN');
+      var x = extra(c.id), p = b.extra || {};
+      if (p.company !== undefined) x.company = String(p.company || '').trim().slice(0, 80);
+      ['sms', 'email'].forEach(function (ch) {
+        var key = ch + 'Consent', opt = ch + 'OptOut';
+        if (p[key] && ['unknown', 'yes', 'no'].indexOf(p[key]) >= 0 && p[key] !== x[key]) {
+          x[key] = p[key]; x[ch + 'Source'] = 'agent'; x[ch + 'At'] = deps.now();
+        }
+        if (p[opt] !== undefined) {
+          x[opt] = !!p[opt];
+          var addr = ch === 'email' ? c.email : c.phone;
+          if (x[opt]) suppress(u, ch, addr, 'manual_opt_out'); else clearSuppress(u, ch, addr);
+        }
+      });
+      return { extra: x };
+    }
+    function directSend(b, u, channel) {
+      var c = see(u, b.clientId);
+      if (c.ownerId !== u.id) fail('You can message your own clients.', 'FORBIDDEN');
+      if (b.confirmed !== true) fail('Confirm the send before it is saved.');
+      var x = extra(c.id);
+      if (channel === 'sms' && x.smsOptOut) fail('This person is opted out of text.');
+      if (channel === 'email' && x.emailOptOut) fail('This person is opted out of email.');
+      var fields = L.person(c, x);
+      var body = L.fill(b.body, fields, {});
+      var subject = L.fill(b.subject || '', fields, {});
+      if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
+      if (!body.text.trim()) fail('Write a message first.');
+      var address = channel === 'email' ? L.normEmail(c.email) : L.e164(c.phone);
+      if (!address) fail(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
+      return { c: c, x: x, body: body, subject: subject, address: address };
+    }
+    function msgSendTwilio(b, u) {
+      phase('twilio');
+      var d = directSend(b, u, 'sms');
+      var conn = connOf(u, 'twilio');
+      if (!conn || !conn.enabled) fail('Turn on your Twilio account first.');
+      var res = deps.sendTwilio(conn, secret(conn.id), d.address, d.body.text);
+      return { log: log({ userId: u.id, clientId: d.c.id, channel: 'sms', method: 'twilio_byo', address: d.address, subject: '', body: d.body.text, status: 'sent', extId: (res && res.sid) || '', sentAt: deps.now() }) };
+    }
+    function msgSendEmail(b, u) {
+      phase('email');
+      var d = directSend(b, u, 'email');
+      var conn = connOf(u, 'email');
+      if (!conn || !conn.enabled) fail('Connect your mailbox first.');
+      var text = d.body.text;
+      var res = deps.sendEmail(conn, secret(conn.id), { to: d.address, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text });
+      return { log: log({ userId: u.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: text, status: 'sent', extId: (res && res.id) || '', sentAt: deps.now() }) };
+    }
+    function msgLog(b, u) {
+      phase('native');
+      var c = see(u, b.clientId);
+      if (c.ownerId !== u.id) fail('You can message your own clients.', 'FORBIDDEN');
+      if (b.confirmed !== true) fail('Confirm the send before it is saved.');
+      var channel = b.channel === 'email' ? 'email' : 'sms';
+      var x = extra(c.id);
+      if (channel === 'sms' && x.smsOptOut) fail('This person is opted out of text.');
+      if (channel === 'email' && x.emailOptOut) fail('This person is opted out of email.');
+      var fields = L.person(c, x);
+      var body = L.fill(b.body, fields, b.fallbacks || {});
+      var subject = L.fill(b.subject || '', fields, b.fallbacks || {});
+      if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
+      if (!body.text.trim()) fail('Write a message first.');
+      var address = channel === 'email' ? L.normEmail(c.email) : L.e164(c.phone);
+      if (!address) fail(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
+      var row = log({ userId: u.id, clientId: c.id, campaignId: '', channel: channel, method: 'native_device', address: address, subject: subject.text, body: body.text, status: 'user_confirmed_sent', sentAt: deps.now() });
+      return { log: row };
+    }
+    function msgSaveTemplate(b, u) {
+      phase('bulk');
+      var t = b.id ? (store.templates || []).filter(function (x) { return x.id === b.id && x.userId === u.id; })[0] : null;
+      if (b.id && !t) fail('Template not found.', 'NOT_FOUND');
+      var name = String(b.name || '').trim().slice(0, 60);
+      if (!name) fail('Name the template.');
+      if (!t) { t = { id: deps.nid('MT'), userId: u.id, createdAt: deps.now() }; store.templates = store.templates || []; store.templates.push(t); }
+      t.channel = b.channel === 'email' ? 'email' : 'sms';
+      t.name = name; t.subject = String(b.subject || '').slice(0, 200); t.body = String(b.body || '').slice(0, 5000); t.updatedAt = deps.now();
+      return { template: t };
+    }
+    function msgDeleteTemplate(b, u) {
+      var t = (store.templates || []).filter(function (x) { return x.id === b.id && x.userId === u.id; })[0];
+      if (!t) fail('Template not found.', 'NOT_FOUND');
+      t.deleted = true; return {};
+    }
+    function previewPeople(u, body) {
+      var pack = L.eligible(own(u), specFrom(u, body));
+      var fb = body.fallbacks || {};
+      var rows = pack.eligible.map(function (p) {
+        var fields = L.person(p.client, p.extra);
+        var msg = L.fill(body.body || '', fields, fb);
+        var sub = L.fill(body.subject || '', fields, fb);
+        var text = msg.text + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address)) : '');
+        return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(body.channel === 'email' ? sub.missing : []), ok: msg.ok && (body.channel !== 'email' || !body.subject || sub.ok) };
+      });
+      return { rows: rows, excluded: pack.excluded, gsm: L.gsm((rows[0] && rows[0].body) || body.body || '') };
+    }
+    function msgPreview(b, u) { phase('bulk'); return previewPeople(u, b); }
+    function msgSaveCampaign(b, u) {
+      phase('bulk');
+      var c = b.id ? campaignOwned(u, b.id) : null;
+      if (c && (c.status === 'running' || c.status === 'paused' || c.status === 'completed')) fail('This campaign is already sending.');
+      if (!c) { c = { id: deps.nid('MC'), userId: u.id, status: 'draft', createdAt: deps.now() }; store.campaigns = store.campaigns || []; store.campaigns.push(c); }
+      if (c.status === 'approved') { c.status = 'draft'; c.approvedAt = ''; store.recipients = (store.recipients || []).filter(function (r) { return r.campaignId !== c.id; }); }
+      c.name = String(b.name || 'Campaign').trim().slice(0, 80) || 'Campaign';
+      c.channel = b.channel === 'email' ? 'email' : 'sms';
+      c.provider = b.provider || (c.channel === 'email' ? 'native_device' : 'native_device');
+      c.subject = String(b.subject || ''); c.body = String(b.body || '');
+      c.fallbacks = b.fallbacks || {}; c.filter = { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [] };
+      c.updatedAt = deps.now();
+      return { campaign: c };
+    }
+    function msgApprove(b, u) {
+      phase('bulk');
+      var c = campaignOwned(u, b.id);
+      if (c.status !== 'draft') fail('Approve the campaign once, from a draft.');
+      if (c.provider === 'twilio_byo') {
+        phase('twilio');
+        var tw = connOf(u, 'twilio');
+        if (!tw || !tw.enabled) fail('Turn on your Twilio account first.');
+        if (!tw.config || !tw.config.a2p) fail('Confirm your Twilio campaign is registered first.');
+      }
+      if (c.provider === 'email_connector') {
+        phase('email');
+        var em = connOf(u, 'email');
+        if (!em || !em.enabled) fail('Connect your mailbox first.');
+      }
+      if (!String(c.body || '').trim()) fail('Write a message first.');
+      var prev = previewPeople(u, Object.assign({ channel: c.channel, bulk: true, body: c.body, subject: c.subject, fallbacks: c.fallbacks }, c.filter));
+      if (!prev.rows.length) fail('Nobody is eligible.');
+      var bad = prev.rows.filter(function (r) { return !r.ok; });
+      if (bad.length) fail('Fill every blank. ' + bad.length + ' still have an empty field.');
+      if (/\{\{/.test(c.body) && prev.rows.some(function (r) { return /\{\{/.test(r.body); })) fail('A placeholder is still in the message.');
+      store.recipients = (store.recipients || []).filter(function (r) { return r.campaignId !== c.id; });
+      prev.rows.forEach(function (r) {
+        store.recipients.push({ id: deps.nid('MR'), campaignId: c.id, clientId: r.id, address: r.address, subject: r.subject, body: r.body, status: 'pending', extId: '', error: '', createdAt: deps.now(), updatedAt: deps.now() });
+      });
+      c.status = 'approved'; c.approvedAt = deps.now(); c.updatedAt = deps.now(); c.nextAt = 0;
+      return { campaign: summary(c) };
+    }
+    function msgCampaign(b, u) {
+      var c = campaignOwned(u, b.id);
+      return { campaign: c, summary: summary(c), recipients: recipients(c.id) };
+    }
+    function current(c) { return recipients(c.id).filter(function (r) { return r.status === 'pending'; })[0] || null; }
+    function writeSendLog(u, c, r, status) {
+      log({ userId: u.id, clientId: r.clientId, campaignId: c.id, channel: c.channel, method: c.provider === 'twilio_byo' ? 'twilio_byo' : c.provider === 'email_connector' ? 'email_connector' : 'native_device', address: r.address, subject: r.subject, body: r.body, status: status, extId: r.extId || '', error: r.error || '', sentAt: deps.now() });
+    }
+    function msgCampaignAct(b, u) {
+      var c = campaignOwned(u, b.id), op = b.op;
+      if (op === 'start') {
+        if (c.status !== 'approved' && c.status !== 'paused') fail('Approve the campaign first.');
+        c.status = 'running'; c.updatedAt = deps.now();
+      } else if (op === 'pause') {
+        if (c.status !== 'running') fail('The campaign is not running.');
+        c.status = 'paused';
+      } else if (op === 'cancel') {
+        c.status = 'canceled';
+        recipients(c.id).forEach(function (r) { if (r.status === 'pending' || r.status === 'send_initiated') { r.status = 'canceled'; r.updatedAt = deps.now(); } });
+      } else if (op === 'skip' || op === 'confirm') {
+        if (c.status !== 'running') fail('Start the campaign first.');
+        var r = current(c);
+        if (!r) { c.status = 'completed'; }
+        else if (op === 'skip') { r.status = 'skipped'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'skipped'); }
+        else {
+          if (c.provider !== 'native_device') fail('This campaign sends on its own.');
+          if (b.confirmed !== true) fail('Confirm the send before it is saved.');
+          r.status = 'user_confirmed_sent'; r.confirmedAt = deps.now(); r.updatedAt = deps.now();
+          writeSendLog(u, c, r, 'user_confirmed_sent');
+        }
+        if (!current(c) && c.status === 'running') c.status = 'completed';
+      } else if (op === 'refresh') {
+        if (c.provider !== 'native_device' && c.status === 'running') pump(u, c, 1);
+        poll(u, c);
+      } else fail('Unknown step.');
+      return msgCampaign(b, u);
+    }
+    function pump(u, c, limit) {
+      var gap = 8, conn = null, sec = '';
+      if (c.provider === 'twilio_byo') { conn = connOf(u, 'twilio'); gap = conn && conn.config && conn.config.gapSec != null ? Number(conn.config.gapSec) : 2; sec = secret(conn && conn.id); }
+      if (c.provider === 'email_connector') { conn = connOf(u, 'email'); gap = conn && conn.config && conn.config.gapSec != null ? Number(conn.config.gapSec) : 8; sec = secret(conn && conn.id); }
+      var n = 0;
+      while (n < limit) {
+        if (c.nextAt && Date.now() < c.nextAt) break;
+        var r = current(c); if (!r) { c.status = 'completed'; break; }
+        var x = extra(r.clientId);
+        var blocked = (c.channel === 'sms' && x.smsOptOut) || (c.channel === 'email' && x.emailOptOut);
+        if (blocked || (store.suppression || []).some(function (s) { return s.userId === u.id && s.address === r.address && s.channel === c.channel; })) {
+          r.status = 'skipped'; r.error = 'Opted out'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'skipped'); continue;
+        }
+        if (c.provider === 'email_connector') {
+          var cap = Number(conn && conn.config && conn.config.dailyCap) || 100;
+          var day = new Date().toISOString().slice(0, 10);
+          var sentToday = (store.logs || []).filter(function (n) { return n.userId === u.id && n.method === 'email_connector' && String(n.sentAt || '').slice(0, 10) === day && (n.status === 'sent' || n.status === 'delivered'); }).length;
+          if (sentToday >= cap) { r.status = 'failed'; r.error = 'Daily cap reached'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'failed'); continue; }
+        }
+        r.status = 'send_initiated'; r.updatedAt = deps.now();
+        try {
+          var res = c.provider === 'twilio_byo' ? deps.sendTwilio(conn, sec, r.address, r.body) : deps.sendEmail(conn, sec, { to: r.address, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: r.subject, text: r.body });
+          r.status = 'sent'; r.extId = (res && (res.sid || res.id)) || ''; r.updatedAt = deps.now();
+          writeSendLog(u, c, r, 'sent');
+        } catch (e) {
+          r.status = 'failed'; r.error = e.message || 'Send failed'; r.updatedAt = deps.now();
+          writeSendLog(u, c, r, 'failed');
+        }
+        c.nextAt = Date.now() + gap * 1000;
+        n++;
+      }
+    }
+    function poll(u, c) {
+      if (c.provider !== 'twilio_byo' || !deps.pollTwilio) return;
+      var conn = connOf(u, 'twilio'); if (!conn) return;
+      var sec = secret(conn.id);
+      recipients(c.id).filter(function (r) { return r.status === 'sent' && r.extId; }).forEach(function (r) {
+        try {
+          var st = deps.pollTwilio(conn, sec, r.extId);
+          if (st && st.status === 'delivered') { r.status = 'delivered'; r.deliveredAt = deps.now(); touchLog(r, 'delivered'); }
+          else if (st && (st.status === 'failed' || st.status === 'undelivered')) { r.status = 'failed'; r.error = st.error || st.status; touchLog(r, 'failed'); }
+        } catch (e) { /* leave sent; delivery is not claimed */ }
+      });
+      if (deps.inboundTwilio) {
+        try {
+          (deps.inboundTwilio(conn, sec) || []).forEach(function (m) {
+            if (/^(stop|unsubscribe|cancel|end|quit)$/i.test(String(m.body || '').trim())) {
+              suppress(u, 'sms', m.from, 'twilio_stop');
+              own(u).forEach(function (cl) { if (L.e164(cl.phone) === L.e164(m.from)) extra(cl.id).smsOptOut = true; });
+            }
+          });
+        } catch (e2) { /* polling is best-effort */ }
+      }
+    }
+    function touchLog(r, status) {
+      (store.logs || []).forEach(function (n) { if (n.extId && n.extId === r.extId) { n.status = status; n.error = r.error || ''; } });
+    }
+    function msgSaveConnector(b, u) {
+      var channel = b.channel === 'email' ? 'email' : 'twilio';
+      phase(channel === 'email' ? 'email' : 'twilio');
+      var c = connOf(u, channel);
+      var sender = channel === 'email' ? L.normEmail(b.sender) : L.e164(b.sender);
+      var cfg = b.config || {};
+      var nextSecret = b.secret ? String(b.secret) : (c ? secret(c.id) : '');
+      if (b.enabled && channel === 'email' && !sender) fail('Enter the mailbox address.');
+      if (b.enabled && channel === 'twilio' && !sender && !cfg.serviceSid) fail('Enter the Twilio number or Messaging Service.');
+      if (b.enabled && !nextSecret) fail(channel === 'email' ? 'Enter the app password.' : 'Enter the auth token.');
+      if (!c) { c = { id: deps.nid('MX'), userId: u.id, channel: channel, createdAt: deps.now() }; store.connectors.push(c); }
+      c.enabled = !!b.enabled; c.label = String(b.label || '').slice(0, 60);
+      c.sender = sender; c.config = cfg; c.updatedAt = deps.now(); c.status = c.enabled ? 'saved' : 'off';
+      if (b.secret) store.secrets[c.id] = String(b.secret);
+      return { connector: pubConn(c) };
+    }
+    function msgTestConnector(b, u) {
+      var c = connOf(u, b.channel === 'email' ? 'email' : 'twilio');
+      if (!c) fail('Save the connection first.');
+      var sec = secret(c.id);
+      if (c.channel === 'twilio') deps.sendTwilio(c, sec, L.e164(b.to || c.sender), 'ENESMA test');
+      else deps.sendEmail(c, sec, { to: b.to || deps.userEmail(u), from: c.sender, fromName: (c.config && c.config.fromName) || '', subject: 'ENESMA test', text: 'Mailbox test from ENESMA.' });
+      c.status = 'saved'; c.verifiedAt = deps.now();
+      return { connector: pubConn(c) };
+    }
+    function msgDeleteConnector(b, u) {
+      var c = (store.connectors || []).filter(function (x) { return x.id === b.id && x.userId === u.id; })[0];
+      if (!c) fail('Connection not found.', 'NOT_FOUND');
+      c.deleted = true; c.enabled = false; delete store.secrets[c.id];
+      return {};
+    }
+    function msgSetPhases(b, u) {
+      if (!deps.isAdmin(u)) fail('Admins only.', 'FORBIDDEN');
+      ['native', 'bulk', 'twilio', 'email'].forEach(function (k) { if (b.phases && b.phases[k] !== undefined) store.phases[k] = !!b.phases[k]; });
+      return { phases: store.phases };
+    }
+    function msgUnsubscribe(b) {
+      var data = L.readToken(b.token, deps.tokenSecret(), Date.now());
+      if (!data) fail('This unsubscribe link is not valid.');
+      var u = { id: data.u };
+      suppress(u, 'email', data.e, 'email_unsubscribe');
+      own({ id: data.u }).concat(deps.allClients ? deps.allClients() : []).forEach(function (c) {
+        if (c.ownerId === data.u && L.normEmail(c.email) === data.e) extra(c.id).emailOptOut = true;
+      });
+      return { ok: true };
+    }
+    function msgProcess(b, u) {
+      if (b && b.id) return msgCampaignAct({ id: b.id, op: 'refresh' }, u);
+      (store.campaigns || []).filter(function (c) { return c.userId === u.id && c.status === 'running' && c.provider !== 'native_device'; }).forEach(function (c) { pump(u, c, 3); poll(u, c); });
+      return { ok: true };
+    }
+    return { msgBoot: msgBoot, msgClient: msgClient, msgSaveClient: msgSaveClient, msgLog: msgLog, msgSendTwilio: msgSendTwilio, msgSendEmail: msgSendEmail, msgSaveTemplate: msgSaveTemplate, msgDeleteTemplate: msgDeleteTemplate, msgPreview: msgPreview, msgSaveCampaign: msgSaveCampaign, msgApprove: msgApprove, msgCampaign: msgCampaign, msgCampaignAct: msgCampaignAct, msgSaveConnector: msgSaveConnector, msgTestConnector: msgTestConnector, msgDeleteConnector: msgDeleteConnector, msgSetPhases: msgSetPhases, msgUnsubscribe: msgUnsubscribe, msgProcess: msgProcess };
+  }
+  root.TCMsgServer = { create: create };
+})(typeof window !== 'undefined' ? window : globalThis);
