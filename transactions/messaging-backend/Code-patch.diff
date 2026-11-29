@@ -1,0 +1,52 @@
+--- a/Code.gs
++++ b/Code.gs
+@@ -21,7 +21,7 @@
+  */
+ 
+ var TC = {
+-  VERSION: '1.8.0',
++  VERSION: '1.9.0',
+   GOALS_YEAR: '2027', // goals + progress year (set '' to use the current PT year)
+   // 1.4.4: may a Transaction Coordinator create transaction files (they must pick the agent)? Flip to false to turn it
+   // off for every TC, or set the script property TC_CAN_CREATE to '0' / '1' to override without a code change.
+@@ -116,7 +116,7 @@
+ 
+ function fail_(msg, code) { var e = new Error(msg); e.code = code || 'BAD_REQUEST'; throw e; }
+ 
+-var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true };
++var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true, msgUnsubscribe: true };
+ var READ_ACTIONS = { cdaGet: true, cdaLookupAgent: true, me: true, dashboard: true, search: true, getTransaction: true, reviewQueue: true, purgeQueue: true, listUsers: true, ping: true };
+ var ADMIN_ACTIONS = { reviewQueue: true, reviewItem: true, submitReview: true, removeDocument: true, restoreDocument: true, purgeQueue: true, decideCancel: true, approveClose: true, listUsers: true, setAgentSplit: true, createUser: true, resetPassword: true, setUserActive: true, updateUser: true };
+ READ_ACTIONS.listPeople = true;
+@@ -135,7 +135,8 @@
+   var isEb = /^eb[A-Z]/.test(action);   // 1.6.0 E-Books actions live in EBooks.gs (owner only)
+   var isMeb = typeof MEB_ACTIONS !== 'undefined' && own.call(MEB_ACTIONS, action);   // 1.6.1 agent 'My E-Books' (MyBooks.gs): every user sees only their own
+   var isCda = typeof CDA_ACTIONS !== 'undefined' && own.call(CDA_ACTIONS, action);   // 1.7.1 CDA actions live in Cda.gs
+-  var fn = isCda ? CDA_ACTIONS[action] : isMeb ? MEB_ACTIONS[action] : own.call(ACTIONS, action) ? ACTIONS[action] : (isCrm ? CRM_ACTIONS[action] : (isEb && typeof EB_ACTIONS !== 'undefined' && own.call(EB_ACTIONS, action) ? EB_ACTIONS[action] : null));
++  var isMsg = typeof MSG_ACTIONS !== 'undefined' && own.call(MSG_ACTIONS, action);
++  var fn = isMsg ? MSG_ACTIONS[action] : isCda ? CDA_ACTIONS[action] : isMeb ? MEB_ACTIONS[action] : own.call(ACTIONS, action) ? ACTIONS[action] : (isCrm ? CRM_ACTIONS[action] : (isEb && typeof EB_ACTIONS !== 'undefined' && own.call(EB_ACTIONS, action) ? EB_ACTIONS[action] : null));
+   if (typeof fn !== 'function') fail_('Unknown action', 'BAD_REQUEST');
+   var ctx = { body: body, user: null, cache: {} };
+   CTX = ctx;
+@@ -151,10 +152,11 @@
+     if (isEb) ebGate_(ctx, action);   // E-Books: the owner (Enrique) only, acting as admin; everyone else is refused and audited
+     if (isMeb) mebGate_(ctx, action);
+     if (isCrm) crmGate_(ctx, action);   // CRM: agents (own clients), agent+TC users in either view (own clients), the admin; never TC-only
++    if (isMsg && action !== 'msgSetPhases') crmGate_(ctx, action);
+   } else if (roleField) {
+     fail_('Only an admin can set roles.', 'FORBIDDEN');
+   }
+-  if (READ_ACTIONS[action] || (isCrm && CRM_READ_ACTIONS[action])) return { ok: true, data: fn(ctx) };
++  if (READ_ACTIONS[action] || (isCrm && CRM_READ_ACTIONS[action]) || (isMsg && typeof MSG_READ_ACTIONS !== 'undefined' && MSG_READ_ACTIONS[action])) return { ok: true, data: fn(ctx) };
+   var lock = LockService.getScriptLock();
+   lock.waitLock(25000);
+   try { return { ok: true, data: fn(ctx) }; }
+@@ -516,7 +518,7 @@
+ var ACTIONS = {};
+ 
+ /** Features the frontend detects. 'crm' only when Crm.gs is in the project, so a half-pasted update never shows a broken tab. */
+-ACTIONS.ping = function () { return { version: TC.VERSION, features: ['tc', 'roles', 'batch_review', 'item_folders', 'user_phone_required', 'v150', 'item_required_toggle', 'item_categories', 'doc_delete', 'note_delete', 'goals', 'teams', 'login_otp'].concat(typeof CDA_ACTIONS !== 'undefined' ? ['cda', 'cda_esign', 'cda_ebooks_approval', 'cda_checklist_pending', 'cda_deposit_date', 'cda_close_date', 'cda_admin_fee_income', 'books_closed_batch', 'cda_no_manual_upload', 'escrow_check', 'agent_split_cap', 'cda_agent_lookup', 'cda_hook_binding'] : []).concat(typeof EB_ACTIONS !== 'undefined' ? ['ebooks'] : []).concat(typeof MEB_ACTIONS !== 'undefined' ? ['my_ebooks'] : []).concat(typeof CRM_ACTIONS !== 'undefined' ? ['crm', 'crm_tc', 'crm_lender'].concat(typeof crmBirthdayReady_ === 'function' && crmBirthdayReady_() ? ['crm_birthday'] : []) : []) }; };
++ACTIONS.ping = function () { return { version: TC.VERSION, features: ['tc', 'roles', 'batch_review', 'item_folders', 'user_phone_required', 'v150', 'item_required_toggle', 'item_categories', 'doc_delete', 'note_delete', 'goals', 'teams', 'login_otp'].concat(typeof CDA_ACTIONS !== 'undefined' ? ['cda', 'cda_esign', 'cda_ebooks_approval', 'cda_checklist_pending', 'cda_deposit_date', 'cda_close_date', 'cda_admin_fee_income', 'books_closed_batch', 'cda_no_manual_upload', 'escrow_check', 'agent_split_cap', 'cda_agent_lookup', 'cda_hook_binding'] : []).concat(typeof EB_ACTIONS !== 'undefined' ? ['ebooks'] : []).concat(typeof MEB_ACTIONS !== 'undefined' ? ['my_ebooks'] : []).concat(typeof CRM_ACTIONS !== 'undefined' ? ['crm', 'crm_tc', 'crm_lender'].concat(typeof crmBirthdayReady_ === 'function' && crmBirthdayReady_() ? ['crm_birthday'] : []) : []).concat(typeof MSG_ACTIONS !== 'undefined' ? messagingFeatures_() : []) }; };
+ 
+ /** Generic messages only, so the response never reveals whether an email has an account. */
+ var LOGIN_FAIL_MSG = 'Invalid email or password.';
