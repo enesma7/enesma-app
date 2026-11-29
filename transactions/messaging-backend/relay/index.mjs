@@ -83,9 +83,10 @@ async function sendSmtp(plan, password, from, to, data) {
   if (plan.secure === 'starttls') {
     await say('STARTTLS');
     await expect(reader, decoder, state, ['220']);
-    current = current.startTls();
+    // Locks must be released before startTls(), or it throws "WritableStream is currently locked".
     reader.releaseLock();
     writer.releaseLock();
+    current = current.startTls();
     reader = current.readable.getReader();
     writer = current.writable.getWriter();
     state.buf = '';
@@ -103,7 +104,7 @@ async function sendSmtp(plan, password, from, to, data) {
   await writer.write(enc.encode(data + '\r\n'));
   const queued = await expect(reader, decoder, state, ['250']);
   await say('QUIT');
-  try { writer.releaseLock(); reader.releaseLock(); socket.close(); } catch (e) {}
+  try { writer.releaseLock(); reader.releaseLock(); current.close(); } catch (e) {}
   return (queued.split(/\s+/)[2] || 'sent').slice(0, 80);
 }
 
