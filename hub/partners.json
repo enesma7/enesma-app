@@ -1,0 +1,7 @@
+{
+  "_note": "Structured copy of the Partners cards (hub/assets/sites/partners-02.jpg, partners-03.jpg). The CRM syncs company default lenders from 'lenders' (Messaging.gs msgSyncCompanyLenders_). Leave a field empty when it is not known.",
+  "lenders": [
+    { "key": "mirabal", "name": "Eileen Mirabal", "company": "Exclusive Mortgage Company", "phone": "714-362-6087", "email": "eileen@yourlendingteam.net", "nmls": "1587467", "website": "https://eileenmiraballoans.com/", "photo": "https://app.enesmarealty.com/hub/assets/sites/partners-02.jpg", "notes": "Company lender (Agent Hub Partners). eileenmiraballoans.com" },
+    { "key": "berrios", "name": "Mike Berrios", "company": "Integrity Home Finance", "phone": "909-841-3843", "email": "berriosteam@ihfloans.com", "nmls": "", "website": "https://www.gemcorp.com/branch/integrity-home-finance", "photo": "https://app.enesmarealty.com/hub/assets/sites/partners-03.jpg", "notes": "Company lender (Agent Hub Partners). Team: Jorge Merlos 213-718-1696." }
+  ]
+}

@@ -4,7 +4,9 @@
   'use strict';
   var GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ ÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
   var EXT = '^{}\\[~]|€';
-  var KEYS = { first_name: 1, last_name: 1, full_name: 1, company: 1 };
+  var KEYS = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
+  var OPTIONAL = { signature: 1 };
+  var DETAILS = { property_address: 'Property address', open_house_date: 'Open house date', open_house_time: 'Open house hours', appointment_time: 'Appointment time' };
   var ALIAS = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' };
   var OFFICE = { name: 'ENESMA Realty', address: '8311 Haven Ave #150, Rancho Cucamonga, CA 91730' };
   var PROVIDERS = {
@@ -192,10 +194,17 @@
       var rawV = (fields && fields[k] != null && fields[k] !== '') ? fields[k] : (fallbacks && fallbacks[k]);
       var v = rawV == null ? '' : String(rawV).trim();
       if (v === 'null' || v === 'undefined') v = '';
-      if (!v) { if (!seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
+      if (!v) { if (!OPTIONAL[k] && !seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
       return v;
     });
+    out = out.replace(/[ \t]+$/, '');
     return { text: out, missing: missing, ok: !missing.length && out.indexOf('{{') < 0 };
+  }
+  /* Campaign-level blanks (address, dates) a template uses, in order. */
+  function detailKeys(text) {
+    var out = [];
+    String(text || '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, k) { k = k.toLowerCase(); if (DETAILS[k] && out.indexOf(k) < 0) out.push(k); return ''; });
+    return out;
   }
   function gsm(text) {
     var s = String(text || ''), i, units = 0, uni = false, ch;
@@ -209,8 +218,8 @@
     var seg = uni ? (units <= 70 ? (units ? 1 : 0) : Math.ceil(units / 67)) : (units <= 160 ? (units ? 1 : 0) : Math.ceil(units / 153));
     return { encoding: uni ? 'Unicode' : 'GSM-7', chars: units, segments: seg };
   }
-  function footer(unsub) {
-    return '\n\n—\n' + OFFICE.name + '\n' + OFFICE.address + '\nUnsubscribe: ' + (unsub || '');
+  function footer(unsub, agentName) {
+    return '\n\n—\n' + (agentName ? agentName + '\n' : '') + OFFICE.address + '\nUnsubscribe: ' + (unsub || '');
   }
   function hasTag(c, tag) {
     var want = String(tag || '').toLowerCase();
@@ -264,6 +273,6 @@
     OFFICE: OFFICE, PROVIDERS: PROVIDERS, sha256: sha256, hex: hex, hmac: hmac, b64url: b64url,
     seal: seal, openSeal: openSeal, signToken: signToken, readToken: readToken,
     digits: digits, e164: e164, normEmail: normEmail, smsLink: smsLink, mailLink: mailLink,
-    person: person, fill: fill, gsm: gsm, footer: footer, eligible: eligible
+    person: person, fill: fill, DETAILS: DETAILS, detailKeys: detailKeys, gsm: gsm, footer: footer, eligible: eligible
   };
 })(typeof window !== 'undefined' ? window : globalThis);
