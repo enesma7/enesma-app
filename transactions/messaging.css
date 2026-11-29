@@ -82,3 +82,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .msg-dock .btn,.msg-dock .ub{flex:1 1 auto;justify-content:center}
   .top .cact > .btn,.top .cact > .ub,.top .cact > a{flex:1 1 calc(50% - 8px);justify-content:center}
 }
+
+/* Twilio setup steps: closed by default */
+.msg-how{margin:0 0 12px;border-radius:8px;border:1px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,linear-gradient(135deg,#EAD59E,#D5BE87) border-box}
+.msg-how summary{cursor:pointer;min-height:44px;display:flex;align-items:center;padding:0 12px;font-size:14px;font-weight:700;color:var(--k);list-style:none}
+.msg-how summary::-webkit-details-marker{display:none}
+.msg-how summary:after{content:"+";margin-left:auto;font-size:18px;color:#D5BE87}
+.msg-how[open] summary:after{content:"–"}
+.msg-how ol{margin:0;padding:0 14px 12px 32px;font-size:14px;line-height:1.45}
+.msg-how li{margin:6px 0}
+.msg-how li b{display:inline-block;min-width:78px;color:var(--k)}
+.msg-how a{color:#9A0007;font-weight:600}
+.msg-row.msg-in{justify-content:flex-start}
+.msg-row.msg-in .msg-bub{background:#FBFBFB;color:#000007;border:1px solid rgba(0,0,7,.14);border-radius:18px 18px 18px 6px}
+.msg-meta.msg-in{text-align:left}
+.msg-copy{display:flex;gap:8px}
+.msg-copy input{flex:1 1 auto;min-width:0;font-size:13px}

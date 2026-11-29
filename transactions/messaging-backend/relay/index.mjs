@@ -4,12 +4,16 @@ import { canon, smtpPlan, smtpData, allowedPort } from './protocol.mjs';
 export default {
   async fetch(req, env) {
     if (req.method !== 'POST') return json({ ok: false, error: 'POST only' }, 405);
+    const path = new URL(req.url).pathname;
+    if (path.indexOf('/twilio/in/') === 0) return twilioInbound(req, env, path.slice('/twilio/in/'.length));
     let body;
     try { body = await req.json(); } catch (e) { return json({ ok: false, error: 'Bad request' }, 400); }
     if (!env.RELAY_KEY || !body || !body.sig || !body.ts) return json({ ok: false, error: 'Rejected' }, 401);
     if (Math.abs(Date.now() - Number(body.ts)) > 5 * 60 * 1000) return json({ ok: false, error: 'Rejected' }, 401);
-    const expected = await hmacB64(env.RELAY_KEY, canon(body));
-    if (!timingSame(expected, String(body.sig))) return json({ ok: false, error: 'Rejected' }, 401);
+    // Key rotation: RELAY_KEY_NEXT (optional) is accepted too, so the Apps Script property can switch first.
+    let good = timingSame(await hmacB64(env.RELAY_KEY, canon(body)), String(body.sig));
+    if (!good && env.RELAY_KEY_NEXT) good = timingSame(await hmacB64(env.RELAY_KEY_NEXT, canon(body)), String(body.sig));
+    if (!good) return json({ ok: false, error: 'Rejected' }, 401);
     const plan = smtpPlan(body);
     if (!plan.host || !allowedPort(plan.port) || (plan.port === 465 && plan.secure !== 'tls') || (plan.port === 587 && plan.secure !== 'starttls')) {
       return json({ ok: false, error: 'Use port 465 or 587.' }, 400);
@@ -101,4 +105,25 @@ async function sendSmtp(plan, password, from, to, data) {
   await say('QUIT');
   try { writer.releaseLock(); reader.releaseLock(); socket.close(); } catch (e) {}
   return (queued.split(/\s+/)[2] || 'sent').slice(0, 80);
+}
+
+/* Inbound texts. Twilio posts here; the Worker forwards the form, the exact URL, and
+   X-Twilio-Signature to the Apps Script, signed with RELAY_KEY. The Apps Script checks the
+   Twilio signature with the agent's own auth token, so nothing here holds Twilio secrets. */
+const TWIML_OK = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
+async function twilioInbound(req, env, hook) {
+  const ok = new Response(TWIML_OK, { status: 200, headers: { 'content-type': 'text/xml' } });
+  if (!env.RELAY_KEY || !env.TC_API_URL || !/^[A-Za-z0-9_-]{6,80}$/.test(hook)) return ok;
+  const twSig = req.headers.get('x-twilio-signature') || '';
+  if (!twSig) return new Response('Rejected', { status: 403 });
+  let form;
+  try { form = await req.formData(); } catch (e) { return new Response('Bad request', { status: 400 }); }
+  const params = {};
+  for (const [k, v] of form.entries()) params[k] = String(v);
+  const msg = { action: 'msgTwilioInbound', ts: String(Date.now()), hook: hook, url: req.url, twSig: twSig, params: JSON.stringify(params) };
+  msg.sig = await hmacB64(env.RELAY_KEY_NEXT || env.RELAY_KEY, ['ts', 'hook', 'url', 'twSig', 'params'].map(function (k) { return msg[k]; }).join('\n'));
+  try {
+    await fetch(env.TC_API_URL, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify(msg), redirect: 'follow' });
+  } catch (e) {}
+  return ok;
 }
