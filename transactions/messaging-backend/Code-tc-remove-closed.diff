@@ -1,0 +1,12 @@
+--- a/Code.gs
++++ b/Code.gs
+@@ -1268,7 +1268,8 @@
+ ACTIONS.setTransactionTc = function (ctx) {
+   if (ctx.role === 'tc') fail_('Only the file’s agent or an admin can change its transaction coordinator.', 'FORBIDDEN');
+   var t = loadTxn_(ctx, ctx.body.id);
+-  if (isFinal_(t) && ctx.role !== 'admin') fail_('This file is ' + t.status + ' and can no longer be edited.');
++  // 1.9.1: on a Closed/Cancelled file the file's agent may still REMOVE the TC (empty tcId); assigning or changing one stays admin-only.
++  if (isFinal_(t) && ctx.role !== 'admin' && ctx.body.tcId) fail_('This file is ' + t.status + '. You can remove the coordinator, but only an admin can assign a different one.');
+   var agent = get_('Users', t.agentId), tc = ctx.body.tcId ? pickTc_(ctx.body.tcId, agent) : null;
+   var prevId = t.tcId || '', prev = prevId ? get_('Users', prevId) : null;
+   if ((tc ? tc.id : '') === prevId) return { tcId: prevId, unchanged: true };

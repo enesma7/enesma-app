@@ -1272,7 +1272,7 @@ function drawTab() {
       return '<div' + (f.w === 3 || f.people ? ' style="grid-column:1/-1"' : '') + '><span>' + h(fl) + '</span><b style="white-space:pre-line">' + (v ? h(v) : '—') + '</b></div>';
     }).join('') + (secOpen ? '</div><h3 class="dh">File</h3><div class="kv">' : '') + (ii.otherAgent && t.intake && t.intake.otherAgent ? '<div style="grid-column:1/-1"><span>' + h(oaLabel(t.type, t.side)) + ' (original entry)</span><b>' + h(t.intake.otherAgent) + '</b></div>' : '') + (ii.finalPrice ? '<div><span>Final Sales Price</span><b>' + money(ii.finalPrice) + '</b></div>' : '') + (t.closedAt ? '<div><span>Closed</span><b>' + fmtDate(t.closedAt) + '</b></div>' : '') +
       (t.retentionUntil ? '<div><span>Keep Records Until</span><b>' + fmtDate(t.retentionUntil) + '</b></div>' : '') + (S.tcApi ? '<div><span>Transaction Coordinator</span><b>' + (t.tcName ? h(t.tcName) : 'None') + '</b></div>' : '') + '<div><span>File ID</span><b>' + h(t.id) + '</b></div></div>' +
-      (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub" id="editTc">' + (t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
+      (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub' + (tcRemoveOnly() ? ' red' : '') + '" id="editTc">' + (tcRemoveOnly() ? 'Remove TC' : t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
     if (qs('#editTc')) qs('#editTc').onclick = tcModal;
     if (qs('#editI')) qs('#editI').onclick = function () {
       c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, partyIntake(t.intake), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
@@ -1295,12 +1295,21 @@ function drawTab() {
 function canTc() {
   var t = S.txn && S.txn.txn; if (!t || !S.tcApi || t.readOnly) return false;
   if (isAdmin()) return true;
-  return !!t.canAssignTc && t.status !== 'Closed' && t.status !== 'Cancelled';
+  if (!t.canAssignTc) return false;
+  return !tcFinal(t) || !!(t.tcId || t.tcName);   // final file: the agent may only remove the TC
 }
+function tcFinal(t) { return t.status === 'Closed' || t.status === 'Cancelled'; }
+/* The file's agent on a Closed/Cancelled file: remove only (the server allows removal, not a new TC). */
+function tcRemoveOnly() { var t = S.txn.txn; return !isAdmin() && tcFinal(t); }
 /* Assign / change / remove the TC of a file. The current TC is always listed (even if their account is turned off),
    so "None" is a deliberate choice; removing asks to confirm. */
 function tcModal() {
   var t = S.txn.txn;
+  if (tcRemoveOnly()) {
+    return confirmModal('Remove TC?', 'Remove <b>' + h(t.tcName || 'the TC') + '</b> from this ' + h(t.status) + ' file? They lose access to it. This is recorded in the activity log. Only an admin can assign a new TC to a ' + h(t.status) + ' file.', 'Remove', function () {
+      return api('setTransactionTc', { id: t.id, tcId: '' }).then(function () { toast('TC removed.'); refresh(); });
+    });
+  }
   (isAdmin() ? api('listUsers').then(function (us) { return us.filter(function (u) { return (u.active || u.id === t.tcId) && rolesOf(u).indexOf('tc') >= 0; }); }) : api('listPeople').then(function (p) { return p.tcs; })).then(function (tcs) {
     tcs = tcs.filter(function (u) { return u.id !== t.agentId; });
     if (t.tcId && !tcs.some(function (u) { return u.id === t.tcId; })) tcs.unshift({ id: t.tcId, name: t.tcName || 'Current TC', active: false });
