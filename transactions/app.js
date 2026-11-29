@@ -1272,7 +1272,7 @@ function drawTab() {
       return '<div' + (f.w === 3 || f.people ? ' style="grid-column:1/-1"' : '') + '><span>' + h(fl) + '</span><b style="white-space:pre-line">' + (v ? h(v) : '—') + '</b></div>';
     }).join('') + (secOpen ? '</div><h3 class="dh">File</h3><div class="kv">' : '') + (ii.otherAgent && t.intake && t.intake.otherAgent ? '<div style="grid-column:1/-1"><span>' + h(oaLabel(t.type, t.side)) + ' (original entry)</span><b>' + h(t.intake.otherAgent) + '</b></div>' : '') + (ii.finalPrice ? '<div><span>Final Sales Price</span><b>' + money(ii.finalPrice) + '</b></div>' : '') + (t.closedAt ? '<div><span>Closed</span><b>' + fmtDate(t.closedAt) + '</b></div>' : '') +
       (t.retentionUntil ? '<div><span>Keep Records Until</span><b>' + fmtDate(t.retentionUntil) + '</b></div>' : '') + (S.tcApi ? '<div><span>Transaction Coordinator</span><b>' + (t.tcName ? h(t.tcName) : 'None') + '</b></div>' : '') + '<div><span>File ID</span><b>' + h(t.id) + '</b></div></div>' +
-      (canEdit() ? '<div class="actions">' + (S.tcApi && t.canAssignTc ? '<button class="ub" id="editTc">' + (t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + '<button class="ub" id="editI">Edit Intake</button></div>' : '') + '</div>';
+      (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub" id="editTc">' + (t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
     if (qs('#editTc')) qs('#editTc').onclick = tcModal;
     if (qs('#editI')) qs('#editI').onclick = function () {
       c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, partyIntake(t.intake), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
@@ -1291,16 +1291,37 @@ function drawTab() {
   qsa('.dl', c).forEach(function (b) { b.onclick = function () { openDoc(b.getAttribute('data-doc'), b); }; });
 }
 
-/* Assign / change / remove the TC of a file (the file's agent or an admin; the server re-checks). */
+/* Who may change the TC: an admin on any file (also Closed/Cancelled), the file's agent while it is still open. The server re-checks. */
+function canTc() {
+  var t = S.txn && S.txn.txn; if (!t || !S.tcApi || t.readOnly) return false;
+  if (isAdmin()) return true;
+  return !!t.canAssignTc && t.status !== 'Closed' && t.status !== 'Cancelled';
+}
+/* Assign / change / remove the TC of a file. The current TC is always listed (even if their account is turned off),
+   so "None" is a deliberate choice; removing asks to confirm. */
 function tcModal() {
   var t = S.txn.txn;
-  (isAdmin() ? api('listUsers').then(function (us) { return us.filter(function (u) { return u.active && rolesOf(u).indexOf('tc') >= 0; }); }) : api('listPeople').then(function (p) { return p.tcs; })).then(function (tcs) {
+  (isAdmin() ? api('listUsers').then(function (us) { return us.filter(function (u) { return (u.active || u.id === t.tcId) && rolesOf(u).indexOf('tc') >= 0; }); }) : api('listPeople').then(function (p) { return p.tcs; })).then(function (tcs) {
     tcs = tcs.filter(function (u) { return u.id !== t.agentId; });
-    var m = modal('<h2>Transaction Coordinator</h2><p class="sub">The TC sees this file, can upload documents and edit details, but can’t review or approve anything. Changes are recorded in the activity log.</p><div id="te"></div><div class="f"><label>TC</label><select id="tcSel"><option value="">None</option>' +
-      tcs.map(function (u) { return '<option value="' + h(u.id) + '"' + (u.id === t.tcId ? ' selected' : '') + '>' + h(uName(u)) + '</option>'; }).join('') + '</select></div><div class="actions"><button class="btn" id="tcSave">Save</button></div>');
-    qs('#tcSave', m).onclick = function () {
-      api('setTransactionTc', { id: t.id, tcId: qs('#tcSel', m).value }).then(function () { m.close(); toast('Coordinator updated.'); refresh(); }).catch(function (e) { qs('#te', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+    if (t.tcId && !tcs.some(function (u) { return u.id === t.tcId; })) tcs.unshift({ id: t.tcId, name: t.tcName || 'Current TC', active: false });
+    var cur = t.tcId || '';
+    var m = modal('<h2>Transaction Coordinator</h2><p class="sub">The TC sees this file, can upload documents and edit details, but can’t review or approve anything. Changes are recorded in the activity log.</p><div id="te"></div><div class="f"><label for="tcSel">TC</label><select id="tcSel"><option value=""' + (cur ? '' : ' selected') + '>None</option>' +
+      tcs.map(function (u) { return '<option value="' + h(u.id) + '"' + (u.id === cur ? ' selected' : '') + '>' + h(uName(u) + (u.active === false ? ' (account off)' : '')) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="actions">' + (cur ? '<button class="ub red" id="tcRm" type="button">Remove TC</button>' : '') + '<button class="btn" id="tcSave">Save</button></div>');
+    var save = function (id) {
+      return api('setTransactionTc', { id: t.id, tcId: id }).then(function () { m.close(); toast(id ? 'Coordinator updated.' : 'TC removed.'); refresh(); });
     };
+    var fail = function (e) { qs('#te', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; };
+    var askRemove = function () {
+      confirmModal('Remove TC?', 'Remove <b>' + h(t.tcName || 'the TC') + '</b> from this file? They lose access to it. This is recorded in the activity log.', 'Remove', function () { return save(''); });
+    };
+    qs('#tcSave', m).onclick = function () {
+      var v = qs('#tcSel', m).value;
+      if (v === cur) { m.close(); return; }
+      if (!v && cur) return askRemove();
+      save(v).catch(fail);
+    };
+    var rm = qs('#tcRm', m); if (rm) rm.onclick = askRemove;
   }).catch(function (e) { toast(e.message, 1); });
 }
 
