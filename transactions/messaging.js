@@ -39,7 +39,43 @@
   function reboot() { boot = null; bootP = null; off = false; return ready(); }
   function nameOf(c) { return A().cName(c); }
   function chip(k, label) { return '<button type="button" class="msg-chip" data-key="' + k + '">' + h(label) + '</button>'; }
-  function chips() { return '<div class="msg-tools">' + chip('first_name', 'First name') + chip('last_name', 'Last name') + chip('full_name', 'Full name') + chip('company', 'Company') + '</div>'; }
+  function chips(ch) {
+    var more = boot && boot.agent ? chip('agent_name', 'Your name') + chip('agent_phone', 'Your phone') + (ch === 'email' ? '' : chip('signature', 'Signature')) + chip('property_address', 'Address') : '';
+    return '<div class="msg-tools">' + chip('first_name', 'First name') + chip('last_name', 'Last name') + chip('full_name', 'Full name') + chip('company', 'Company') + more + '</div>';
+  }
+  /* Sender fields: the server sends them in boot (agent + signature); older servers fall back to the signed-in profile. */
+  function agentFields(ch) {
+    var a = (boot && boot.agent) || {}, u = A().S.user || {}, sg = boot && boot.signature;
+    var n = a.agent_name || String(u.name || ((u.firstName || '') + ' ' + (u.lastName || ''))).trim();
+    return { agent_name: n, agent_first_name: a.agent_first_name || u.firstName || n.split(' ')[0] || '', agent_phone: a.agent_phone || u.phone || '', agent_email: a.agent_email || u.email || '', signature: ch === 'email' ? '' : (sg ? sg.text : '') };
+  }
+  function fieldsFor(c, x, ch) { var f = L().person(c, x), a = agentFields(ch), k; for (k in a) f[k] = a[k]; return f; }
+  function sigLines() { var sg = boot && boot.signature, e = (sg && sg.email) || {}; return [e.name, e.title, e.phone, e.email, e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
+  function withSig(text) { var l = sigLines(), t = String(text || '').replace(/\s+$/, ''); return l ? t + (/[,:]$/.test(t) ? '\n' : '\n\n') + l : t; }
+  function langPref() { try { return localStorage.getItem('tcMsgLang') === 'es' ? 'es' : 'en'; } catch (e) { return 'en'; } }
+  function setLang(v) { try { localStorage.setItem('tcMsgLang', v); } catch (e) { } }
+  function langSeg(id) { var l = langPref(); return '<div class="seg msg-lang" id="' + id + '" role="group" aria-label="Language"><button type="button" data-lang="en" class="' + (l === 'en' ? 'on' : '') + '">English</button><button type="button" data-lang="es" class="' + (l === 'es' ? 'on' : '') + '">Español</button></div>'; }
+  function wireLang(id, after) { qsa('#' + id + ' [data-lang]').forEach(function (b) { b.onclick = function () { setLang(b.getAttribute('data-lang')); after(); }; }); }
+  function isCo(t) { return t && t.scope === 'company'; }
+  /* Template picker: your own first, then the company set in the chosen language, then the other language. */
+  function tplOptions(list, withCh) {
+    var l = langPref(), mine = list.filter(function (t) { return !isCo(t); }), co = list.filter(isCo);
+    function opt(t) { return '<option value="' + h(t.id) + '">' + h((isCo(t) && t.category ? t.category + ' · ' : '') + (t.name || 'Template') + (withCh ? ' · ' + (t.channel === 'email' ? 'Email' : 'Text') : '')) + '</option>'; }
+    function grp(label, rows) { return rows.length ? '<optgroup label="' + h(label) + '">' + rows.map(opt).join('') + '</optgroup>' : ''; }
+    var first = co.filter(function (t) { return (t.lang || 'en') === l; }), other = co.filter(function (t) { return (t.lang || 'en') !== l; });
+    return grp('My templates', mine) + grp(l === 'es' ? 'Company · Español' : 'Company · English', first) + grp(l === 'es' ? 'Company · English' : 'Company · Español', other);
+  }
+  /* Blanks a template needs that are not on the client: address, open house date/hours, appointment time. */
+  function detailInputs(box, id, keys, vals, onchange) {
+    var wrap = qs('#' + id, box); if (!wrap) return;
+    var have = wrap.getAttribute('data-keys') || '';
+    if (have !== keys.join(',')) {
+      wrap.setAttribute('data-keys', keys.join(','));
+      wrap.innerHTML = keys.map(function (k) { return '<div class="f"><label for="' + id + '_' + k + '">' + h(L().DETAILS[k]) + '</label><input id="' + id + '_' + k + '" data-dk="' + k + '" maxlength="120" value="' + h(vals[k] || '') + '"></div>'; }).join('');
+      qsa('[data-dk]', wrap).forEach(function (inp) { inp.oninput = function () { vals[inp.getAttribute('data-dk')] = inp.value; if (onchange) onchange(); }; });
+    }
+    wrap.style.display = keys.length ? '' : 'none';
+  }
   function openNative(url) {
     var opened = null;
     try { opened = window.open(url); } catch (e) { opened = null; }
@@ -64,13 +100,13 @@
   }
   function nav(tab) {
     return '<div class="msg-switch" role="tablist">' +
-      [['', 'Campaigns'], ['templates', 'Templates']].map(function (x) {
-        var on = tab === x[0];
-        return '<a role="tab" aria-selected="' + on + '" class="' + (on ? 'btn' : 'ub') + '" href="#/crm/messages' + (x[0] ? '/' + x[0] : '') + '">' + x[1] + '</a>';
+      [['campaigns', 'Campaigns'], ['templates', 'Templates']].map(function (x) {
+        var on = (tab || 'campaigns') === x[0];
+        return '<a role="tab" aria-selected="' + on + '" class="' + (on ? 'btn' : 'ub') + '" href="#/crm/messages/' + x[0] + '">' + x[1] + '</a>';
       }).join('') + '</div>';
   }
   function statusWord(s) {
-    return { user_confirmed_sent: 'Sent from your phone', sent: 'Accepted', delivered: 'Delivered', failed: 'Failed', skipped: 'Skipped', canceled: 'Canceled', pending: 'Waiting', send_initiated: 'Sending', prepared: 'Ready', received: 'Received' }[s] || s || '';
+    return { user_confirmed_sent: 'Phone Text', sent: 'Accepted', delivered: 'Delivered', failed: 'Failed', skipped: 'Skipped', canceled: 'Canceled', pending: 'Waiting', send_initiated: 'Sending', prepared: 'Ready', received: 'Received' }[s] || s || '';
   }
 
   function clientPack(id) {
@@ -109,7 +145,7 @@
     wrap.innerHTML = '<div class="msg-bub">' + (subject ? '<b>' + h(subject) + '</b>' : '') + '<p>' + h(body) + '</p></div>';
     thread.appendChild(wrap);
     var meta = document.createElement('div'); meta.className = 'msg-meta';
-    meta.textContent = (channel === 'email' ? 'Email' : 'Text') + ' · ' + (how || 'Sent from your phone') + ' · Just now';
+    meta.textContent = (channel === 'email' ? 'Email' : 'Text') + ' · ' + (how || 'Phone Text') + ' · Just now';
     thread.appendChild(meta);
   }
     function mountClient(c) {
@@ -124,21 +160,18 @@
     }).catch(function (e) { box.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
   }
   function drawLocal(box, c, canSend) {
-    box.innerHTML = '<div class="card gb msg-board"><div class="msg-head"><h3>Messages</h3>' + info('About messages', 'History is saved after the script update. You can still open Messages or Mail on this phone.') + '</div>' +
+    box.innerHTML = '<div class="card gb msg-board"><div class="msg-head"><h3>Messages</h3>' + info('About messages', 'History is saved after the script update. You can still use Phone Text.') + '</div>' +
       (canSend ? composeHtml(c, null, true) : '') + '<div class="uempty msg-empty">No saved messages yet.</div></div>';
     if (canSend) wireCompose(box, c, null, true);
   }
   function composeHtml(c, extra, local) {
     extra = extra || {};
     var smsOn = local || phase('native') || (phase('twilio') && boot && boot.connectors.twilio && boot.connectors.twilio.enabled);
-    var emOn = local || phase('native') || mailboxOn();
+    var emOn = !local && phase('email');
     if (!smsOn && !emOn) return '';
     var ch = smsOn ? 'sms' : 'email';
     var tpl = '';
-    if (!local && boot && boot.templates) {
-      var mine = boot.templates.filter(function (t) { return t.channel === ch; });
-      if (mine.length) tpl = '<div class="f"><label for="msgTpl">Template</label><select id="msgTpl"><option value="">Choose</option>' + mine.map(function (t) { return '<option value="' + h(t.id) + '">' + h(t.name) + '</option>'; }).join('') + '</select></div>';
-    }
+    if (!local && boot && boot.templates && boot.templates.length) tpl = '<div class="f"><label for="msgTpl">Template</label><select id="msgTpl"></select></div>';
     return '<form class="msg-compose" id="msgForm" data-ch="' + ch + '"><div>' +
       '<div class="msg-tools" style="margin-bottom:10px"><div class="seg" role="group" aria-label="Channel">' +
       (smsOn ? '<button type="button" data-ch="sms" class="' + (ch === 'sms' ? 'on' : '') + '">Text</button>' : '') +
@@ -146,20 +179,22 @@
       '</div><span class="pill p-pend" id="msgVia"></span></div>' +
       tpl +
       '<div class="f" id="msgSubWrap"><label for="msgSub">Subject</label><input id="msgSub" maxlength="200"></div>' +
+      '<div class="msg-det" id="msgDet"></div>' +
       '<div class="f"><label for="msgBody">Message</label><textarea id="msgBody" maxlength="5000"></textarea></div>' +
-      chips() +
+      chips(ch) +
       '<label class="msg-perm" id="msgPerm"><input type="checkbox" id="msgOk"> Permission ' + info('Permission', 'A marketing text or email needs a yes on file. One personal message still needs your confirmation that you have permission.') + '</label>' +
-      '<div class="msg-dock" id="msgDock"><button class="btn" id="msgGo" type="button">Open Messages</button><button class="ub" id="msgAlt" type="button" hidden></button></div><div id="msgErr"></div></div>' +
+      '<div class="msg-dock" id="msgDock"><button class="btn" id="msgGo" type="button">Phone Text</button><button class="ub" id="msgAlt" type="button" hidden></button></div><div id="msgErr"></div></div>' +
       '<div><div class="msg-live" id="msgLive"><small>Preview</small><div class="bub" id="msgPrev"></div><div class="msg-metrics" id="msgMet"></div></div></div></form>';
   }
   function methods(ch) {
     var out = [];
-    if (ch === 'email' && mailboxOn()) out.push(['email_connector', boot.connectors.email.sender || 'Mailbox']);
-    if (ch === 'sms' && twilioOn()) out.push(['twilio_byo', 'Twilio']);
-    if (phase('native') || !boot) out.push(ch === 'sms' ? ['native_device', 'Phone'] : ['native_device', 'Mail app']);
-    return out.length ? out : [['native_device', ch === 'sms' ? 'Phone' : 'Mail app']];
+    /* Email goes out only through the agent's connected business mailbox. No mail-app fallback. */
+    if (ch === 'email') return mailboxOn() ? [['email_connector', boot.connectors.email.sender || 'Mailbox']] : [['connect', 'No mailbox']];
+    if (twilioOn()) out.push(['twilio_byo', 'Twilio']);
+    if (phase('native') || !boot) out.push(['native_device', 'Phone Text']);
+    return out.length ? out : [['native_device', 'Phone Text']];
   }
-  function goLabel(ch, via) { return via === 'native_device' ? (ch === 'sms' ? 'Open Messages' : 'Open Mail') : 'Send'; }
+  function goLabel(ch, via) { return via === 'connect' ? 'Connect mailbox' : via === 'native_device' ? 'Phone Text' : 'Send'; }
   function wireCompose(box, c, pack, local) {
     var form = qs('#msgForm', box); if (!form) return;
     var ch = form.getAttribute('data-ch'), via = methods(ch)[0][0], armed = false;
@@ -168,15 +203,17 @@
       var x = extra();
       return chName === 'sms' ? !!x.smsOptOut : !!x.emailOptOut;
     }
+    var det = {};
     function paint() {
-      var fields = L().person(c, extra());
-      var body = L().fill(qs('#msgBody', box).value, fields, {});
-      var sub = L().fill(qs('#msgSub', box).value, fields, {});
+      var fields = fieldsFor(c, extra(), ch);
+      detailInputs(box, 'msgDet', L().detailKeys(qs('#msgBody', box).value + ' ' + (ch === 'email' ? qs('#msgSub', box).value : '')), det, function () { armed = false; paint(); });
+      var body = L().fill(qs('#msgBody', box).value, fields, det);
+      var sub = L().fill(qs('#msgSub', box).value, fields, det);
       var blocked = opted(ch);
-      var text = blocked ? ('Opted out of ' + (ch === 'sms' ? 'text' : 'email')) : ((ch === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text || 'Your message appears here.'));
+      var text = blocked ? ('Opted out of ' + (ch === 'sms' ? 'text' : 'email')) : ((ch === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text ? (ch === 'email' ? withSig(body.text) : body.text) : 'Your message appears here.'));
       qs('#msgPrev', box).textContent = text;
       var g = L().gsm(body.text);
-      qs('#msgMet', box).textContent = blocked ? '' : (ch === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : (via === 'email_connector' ? 'From ' + boot.connectors.email.sender + ' · Unsubscribe link added' : 'Opens your mail app'));
+      qs('#msgMet', box).textContent = blocked ? '' : (ch === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : (via === 'email_connector' ? 'From ' + boot.connectors.email.sender + ' · Signature and unsubscribe link added' : 'Connect your business mailbox to send email'));
       qs('#msgSubWrap', box).style.display = ch === 'email' ? '' : 'none';
       var need = (ch === 'sms' ? extra().smsConsent : extra().emailConsent) !== 'yes';
       qs('#msgPerm', box).style.display = (!local && need && !blocked) ? 'flex' : 'none';
@@ -221,19 +258,21 @@
       var goBtn = qs('#msgGo', box);
       if (goBtn.disabled || opted(ch)) return;
       var err = qs('#msgErr', box);
-      var fields = L().person(c, extra());
-      var body = L().fill(qs('#msgBody', box).value, fields, {});
-      var sub = L().fill(qs('#msgSub', box).value, fields, {});
+      if (via === 'connect') { location.hash = '#/connections'; return; }
+      var fields = fieldsFor(c, extra(), ch);
+      var body = L().fill(qs('#msgBody', box).value, fields, det);
+      var sub = L().fill(qs('#msgSub', box).value, fields, det);
       if (!body.ok || (ch === 'email' && qs('#msgSub', box).value && !sub.ok)) { err.innerHTML = '<div class="err">Fill every blank. Empty company needs text in the message or a company on the client.</div>'; return; }
       if (!body.text.trim() || body.text.indexOf('{{') >= 0) { err.innerHTML = '<div class="err">Write a message first.</div>'; return; }
       if (!local && qs('#msgPerm', box).style.display !== 'none' && !qs('#msgOk', box).checked) { err.innerHTML = '<div class="err">Confirm permission first.</div>'; return; }
       err.innerHTML = '';
       if (via === 'native_device') {
         if (!armed) {
-          var link = ch === 'sms' ? L().smsLink(c.phone, body.text) : L().mailLink(c.email, sub.text, body.text);
-          if (!link) { err.innerHTML = '<div class="err">' + (ch === 'sms' ? 'Add a mobile number first.' : 'Add an email address first.') + '</div>'; return; }
+          if (ch !== 'sms') return;
+          var link = L().smsLink(c.phone, body.text);
+          if (!link) { err.innerHTML = '<div class="err">Add a mobile number first.</div>'; return; }
           openNative(link);
-          if (local) { A().toast(ch === 'sms' ? 'Messages opened.' : 'Mail opened.'); return; }
+          if (local) { A().toast('Messages opened.'); return; }
           armed = true; paint();
           if (!qs('#msgNo', box)) {
             qs('#msgDock', box).insertAdjacentHTML('beforeend', '<button class="ub" id="msgNo" type="button">Not sent</button>');
@@ -242,9 +281,9 @@
           return;
         }
         goBtn.disabled = true;
-        noteLine((ch === 'email' ? 'Email' : 'Text') + ' sent\n' + body.text.slice(0, 240));
+        noteLine('Phone Text\n' + body.text.slice(0, 240));
         bubble(box, ch, sub.text, body.text);
-        A().api('msgLog', { clientId: c.id, channel: ch, body: qs('#msgBody', box).value, subject: sub.text, confirmed: true }).then(function () {
+        A().api('msgLog', { clientId: c.id, channel: ch, body: qs('#msgBody', box).value, subject: sub.text, fallbacks: det, confirmed: true }).then(function () {
           rememberLog(c.id, ch, sub.text, body.text);
           A().toast('Saved.'); qs('#msgBody', box).value = ''; armed = false; via = methods(ch)[0][0]; var no = qs('#msgNo', box); if (no) no.remove(); paint();
         }).catch(function (e) { goBtn.disabled = false; err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
@@ -254,7 +293,7 @@
       if (ch === 'email' && !sub.text.trim()) { err.innerHTML = '<div class="err">Add a subject first.</div>'; return; }
       goBtn.disabled = true; goBtn.textContent = 'Sending…';
       var action = via === 'twilio_byo' ? 'msgSendTwilio' : 'msgSendEmail';
-      A().api(action, { clientId: c.id, body: qs('#msgBody', box).value, subject: qs('#msgSub', box).value, confirmed: true }).then(function () {
+      A().api(action, { clientId: c.id, body: qs('#msgBody', box).value, subject: qs('#msgSub', box).value, fallbacks: det, confirmed: true }).then(function () {
         noteLine((ch === 'email' ? 'Email sent' + (sub.text ? ': ' + sub.text.slice(0, 80) : '') : 'Text sent') + '\n' + body.text.slice(0, 240));
         bubble(box, ch, sub.text, body.text, 'Sent');
         rememberLog(c.id, ch, sub.text, body.text, 'sent');
@@ -262,6 +301,9 @@
       }).catch(function (e) { goBtn.disabled = false; paint(); err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
     };
     var tplSel = qs('#msgTpl', box);
+    function fillTpl() { if (tplSel) tplSel.innerHTML = '<option value="">Choose</option>' + tplOptions((boot.templates || []).filter(function (t) { return t.channel === ch; }), false); }
+    fillTpl();
+    qsa('.seg button', form).forEach(function (b) { b.addEventListener('click', fillTpl); });
     if (tplSel) tplSel.onchange = function () {
       var t = (boot.templates || []).filter(function (x) { return x.id === tplSel.value; })[0];
       if (!t) return;
@@ -271,14 +313,16 @@
     };
     paint();
   }
-  function thread(logs, extra) {
+  var TRASH = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>';
+  function thread(logs, extra, canDel) {
     var bits = [];
     if (extra && extra.smsOptOut) bits.push('<div class="msg-sys">Opted out of text</div>');
     if (extra && extra.emailOptOut) bits.push('<div class="msg-sys">Opted out of email</div>');
     if (!logs.length && !bits.length) return '<div class="uempty msg-empty">No messages yet.</div>';
     logs.forEach(function (n) {
       var fail = n.status === 'failed', inb = n.status === 'received';
-      bits.push('<div class="msg-row' + (inb ? ' msg-in' : '') + '"><div class="msg-bub' + (fail ? ' msg-fail' : '') + '">' + (n.subject ? '<b>' + h(n.subject) + '</b>' : '') + '<p>' + h(n.body) + '</p></div></div><div class="msg-meta' + (inb ? ' msg-in' : '') + '">' + h(n.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(statusWord(n.status)) + ' · ' + h(A().fmtTs(n.sentAt || n.createdAt)) + (n.error ? ' · ' + h(n.error) : '') + '</div>');
+      var del = canDel && n.id ? ' <button type="button" class="msg-del" data-lid="' + h(n.id) + '" title="Delete" aria-label="Delete this ' + (n.channel === 'email' ? 'email' : 'text') + '">' + TRASH + '</button>' : '';
+      bits.push('<div class="msg-row' + (inb ? ' msg-in' : '') + '" data-row="' + h(n.id || '') + '"><div class="msg-bub' + (fail ? ' msg-fail' : '') + '">' + (n.subject ? '<b>' + h(n.subject) + '</b>' : '') + '<p>' + h(n.body) + '</p></div></div><div class="msg-meta' + (inb ? ' msg-in' : '') + '" data-meta="' + h(n.id || '') + '">' + h(n.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(statusWord(n.status)) + ' · ' + h(A().fmtTs(n.sentAt || n.createdAt)) + (n.error ? ' · ' + h(n.error) : '') + del + '</div>');
     });
     return '<div class="msg-thread">' + bits.join('') + '</div>';
   }
@@ -294,7 +338,19 @@
   function drawFull(box, c, pack, canSend) {
     var x = pack.extra || {};
     box.innerHTML = '<div class="card gb msg-board"><div class="msg-head"><h3>Messages</h3>' + info('About messages', 'The gold card is the message they will see. Saved history is the list under it. Delivered appears only when Twilio reports it.') + '</div>' +
-      (canSend ? consentHtml(x) : '') + (canSend ? composeHtml(c, x, false) : '') + thread(pack.logs || [], x) + '</div>';
+      (canSend ? consentHtml(x) : '') + (canSend ? composeHtml(c, x, false) : '') + thread(pack.logs || [], x, !!(boot && boot.signature) && (canSend || A().isAdmin())) + '</div>';
+    qsa('[data-lid]', box).forEach(function (b) {
+      b.onclick = function () {
+        var lid = b.getAttribute('data-lid');
+        A().confirmModal('Delete?', 'This permanently removes this message from the history.', 'Delete', function () {
+          return A().api('msgDeleteItem', { kind: 'message', id: lid }).then(function () {
+            pack.logs = (pack.logs || []).filter(function (l) { return l.id !== lid; });
+            ['[data-row="' + lid + '"]', '[data-meta="' + lid + '"]'].forEach(function (sel) { var el = qs(sel, box); if (el) el.remove(); });
+            A().toast('Deleted.');
+          });
+        });
+      };
+    });
     if (canSend) {
       wireCompose(box, c, pack, false);
       function save() {
@@ -316,7 +372,7 @@
   }
 
   function shell(tab, body) {
-    A().page('crm', '<div class="msg"><a class="link cback" href="#/crm">← All Clients</a><div class="msg-hero"><div><h1>Messaging</h1></div>' + nav(tab) + '</div>' + body + '</div>');
+    A().page('crm', '<div class="msg"><a class="link cback" href="#/crm">← All Clients</a><div class="msg-hero"><div><h1>' + (tab === 'templates' ? 'Templates' : 'Campaigns') + '</h1></div>' + nav(tab) + '</div>' + body + '</div>');
   }
   function route(hs) {
     stop();
@@ -338,29 +394,107 @@
     if (!boot && !off) return reboot().then(campaigns).catch(function (e) { A().failView('crm', e); });
     if (!boot) return shell('', '<div class="card gb"><div class="uempty">Open a client and use Text or Email. Campaigns appear here after the script update.</div></div>');
     var rows = (boot.campaigns || []).slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
-    shell('', (phase('bulk') ? '<div class="cact"><a class="btn" href="#/crm/messages/new">New campaign</a></div>' : '') +
+    shell('', (phase('bulk') ? '<div class="cact"><button type="button" class="btn" id="mSendNow">Send Now</button><a class="ub" href="#/crm/messages/new">New campaign</a></div>' : '') + readyHtml() +
       (rows.length ? '<div class="msg-list">' + rows.map(function (c) {
         var pct = c.total ? Math.round(100 * c.done / c.total) : 0;
-        return '<a class="card gb msg-card" href="#/crm/messages/s/' + h(c.id) + '"><div><b>' + h(c.name) + '</b><small>' + h(c.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(c.status) + '</small><div class="msg-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div></div><div class="msg-metrics">' + h(c.done) + ' of ' + h(c.total) + '</div></a>';
+        var due = c.sendAt && Date.parse(c.sendAt) > Date.now() + 60000 ? ' · Due ' + new Date(c.sendAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+        return '<a class="card gb msg-card" href="#/crm/messages/s/' + h(c.id) + '"><div><b>' + h(c.name) + '</b><small>' + h(c.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(c.status) + h(due) + '</small><div class="msg-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div></div><div class="msg-metrics">' + h(c.done) + ' of ' + h(c.total) + '</div></a>';
       }).join('') + '</div>' : '<div class="card gb"><div class="uempty">No campaigns yet.</div></div>'));
+    wireReady();
+    var sn = qs('#mSendNow'); if (sn) sn.onclick = function () {
+      var mm = A().modal('<h2>Send Now</h2><p class="sub">A one-time message to the people and groups you pick.</p><div class="actions"><button type="button" class="btn" data-sn="email">Email</button><button type="button" class="btn" data-sn="sms">Text</button></div>');
+      qsa('[data-sn]', mm).forEach(function (b) { b.onclick = function () { mm.close(); bulk({ channel: b.getAttribute('data-sn') }); }; });
+    };
+  }
+  /* Ready-made company campaigns (blueprints): several steps, each its own approved campaign with a send date. */
+  function readyHtml() {
+    var bps = (boot && boot.blueprints) || [];
+    if (!bps.length || !phase('bulk')) return '';
+    var l = langPref(), rows = bps.filter(function (p) { return (p.lang || 'en') === l; });
+    return '<div class="card gb msg-sec msg-ready"><div class="msg-head"><h2>Ready-made campaigns</h2>' + info('Ready-made campaigns', 'Company campaigns in English and Spanish. Pick a group, and every step is checked and approved now. Mailbox and Twilio steps send on their day. Phone Text steps appear in your list on their due date. Same consent and opt-out rules as any campaign.') + langSeg('bpLang') + '</div>' +
+      '<div class="msg-bps">' + rows.map(function (p) {
+        var nT = p.steps.filter(function (x) { return x.channel !== 'email'; }).length, nE = p.steps.length - nT;
+        return '<div class="msg-bp"><div><b>' + h(p.name) + '</b><small>' + h(p.description || '') + '</small><span class="msg-badges"><i class="msg-b">' + (l === 'es' ? 'ES' : 'EN') + '</i><i class="msg-b">' + h(nT) + ' text · ' + h(nE) + ' email</i></span></div><button type="button" class="btn" data-bp="' + h(p.id) + '">Start</button></div>';
+      }).join('') + '</div></div>';
+  }
+  function tplByKey(k) { return ((boot && boot.templates) || []).filter(function (t) { return t.key === k; })[0]; }
+  function startBlueprint(bp) {
+    A().api('crmBoot', A().isAdmin() ? { agentId: A().S.user.id } : {}).then(function (d) {
+      var groups = (d.groups || []).filter(function (g) { return g.ownerId === A().S.user.id; }), pick = [], vals = {}, es = bp.lang === 'es';
+      var keys = [];
+      bp.steps.forEach(function (s) { var t = tplByKey(s.template); if (t) L().detailKeys((t.subject || '') + ' ' + t.body).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); }); });
+      var needDate = bp.anchor === 'event' || keys.indexOf('open_house_date') >= 0;
+      keys = keys.filter(function (k) { return k !== 'open_house_date'; });
+      function stepLabel(s) {
+        var day = Number(s.day) || 0, when = bp.anchor === 'event' && day < 0 ? (-day) + (-day === 1 ? ' day before' : ' days before') : (bp.anchor === 'event' && day === 0 ? 'Same day' : 'Day ' + day);
+        var t = tplByKey(s.template);
+        return '<li><b>' + h(when) + '</b> · ' + (s.channel === 'email' ? 'Email' : 'Text') + (t ? ' · ' + h(t.name) : '') + '</li>';
+      }
+      var mailNote = bp.steps.some(function (s) { return s.channel === 'email'; }) && !mailboxOn() ? '<div class="msg-warn">Email steps need your business mailbox. <a href="#/connections">Connect mailbox</a></div>' : '';
+      var m = A().modal('<h2>' + h(bp.name) + '</h2><p class="sub">' + h(bp.description || '') + '</p>' + mailNote +
+        '<div class="f"><label>Who gets it</label><div class="msg-picks">' + (groups.length ? groups.map(function (g) { return '<button type="button" class="msg-pick" data-sg="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') : '<span class="msg-metrics">Make a group in the CRM first.</span>') + '</div></div>' +
+        (needDate ? '<div class="f"><label for="bpDate">Open house date</label><input type="date" id="bpDate"></div>' : '') +
+        keys.map(function (k) { return '<div class="f"><label for="bp_' + k + '">' + h(L().DETAILS[k]) + '</label><input id="bp_' + k + '" data-bk="' + k + '" maxlength="120" placeholder="' + h(k === 'open_house_time' ? (es ? 'de 1 a 4 PM' : '1 to 4 PM') : k === 'property_address' ? '123 Main St, Rialto' : '') + '"></div>'; }).join('') +
+        '<ol class="msg-stepl">' + bp.steps.map(stepLabel).join('') + '</ol><div id="bpErr"></div><div class="actions"><button class="ub" id="bpNo" type="button">Cancel</button><button class="btn" id="bpGo" type="button">Start campaign</button></div>', true);
+      qsa('[data-sg]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-sg'), i = pick.indexOf(id); if (i >= 0) pick.splice(i, 1); else pick.push(id); b.classList.toggle('on'); }; });
+      qsa('[data-bk]', m).forEach(function (inp) { inp.oninput = function () { vals[inp.getAttribute('data-bk')] = inp.value; }; });
+      qs('#bpNo', m).onclick = m.close;
+      qs('#bpGo', m).onclick = function () {
+        var btn = this, er = qs('#bpErr', m);
+        if (!pick.length) { er.innerHTML = '<div class="err">Pick at least one group.</div>'; return; }
+        if (needDate && !qs('#bpDate', m).value) { er.innerHTML = '<div class="err">Pick the open house date.</div>'; return; }
+        btn.disabled = true; btn.textContent = 'Starting…'; er.innerHTML = '';
+        A().api('msgStartBlueprint', { id: bp.id, groupIds: pick, eventDate: needDate ? qs('#bpDate', m).value : '', details: vals }).then(function (r) {
+          var ok = r.steps.filter(function (s) { return s.status === 'approved' || s.status === 'running'; }).length;
+          qs('.msg-stepl', m).outerHTML = '<ol class="msg-stepl">' + r.steps.map(function (s) { return '<li><b>' + h(s.name || ('Step ' + s.step)) + '</b> · ' + h(s.status === 'running' ? 'Scheduled' : s.status === 'approved' ? 'Ready ' + (s.sendAt ? new Date(s.sendAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '') : s.status === 'skipped' ? 'Skipped' : 'Not started') + (s.count != null ? ' · ' + s.count + ' people' : '') + (s.error ? ' · ' + h(s.error) : '') + '</li>'; }).join('') + '</ol>';
+          er.innerHTML = '<div class="ok">' + ok + ' of ' + r.steps.length + ' steps are set.</div>';
+          btn.textContent = 'Done'; btn.disabled = false; btn.onclick = function () { m.close(); reboot().then(campaigns); };
+        }).catch(function (e) { btn.disabled = false; btn.textContent = 'Start campaign'; er.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+      };
+    }).catch(function (e) { A().toast(e.message, 1); });
+  }
+  function wireReady() {
+    wireLang('bpLang', campaigns);
+    qsa('[data-bp]').forEach(function (b) { b.onclick = function () { var bp = (boot.blueprints || []).filter(function (p) { return p.id === b.getAttribute('data-bp'); })[0]; if (bp) startBlueprint(bp); }; });
   }
   function templates() {
     if (!boot) return ready().then(function () { if (boot) templates(); else campaigns(); });
     if (!phase('bulk')) return campaigns();
-    var rows = boot.templates || [];
-    shell('templates', '<div class="cact"><button class="btn" id="mtNew">New template</button></div><div class="msg-list" id="mtList">' +
-      (rows.length ? rows.map(function (t) { return '<div class="card gb msg-card"><div><b>' + h(t.name) + '</b><small>' + h(t.channel === 'email' ? 'Email' : 'Text') + '</small></div><div class="cact"><button class="ub" data-id="' + h(t.id) + '">Edit</button><button class="link" data-del="' + h(t.id) + '">Delete</button></div></div>'; }).join('') : '<div class="card gb"><div class="uempty">No templates yet.</div></div>') + '</div>');
+    var all = boot.templates || [], rows = all.filter(function (t) { return !isCo(t); }), l = langPref();
+    var co = all.filter(function (t) { return isCo(t) && (t.lang || 'en') === l; }), admin = !!boot.canCompany;
+    function card(t) {
+      var c = isCo(t), mayEdit = !c || admin;
+      return '<div class="card gb msg-card"><div><b>' + h(t.name) + '</b><small>' + (c && t.category ? h(t.category) + ' · ' : '') + h(t.channel === 'email' ? 'Email' : 'Text') + '</small>' +
+        (c ? '<span class="msg-badges"><i class="msg-b msg-bco">Company</i><i class="msg-b">' + (t.lang === 'es' ? 'ES' : 'EN') + '</i></span><p class="msg-snip">' + h(String((t.subject ? t.subject + ' — ' : '') + t.body).slice(0, 140)) + (String(t.body).length > 140 ? '…' : '') + '</p>' : '') +
+        '</div><div class="cact">' + (c ? '<button class="btn" data-copy="' + h(t.id) + '">Copy</button>' : '') + (mayEdit ? '<button class="ub" data-id="' + h(t.id) + '">Edit</button><button class="link" data-del="' + h(t.id) + '">Delete</button>' : '') + '</div></div>';
+    }
+    shell('templates', '<div class="cact"><button class="btn" id="mtNew">New template</button></div>' +
+      '<h2 class="msg-h">My templates</h2><div class="msg-list" id="mtList">' + (rows.length ? rows.map(card).join('') : '<div class="card gb"><div class="uempty">No templates yet. Copy a company template to start.</div></div>') + '</div>' +
+      (all.some(isCo) ? '<div class="msg-head msg-h"><h2>Company templates</h2>' + info('Company templates', 'Written and checked by the office. Copy one to make it yours and change anything. Your copy stays private to you.') + langSeg('tLang') + '</div><div class="msg-list">' + co.map(card).join('') + '</div>' : ''));
+    wireLang('tLang', templates);
+    qsa('[data-copy]').forEach(function (b) {
+      b.onclick = function () {
+        var t = all.filter(function (x) { return x.id === b.getAttribute('data-copy'); })[0]; if (!t) return;
+        b.disabled = true;
+        A().api('msgSaveTemplate', { channel: t.channel, name: String(t.name).slice(0, 60), subject: t.subject || '', body: t.body, lang: t.lang || '' }).then(function (r) {
+          boot.templates.push(r.template); A().toast('Copied to My templates.'); templates();
+        }).catch(function (e) { b.disabled = false; A().toast(e.message, 1); });
+      };
+    });
     function edit(t) {
       t = t || { channel: 'sms', name: '', subject: '', body: '' };
-      var m = A().modal('<h2>' + (t.id ? 'Edit template' : 'New template') + '</h2><div id="te"></div><div class="f"><label>Channel</label><div class="seg"><button type="button" data-c="sms" class="' + (t.channel !== 'email' ? 'on' : '') + '">Text</button><button type="button" data-c="email" class="' + (t.channel === 'email' ? 'on' : '') + '">Email</button></div></div><div class="f"><label for="tn">Name</label><input id="tn" maxlength="60" value="' + h(t.name) + '"></div><div class="f" id="tsw"><label for="ts">Subject</label><input id="ts" maxlength="200" value="' + h(t.subject || '') + '"></div><div class="f"><label for="tb">Message</label><textarea id="tb">' + h(t.body || '') + '</textarea></div>' + chips() + '<div class="msg-live"><small>Preview</small><div class="bub" id="tpv"></div></div><div class="actions"><button class="btn" id="tsave">Save</button></div>', true);
+      var m = A().modal('<h2>' + (t.id ? 'Edit template' : 'New template') + '</h2><div id="te"></div><div class="f"><label>Channel</label><div class="seg"><button type="button" data-c="sms" class="' + (t.channel !== 'email' ? 'on' : '') + '">Text</button><button type="button" data-c="email" class="' + (t.channel === 'email' ? 'on' : '') + '">Email</button></div></div><div class="f"><label for="tn">Name</label><input id="tn" maxlength="60" value="' + h(t.name) + '"></div><div class="f" id="tsw"><label for="ts">Subject</label><input id="ts" maxlength="200" value="' + h(t.subject || '') + '"></div><div class="f"><label for="tb">Message</label><textarea id="tb">' + h(t.body || '') + '</textarea></div>' + chips(t.channel) + '<div class="msg-live"><small>Preview</small><div class="bub" id="tpv"></div></div><div class="actions"><button class="btn" id="tsave">Save</button></div>', true);
       var ch = t.channel === 'email' ? 'email' : 'sms';
       function sample() {
         var list = (A().S.crm && A().S.crm.clients) || [];
         var c = list.filter(function (x) { return x.ownerId === A().S.user.id; })[0] || list[0];
-        return c ? L().person(c, {}) : { first_name: 'Alex', last_name: 'Rivera', full_name: 'Alex Rivera', company: 'ENESMA' };
+        var f = c ? L().person(c, {}) : { first_name: 'Alex', last_name: 'Rivera', full_name: 'Alex Rivera', company: 'Rivera Co' }, a = agentFields(ch), k;
+        for (k in a) f[k] = a[k];
+        return f;
       }
+      var demo = { property_address: '123 Main St, Rialto', open_house_date: 'Saturday, December 5', open_house_time: '1 to 4 PM', appointment_time: 'Tuesday at 3 PM' };
       function showPrev() {
-        var filled = L().fill(qs('#tb', m).value, sample(), {});
+        var filled = L().fill(qs('#tb', m).value, sample(), demo);
         qs('#tpv', m).textContent = filled.text || 'Your message appears here.';
       }
       function sync() { qs('#tsw', m).style.display = ch === 'email' ? '' : 'none'; showPrev(); }
@@ -369,7 +503,7 @@
       wireChips(m, qs('#tb', m), showPrev);
       qs('#tb', m).addEventListener('input', showPrev);
       qs('#tsave', m).onclick = function () {
-        A().api('msgSaveTemplate', { id: t.id, channel: ch, name: qs('#tn', m).value, subject: qs('#ts', m).value, body: qs('#tb', m).value }).then(function (r) {
+        A().api('msgSaveTemplate', { id: t.id, channel: ch, name: qs('#tn', m).value, subject: qs('#ts', m).value, body: qs('#tb', m).value, lang: t.lang || '' }).then(function (r) {
           boot.templates = boot.templates || [];
           var i = -1; boot.templates.forEach(function (x, n) { if (x.id === r.template.id) i = n; });
           if (i >= 0) boot.templates[i] = r.template; else boot.templates.push(r.template);
@@ -378,8 +512,15 @@
       };
     }
     var nw = qs('#mtNew'); if (nw) nw.onclick = function () { edit(null); };
-    qsa('[data-id]').forEach(function (b) { b.onclick = function () { edit(rows.filter(function (t) { return t.id === b.getAttribute('data-id'); })[0]); }; });
-    qsa('[data-del]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-del'); A().api('msgDeleteTemplate', { id: id }).then(function () { boot.templates = (boot.templates || []).filter(function (t) { return t.id !== id; }); templates(); }); }; });
+    qsa('[data-id]').forEach(function (b) { b.onclick = function () { edit(all.filter(function (t) { return t.id === b.getAttribute('data-id'); })[0]); }; });
+    qsa('[data-del]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-del');
+        A().confirmModal('Delete?', 'Delete this template?', 'Delete', function () {
+          return A().api('msgDeleteTemplate', { id: id }).then(function () { boot.templates = (boot.templates || []).filter(function (t) { return t.id !== id; }); templates(); });
+        });
+      };
+    });
   }
   /* One place for every connection: user menu → Connections (#/connections). */
   function connShell(body) {
@@ -495,8 +636,8 @@
     shell('', '<div class="msg-steps"><span class="on"><em>1</em> Channel</span><span><em>2</em> People</span><span><em>3</em> Message</span><span><em>4</em> Approve</span></div>' +
       '<div class="card gb msg-sec"><h2>Channel</h2><div class="f"><label for="cn">Name</label><input id="cn" maxlength="80" value="' + h(c.name || '') + '"></div><div class="msg-picks" id="chP"><button type="button" class="ub' + (c.channel !== 'email' ? ' on' : '') + '" data-ch="sms">Text</button><button type="button" class="ub' + (c.channel === 'email' ? ' on' : '') + '" data-ch="email">Email</button></div><div class="msg-picks" id="pvP"></div></div>' +
       '<div class="card gb msg-sec"><h2>People ' + info('People', 'Uses your groups, type, status, and tags. Someone in two groups is counted once. Opted-out people and anyone without consent are left out.') + '</h2><div class="msg-picks" id="grP">' + groups.map(function (g) { return '<button type="button" class="msg-pick" data-g="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') + '</div><div class="msg-count" id="cCount"><div><b id="elN">–</b><span id="elS">Counting…</span></div><div><b id="exN">–</b><span id="exS">Counting…</span></div></div><div class="msg-out" id="exL"></div></div>' +
-      '<div class="card gb msg-sec"><h2>Message</h2>' + (tpls.length ? '<div class="f"><label for="ctpl">Template</label><select id="ctpl"><option value="">Choose</option>' + tpls.map(function (t) { return '<option value="' + h(t.id) + '">' + h(tplLabel(t)) + '</option>'; }).join('') + '</select></div>' : '') +
-      '<div class="f" id="csw"><label for="cs">Subject</label><input id="cs" maxlength="200" value="' + h(c.subject || '') + '"></div><div class="f"><label for="cb">Message</label><textarea id="cb">' + h(c.body || '') + '</textarea></div>' + chips() +
+      '<div class="card gb msg-sec"><h2>Message</h2>' + (tpls.length ? '<div class="f"><label for="ctpl">Template</label><select id="ctpl"><option value="">Choose</option>' + tplOptions(tpls, true) + '</select></div>' : '') +
+      '<div class="f" id="csw"><label for="cs">Subject</label><input id="cs" maxlength="200" value="' + h(c.subject || '') + '"></div><div class="f"><label for="cb">Message</label><textarea id="cb">' + h(c.body || '') + '</textarea></div>' + chips() + '<div class="msg-det" id="cdet"></div>' +
       '<div class="f" id="cfw"><label for="cfb">If company is empty</label><input id="cfb" value="' + h((c.fallbacks && c.fallbacks.company) || '') + '"></div>' +
       '<div class="msg-pager"><button type="button" class="ub" id="cPrevP">Previous</button><span id="cWho"></span><button type="button" class="ub" id="cNextP">Next</button></div><div class="msg-live"><small>Preview</small><div class="bub" id="cPrev"></div><div class="msg-metrics" id="cMet"></div></div></div>' +
       '<div class="msg-dock"><button class="btn" id="cApp">Approve</button></div><div id="cErr"></div>');
@@ -504,15 +645,14 @@
     filter.groupIds = filter.groupIds || [];
     function providers() {
       var ch = c.channel === 'email' ? 'email' : 'sms';
-      var opts = [['native_device', ch === 'sms' ? 'Phone' : 'Mail app']];
-      if (ch === 'sms' && twilioOn()) opts.push(['twilio_byo', 'Twilio']);
-      if (ch === 'email' && mailboxOn()) opts.unshift(['email_connector', 'Mailbox']);
+      var opts = ch === 'email' ? (mailboxOn() ? [['email_connector', 'Mailbox']] : []) : [['native_device', 'Phone Text']].concat(twilioOn() ? [['twilio_byo', 'Twilio']] : []);
+      if (!opts.length) { c.provider = 'email_connector'; qs('#pvP').innerHTML = '<span class="msg-warn">Email campaigns send from your business mailbox. <a href="#/connections">Connect mailbox</a></span>'; qs('#csw').style.display = ''; return; }
       if (!opts.some(function (o) { return o[0] === c.provider; })) c.provider = opts[0][0];
       qs('#pvP').innerHTML = '<span class="msg-metrics">Send with</span>' + opts.map(function (o) { return '<button type="button" class="ub' + (c.provider === o[0] ? ' on' : '') + '" data-pv="' + o[0] + '">' + o[1] + '</button>'; }).join('');
       qsa('[data-pv]').forEach(function (b) { b.onclick = function () { c.provider = b.getAttribute('data-pv'); providers(); }; });
       qs('#csw').style.display = ch === 'email' ? '' : 'none';
     }
-    qsa('[data-ch]').forEach(function (b) { b.onclick = function () { c.channel = b.getAttribute('data-ch'); if (c.channel === 'sms' && c.provider === 'email_connector') c.provider = 'native_device'; if (c.channel === 'email' && (c.provider === 'twilio_byo' || (c.provider === 'native_device' && mailboxOn()))) c.provider = mailboxOn() ? 'email_connector' : 'native_device'; qsa('[data-ch]').forEach(function (x) { x.classList.toggle('on', x === b); }); providers(); paintLocal(); scheduleCount(); }; });
+    qsa('[data-ch]').forEach(function (b) { b.onclick = function () { c.channel = b.getAttribute('data-ch'); if (c.channel === 'sms' && c.provider === 'email_connector') c.provider = 'native_device'; if (c.channel === 'email') c.provider = 'email_connector'; qsa('[data-ch]').forEach(function (x) { x.classList.toggle('on', x === b); }); providers(); paintLocal(); scheduleCount(); }; });
     qsa('[data-g]').forEach(function (b) {
       var id = b.getAttribute('data-g');
       b.classList.toggle('on', filter.groupIds.indexOf(id) >= 0);
@@ -522,16 +662,19 @@
     function peopleOf() { return (last && last.people) || []; }
     function sampleFields() {
       var people = peopleOf(), p = people.length ? people[cursor % people.length] : null;
-      if (p) return L().person({ firstName: p.firstName, lastName: p.lastName }, { company: p.company });
+      var ch = c.channel === 'email' ? 'email' : 'sms';
+      if (p) return fieldsFor({ firstName: p.firstName, lastName: p.lastName }, { company: p.company }, ch);
       var list = (crm.clients || []).filter(function (x) { return x.ownerId === A().S.user.id; });
-      return list[0] ? L().person(list[0], {}) : { first_name: 'Alex', last_name: 'Rivera', full_name: 'Alex Rivera', company: '' };
+      return list[0] ? fieldsFor(list[0], {}, ch) : fieldsFor({ firstName: 'Alex', lastName: 'Rivera' }, {}, ch);
     }
     function paintLocal() {
-      c.subject = qs('#cs').value; c.body = qs('#cb').value; c.fallbacks = { company: qs('#cfb').value };
+      c.subject = qs('#cs').value; c.body = qs('#cb').value;
+      var fb = c.fallbacks = Object.assign({}, c.fallbacks || {}, { company: qs('#cfb').value });
+      detailInputs(document, 'cdet', L().detailKeys(c.body + ' ' + (c.channel === 'email' ? c.subject : '')), fb, paintLocal);
       var fields = sampleFields();
       var body = L().fill(c.body, fields, c.fallbacks);
       var sub = L().fill(c.subject, fields, c.fallbacks);
-      var shown = (c.channel === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text || '');
+      var shown = (c.channel === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text ? (c.channel === 'email' ? withSig(body.text) : body.text) : '');
       qs('#cPrev').textContent = shown.trim() ? shown : 'Your message appears here.';
       var g = L().gsm(body.text);
       qs('#cMet').textContent = c.channel === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : '';
@@ -583,7 +726,8 @@
     qs('#cNextP').onclick = function () { var people = peopleOf(); if (!people.length) return; cursor = (cursor + 1) % people.length; paintLocal(); };
     qs('#cApp').onclick = function () {
       var btn = this; btn.disabled = true;
-      A().api('msgSaveCampaign', { id: c.id, name: qs('#cn').value || 'Campaign', channel: c.channel, provider: c.provider || 'native_device', subject: qs('#cs').value, body: qs('#cb').value, fallbacks: { company: qs('#cfb').value }, groupIds: filter.groupIds }).then(function (s) {
+      if (c.channel === 'email' && !mailboxOn()) { btn.disabled = false; qs('#cErr').innerHTML = '<div class="err">Connect your business mailbox to send email. <a href="#/connections">Connect mailbox</a></div>'; return; }
+      A().api('msgSaveCampaign', { id: c.id, name: qs('#cn').value || 'Campaign', channel: c.channel, provider: c.channel === 'email' ? 'email_connector' : (c.provider || 'native_device'), subject: qs('#cs').value, body: qs('#cb').value, fallbacks: c.fallbacks || { company: qs('#cfb').value }, groupIds: filter.groupIds }).then(function (s) {
         return A().api('msgApprove', { id: s.campaign.id });
       }).then(function (s) { boot = null; location.hash = '#/crm/messages/s/' + s.campaign.id; }).catch(function (e) { btn.disabled = false; qs('#cErr').innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
     };
@@ -599,7 +743,8 @@
         (cur ? '<div class="msg-now"><small>' + h(cur.address) + '</small><p>' + h((cur.subject ? cur.subject + '\n\n' : '') + cur.body) + '</p></div>' : '<div class="uempty">Campaign ' + h(c.status) + '.</div>') +
         '<div class="msg-metrics" style="margin-top:8px">' + h(done) + ' finished · ' + h(rs.filter(function (r) { return r.status === 'failed'; }).length) + ' failed · ' + h(rs.filter(function (r) { return r.status === 'skipped'; }).length) + ' skipped</div>' +
         '<div class="msg-dock">' + (c.status === 'approved' || c.status === 'paused' ? '<button class="btn" id="sGo">' + (c.status === 'paused' ? 'Resume' : 'Start') + '</button>' : '') +
-        (c.status === 'running' && native && cur ? '<button class="btn" id="sOpen">' + (c.channel === 'sms' ? 'Open Messages' : 'Open Mail') + '</button><button class="ub" id="sYes">I sent it</button><button class="ub" id="sSkip">Skip</button>' : '') +
+        (c.status === 'running' && native && cur && c.channel === 'sms' ? '<button class="btn" id="sOpen">Phone Text</button><button class="ub" id="sYes">I sent it</button><button class="ub" id="sSkip">Skip</button>' : '') +
+        (c.status === 'running' && native && cur && c.channel === 'email' ? '<div class="msg-warn">Email sends only from your business mailbox. Cancel this campaign and start it again with Mailbox. <a href="#/connections">Connect mailbox</a></div>' : '') +
         (c.status === 'running' ? '<button class="ub" id="sPause">Pause</button>' : '') +
         (c.status !== 'completed' && c.status !== 'canceled' ? '<button class="ub red" id="sCancel">Cancel</button>' : '') +
         '</div><div id="sErr"></div></div>');
@@ -608,9 +753,9 @@
       var pause = qs('#sPause'); if (pause) pause.onclick = function () { act('pause'); };
       var cancel = qs('#sCancel'); if (cancel) cancel.onclick = function () { act('cancel'); };
       var skip = qs('#sSkip'); if (skip) skip.onclick = function () { act('skip'); };
-      var open = qs('#sOpen'); if (open && cur) open.onclick = function () {
-        var link = c.channel === 'sms' ? L().smsLink(cur.address, cur.body) : L().mailLink(cur.address, cur.subject, cur.body);
-        openNative(link);
+      var open = qs('#sOpen'); if (open && cur && c.channel === 'sms') open.onclick = function () {
+        var link = L().smsLink(cur.address, cur.body);
+        if (link) openNative(link);
       };
       var yes = qs('#sYes'); if (yes) yes.onclick = function () {
         if (yes.disabled) return;
@@ -632,5 +777,180 @@
       qs('#uu').textContent = r && r.ok ? 'You are opted out of email from this agent.' : ((r && r.error) || 'This link is not valid.');
     }).catch(function () { var n = qs('#uu'); if (n) n.textContent = 'This link is not valid.'; });
   }
-  window.TCMsg = { connectionsPage: connectionsPage, route: route, mountClient: mountClient, prefetch: prefetch, publicHash: publicHash, publicRoute: publicRoute, reset: function () { boot = null; off = false; bootP = null; packs = {}; packP = {}; } };
+  /* ---------- Signatures (user menu): email block + one logo, and a short text signature for {{signature}} ---------- */
+  var SIG_MAX = 100 * 1024;
+  function sigShell(body) { A().page('signatures', '<div class="msg"><div class="msg-hero"><div><h1>Signatures</h1></div></div>' + body + '</div>'); }
+  function signaturesPage() {
+    stop();
+    if (!A().canCrm()) { location.hash = '#/'; return; }
+    A().loading('signatures');
+    ready().then(function () { signatures(); }).catch(function () { off = true; signatures(); });
+  }
+  /* Resize to fit 600x200, keep PNG for logos, fall back to JPEG on white if PNG is too big. Reject over 100 KB. */
+  function sigImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || ['image/png', 'image/jpeg', 'image/gif'].indexOf(file.type) < 0) { reject(new Error('Use a PNG, JPG, or GIF image.')); return; }
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var k = Math.min(1, 600 / img.naturalWidth, 200 / img.naturalHeight), w = Math.max(1, Math.round(img.naturalWidth * k)), hh = Math.max(1, Math.round(img.naturalHeight * k));
+        var cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+        var cx = cv.getContext('2d');
+        function out(mime, q, white) {
+          cx.clearRect(0, 0, w, hh);
+          if (white) { cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, hh); }
+          cx.drawImage(img, 0, 0, w, hh);
+          var d = cv.toDataURL(mime, q), b64 = d.slice(d.indexOf(',') + 1);
+          return { mime: mime, data: b64, dataUrl: d, bytes: Math.floor(b64.length * 3 / 4), w: w, h: hh };
+        }
+        var tries = file.type === 'image/jpeg' ? [['image/jpeg', 0.85, true], ['image/jpeg', 0.7, true], ['image/jpeg', 0.55, true]] : [['image/png', 1, false], ['image/jpeg', 0.85, true], ['image/jpeg', 0.7, true], ['image/jpeg', 0.55, true]];
+        for (var i = 0; i < tries.length; i++) { var r = out(tries[i][0], tries[i][1], tries[i][2]); if (r.bytes <= SIG_MAX) { resolve(r); return; } }
+        reject(new Error('That image is still over 100 KB after resizing. Try a simpler logo.'));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('That image could not be read.')); };
+      img.src = url;
+    });
+  }
+  function sigPreviewHtml(e, imgUrl) {
+    var bits = [];
+    if (e.name) bits.push('<b>' + h(e.name) + '</b>');
+    if (e.title) bits.push(h(e.title));
+    if (e.phone) bits.push(h(e.phone));
+    if (e.email) bits.push(h(e.email));
+    if (e.website) bits.push('<span class="msg-sig-web">' + h(String(e.website).replace(/^https?:\/\//i, '')) + '</span>');
+    return '<div class="msg-sig-block">' + (bits.join('<br>') || '<span class="msg-metrics">Your signature appears here.</span>') + (imgUrl ? '<img src="' + h(imgUrl) + '" alt="">' : '') + '</div>';
+  }
+  function signatures() {
+    if (!boot || !boot.signature) { sigShell('<div class="card gb"><div class="uempty">Signatures turn on after the next script update.</div></div>'); return; }
+    var sg = boot.signature, e = Object.assign({}, sg.email || {}), text = sg.text || '', img = sg.imageUrl || '', pending = null, remove = false;
+    function inp(id, label, key, type, ph) { return '<div class="f"><label for="' + id + '">' + label + '</label><input id="' + id + '" data-sk="' + key + '" type="' + (type || 'text') + '" maxlength="' + (key === 'website' || key === 'email' ? 120 : 80) + '" value="' + h(e[key] || '') + '" placeholder="' + h(ph || '') + '"></div>'; }
+    sigShell('<div class="msg-grid2">' +
+      '<form class="card gb msg-sec" id="sgE" novalidate><h2>Email ' + info('Email signature', 'Added to every email you send from the CRM, above the unsubscribe line. Starts from your CRM profile.') + '</h2>' +
+      inp('sgN', 'Name', 'name') + inp('sgT', 'Title', 'title', 'text', 'Realtor® · DRE #') + inp('sgP', 'Phone', 'phone', 'tel', '000-000-0000') + inp('sgM', 'Email', 'email', 'email') + inp('sgW', 'Website', 'website', 'text', 'yourname.com') +
+      '<div class="f"><label for="sgI">Logo or photo</label><input type="file" id="sgI" accept="image/png,image/jpeg,image/gif"><small class="msg-metrics">PNG, JPG, or GIF · resized to 600×200 · 100 KB max</small></div>' +
+      '<div class="cact"><button type="button" class="link" id="sgR"' + (img ? '' : ' hidden') + '>Remove image</button></div>' +
+      '<div class="msg-live"><small>Preview</small><div id="sgPv"></div></div></form>' +
+      '<form class="card gb msg-sec" id="sgX" novalidate><h2>Text ' + info('Text signature', 'Used where a text template has {{signature}}. Keep it short.') + '</h2>' +
+      '<div class="f"><label for="sgS">Text signature</label><input id="sgS" type="text" maxlength="60" value="' + h(text) + '" placeholder="' + h((sg.defaults && sg.defaults.text) || '- Your Name, 000-000-0000') + '"><small class="msg-metrics" id="sgC"></small></div>' +
+      '<div class="msg-live"><small>Preview</small><div class="bub" id="sgSp"></div></div></form></div>' +
+      '<div class="msg-dock"><button class="btn" id="sgSave" type="button">Save</button><button class="ub" id="sgDef" type="button">Use my profile</button></div><div id="sgErr"></div>');
+    function paint() {
+      qs('#sgPv').innerHTML = '<p class="msg-sig-msg">Hi Alex,<br><br>Thank you for your time today.<br><br>Best regards,</p>' + sigPreviewHtml(e, remove ? '' : (pending ? pending.dataUrl : img));
+      var t = qs('#sgS').value;
+      qs('#sgC').textContent = t.length + ' of 60';
+      qs('#sgSp').textContent = 'Hi Alex, thank you for touring homes with me today.' + (t ? ' ' + t : '');
+      qs('#sgR').hidden = !(pending || (img && !remove));
+    }
+    qsa('[data-sk]').forEach(function (x) { x.oninput = function () { e[x.getAttribute('data-sk')] = x.value; paint(); }; });
+    qs('#sgS').oninput = paint;
+    qs('#sgI').onchange = function () {
+      var f = this.files && this.files[0], er = qs('#sgErr'); er.innerHTML = '';
+      if (!f) return;
+      sigImage(f).then(function (r) { pending = r; remove = false; paint(); }).catch(function (x) { qs('#sgI').value = ''; er.innerHTML = '<div class="err">' + h(x.message) + '</div>'; });
+    };
+    qs('#sgR').onclick = function () { pending = null; remove = true; qs('#sgI').value = ''; paint(); };
+    qs('#sgDef').onclick = function () {
+      var d = (sg.defaults && sg.defaults.email) || {};
+      ['name', 'title', 'phone', 'email', 'website'].forEach(function (k) { e[k] = d[k] || ''; var el = qs('[data-sk="' + k + '"]'); if (el) el.value = e[k]; });
+      qs('#sgS').value = (sg.defaults && sg.defaults.text) || ''; paint();
+    };
+    qs('#sgSave').onclick = function () {
+      var btn = this, er = qs('#sgErr');
+      if (qs('#sgS').value.length > 60) { er.innerHTML = '<div class="err">Keep the text signature to 60 characters.</div>'; return; }
+      btn.disabled = true; btn.textContent = 'Saving…'; er.innerHTML = '';
+      var body = { email: e, text: qs('#sgS').value };
+      if (pending) body.image = { mime: pending.mime, data: pending.data }; else if (remove) body.removeImage = true;
+      A().api('msgSaveSignature', body).then(function (r) {
+        boot.signature = r.signature; A().toast('Saved.');
+        signatures();
+        if (r.warning) qs('#sgErr').innerHTML = '<div class="msg-warn">' + h(r.warning) + '</div>';
+      }).catch(function (x) { btn.disabled = false; btn.textContent = 'Save'; er.innerHTML = '<div class="err">' + h(x.message) + '</div>'; });
+    };
+    paint();
+  }
+  /* ---------- One-off bulk send (CRM list: Email All / Text All; Campaigns: Send Now) ----------
+     Recipients = the checked clients plus anyone in the groups picked here (own clients only; counted once).
+     Email goes only from the connected business mailbox (daily cap, unsubscribe link, opt-outs left out);
+     texts only through Twilio. Built on the campaign engine, so every message lands in the client's history. */
+  function bulk(o) {
+    o = o || {};
+    var ch = o.channel === 'email' ? 'email' : 'sms', picked = (o.ids || []).slice(), groups = [];
+    ready().then(function () {
+      var crm = A().S.crm, me = (A().S.user || {}).id;
+      var crmP = crm ? Promise.resolve(crm) : A().api('crmBoot', A().isAdmin() ? { agentId: me } : {}).then(function (d) { A().S.crm = d; return d; });
+      return crmP.then(function (d) { open(d); });
+    }).catch(function (e) { A().toast(e.message, 1); });
+    function open(d) {
+      var me = (A().S.user || {}).id, own = (d.clients || []).filter(function (c) { return c.ownerId === me; }), ownIds = {};
+      own.forEach(function (c) { ownIds[c.id] = c; });
+      picked = picked.filter(function (id) { return ownIds[id]; });
+      var myGroups = (d.groups || []).filter(function (g) { return g.ownerId === me; });
+      var ok = ch === 'email' ? mailboxOn() : twilioOn();
+      var label = ch === 'email' ? 'Email' : 'Text';
+      if (!boot || !phase('bulk')) { A().modal('<h2>' + label + ' All</h2><p class="sub">Bulk sending turns on after the next script update.</p>'); return; }
+      if (!ok) {
+        var mm = A().modal('<h2>' + label + ' All</h2><p class="sub">' + (ch === 'email' ? 'Bulk email sends from your business mailbox.' : 'Bulk texts send through your Twilio number.') + '</p><div class="actions"><a class="btn" href="#/connections">' + (ch === 'email' ? 'Connect mailbox' : 'Connect Twilio') + '</a></div>');
+        qs('.actions a', mm).onclick = function () { mm.close(); };
+        return;
+      }
+      var tpls = (boot.templates || []).filter(function (t) { return t.channel === ch; }), vals = {};
+      var m = A().modal('<h2>' + label + ' All</h2><div id="bkE"></div>' +
+        '<div class="f"><label>Who gets it</label><p class="msg-metrics" id="bkWho"></p>' + (myGroups.length ? '<div class="msg-picks" id="bkG">' + myGroups.map(function (g) { return '<button type="button" class="msg-pick" data-bg="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') + '</div><small class="msg-metrics">Add a group to include everyone in it.</small>' : '') + '</div>' +
+        '<div class="f"><label for="bkT">Template</label><select id="bkT"><option value="">Write your own</option>' + tplOptions(tpls) + '</select></div>' +
+        (ch === 'email' ? '<div class="f"><label for="bkS">Subject</label><input type="text" id="bkS" maxlength="200"></div>' : '') +
+        '<div class="f"><label for="bkB">Message</label><textarea id="bkB" rows="6" maxlength="' + (ch === 'email' ? 5000 : 640) + '"></textarea>' + chips(ch) + '</div>' +
+        '<div class="msg-det" id="bkD"></div>' +
+        '<div class="msg-live"><small>Preview</small><p id="bkP" class="msg-sig-msg"></p><small class="msg-metrics" id="bkM"></small></div>' +
+        '<div class="msg-dock"><button class="btn" id="bkGo" type="button" disabled>Send</button><span class="msg-metrics" id="bkC"></span></div>', true);
+      m.classList.add('msg-bulk');
+      var count = null, reqN = 0, timer = null;
+      function ids() {
+        var set = {}; picked.forEach(function (id) { set[id] = 1; });
+        if (groups.length) own.forEach(function (c) { if ((c.groups || []).some(function (g) { return groups.indexOf(g) >= 0; })) set[c.id] = 1; });
+        return Object.keys(set);
+      }
+      function fields() { var x = own.filter(function (c) { return ids().indexOf(c.id) >= 0; })[0] || { firstName: 'Alex', lastName: 'Sample' }; return fieldsFor(x, {}, ch); }
+      function paint() {
+        var list = ids(), body = qs('#bkB', m).value, sub = ch === 'email' ? qs('#bkS', m).value : '';
+        qs('#bkWho', m).textContent = (picked.length ? picked.length + ' checked client' + (picked.length === 1 ? '' : 's') : 'No clients checked') + (groups.length ? ' + ' + groups.length + ' group' + (groups.length === 1 ? '' : 's') : '') + ' · ' + list.length + ' total';
+        detailInputs(m, 'bkD', L().detailKeys(sub + '\n' + body), vals, paint);
+        var f = L().fill(body, fields(), vals), fs = L().fill(sub, fields(), vals);
+        var shown = ch === 'email' ? (fs.text ? fs.text + '\n\n' : '') + withSig(f.text) : f.text;
+        qs('#bkP', m).textContent = body.trim() ? shown : 'Your message appears here.';
+        if (ch === 'sms') { var g = L().gsm(f.text); qs('#bkM', m).textContent = g.chars + ' characters · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments'); }
+        else qs('#bkM', m).textContent = 'From ' + boot.connectors.email.sender + ' · Unsubscribe link added · daily limit applies';
+        qs('#bkGo', m).disabled = !list.length || !body.trim() || (ch === 'email' && !sub.trim()) || !count;
+      }
+      function recount() {
+        clearTimeout(timer); var list = ids(), mine = ++reqN;
+        if (!list.length) { count = null; qs('#bkC', m).textContent = 'Pick people first.'; paint(); return; }
+        qs('#bkC', m).textContent = 'Counting…';
+        timer = setTimeout(function () {
+          A().api('msgPreview', { channel: ch, bulk: true, countsOnly: true, includeIds: list }).then(function (p) {
+            if (mine !== reqN) return;
+            count = p.count != null ? p.count : (p.rows || []).length;
+            var ex = p.excludedCount != null ? p.excludedCount : (p.excluded || []).length;
+            qs('#bkC', m).textContent = count + ' will get it' + (ex ? ' · ' + ex + ' left out (opted out, no consent, or no ' + (ch === 'email' ? 'email' : 'mobile') + ')' : '');
+            paint();
+          }).catch(function (e) { if (mine === reqN) qs('#bkC', m).textContent = e.message; });
+        }, 250);
+      }
+      qsa('[data-bg]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-bg'), i = groups.indexOf(id); if (i >= 0) groups.splice(i, 1); else groups.push(id); b.classList.toggle('on', i < 0); b.setAttribute('aria-pressed', String(i < 0)); recount(); }; });
+      qs('#bkT', m).onchange = function () { var t = tpls.filter(function (x) { return x.id === this.value; }, this)[0]; if (t) { qs('#bkB', m).value = t.body || ''; if (ch === 'email') qs('#bkS', m).value = t.subject || ''; } paint(); };
+      ['#bkB', '#bkS'].forEach(function (k) { var el = qs(k, m); if (el) el.oninput = paint; });
+      qsa('.msg-chip[data-key]', m).forEach(function (b) { b.onclick = function () { insertAt(qs('#bkB', m), '{{' + b.getAttribute('data-key') + '}}'); paint(); }; });
+      qs('#bkGo', m).onclick = function () {
+        var btn = this, list = ids(), err = qs('#bkE', m), body = qs('#bkB', m).value, sub = ch === 'email' ? qs('#bkS', m).value : '';
+        if (!list.length) return;
+        btn.disabled = true; btn.textContent = 'Sending…'; err.innerHTML = '';
+        var day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        A().api('msgSaveCampaign', { name: (ch === 'email' ? 'Bulk email' : 'Bulk text') + ' · ' + day, channel: ch, provider: ch === 'email' ? 'email_connector' : 'twilio_byo', subject: sub, body: body, fallbacks: vals, includeIds: list })
+          .then(function (r) { return A().api('msgApprove', { id: r.campaign.id }).then(function () { return A().api('msgCampaignAct', { id: r.campaign.id, op: 'start' }); }).then(function () { return r.campaign.id; }); })
+          .then(function (id) { m.close(); A().toast('Sending to ' + count + '. Each message is saved to the client’s history.'); if (o.done) o.done(); location.hash = '#/crm/messages/s/' + id; })
+          .catch(function (e) { btn.disabled = false; btn.textContent = 'Send'; err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+      };
+      paint(); recount();
+    }
+  }
+  window.TCMsg = { connectionsPage: connectionsPage, signaturesPage: signaturesPage, bulk: bulk, route: route, mountClient: mountClient, prefetch: prefetch, publicHash: publicHash, publicRoute: publicRoute, reset: function () { boot = null; off = false; bootP = null; packs = {}; packP = {}; } };
 })();

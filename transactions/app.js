@@ -311,7 +311,7 @@ function shell(active, inner) {
     '<a class="brand" href="#/" aria-label="Transaction Center home">' + titleMark('tc-sm tc-dark') + '</a>' +
     '<nav class="main" id="mnav" aria-label="Main">' + nav + '</nav><div class="hspace"></div>' + tog +
     '<div class="search"><span>' + SEARCH_ICON + '</span><input id="q" type="search" placeholder="Search address, client, escrow #" autocomplete="off" aria-label="Search transactions"><div class="sres hidden" id="sres"></div></div>' +
-    '<div class="umenu"><button class="ubtn" id="ubtn" aria-label="Account">' + h(initials(uName(S.user))) + '</button><div class="udrop hidden" id="udrop"><div class="who"><b>' + h(uName(S.user)) + '</b>' + h(roleLabel(S.user)) + (isDual() ? '<br><small>Now: ' + (isTC() ? 'TC View' : 'My Files') + '</small>' : '') + '</div>' + (canGoals() ? '<a href="#/" id="goalsLnk">Goals</a>' : '') + (canCrm() ? '<a href="#/connections">Connections</a>' : '') + '<a href="#/account">Change Password</a><button id="signout">Sign Out</button></div></div></header>' +
+    '<div class="umenu"><button class="ubtn" id="ubtn" aria-label="Account">' + h(initials(uName(S.user))) + '</button><div class="udrop hidden" id="udrop"><div class="who"><b>' + h(uName(S.user)) + '</b>' + h(roleLabel(S.user)) + (isDual() ? '<br><small>Now: ' + (isTC() ? 'TC View' : 'My Files') + '</small>' : '') + '</div>' + (canGoals() ? '<a href="#/" id="goalsLnk">Goals</a>' : '') + (canCrm() ? '<a href="#/connections">Connections</a><a href="#/signatures">Signatures</a>' : '') + '<a href="#/account">Change Password</a><button id="signout">Sign Out</button></div></div></header>' +
     '<main>' + inner + '</main>';
 }
 var docClickBound = false;
@@ -355,6 +355,7 @@ function expectedPage() {
   if (hs === '/new') return 'new';
   if (hs === '/account') return '';
   if (hs === '/connections' && canCrm()) return 'connections';
+  if (hs === '/signatures' && canCrm()) return 'signatures';
   if (/^\/crm(\/|$)/.test(hs) && canCrm()) return 'crm';
   if ((/^\/ebooks(\/|$)/.test(hs) || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) return 'ebooks';
   if (/^\/(review|users|archive)$/.test(hs) && isAdmin()) return hs.slice(1);
@@ -1961,7 +1962,8 @@ document.addEventListener('click', function (e) {
 });
 // Every CRM (admins too) opens on the user's own clients; only admins can switch to another agent or All agents.
 function crmAg() { if (CRM_UI.agentId === null) CRM_UI.agentId = S.user ? S.user.id : ''; return CRM_UI.agentId; }
-var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100 };
+var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
+function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
 function dayPT(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
 function remBucket(r) { var now = Date.now(), t = new Date(r.dueAt).getTime(); if (t < now) return 'overdue'; return dayPT(t) === dayPT(now) ? 'due' : 'upcoming'; }
 function cName(c) { return [c.firstName, c.lastName].filter(Boolean).join(' ') || '(no name)'; }
@@ -1992,8 +1994,36 @@ function remRow(r, c, withClient) {
   var b = remBucket(r);
   return '<div class="row crem" data-rid="' + h(r.id) + '"><div class="n">' + (withClient ? '<b><a href="#/crm/c/' + h(c.id) + '">' + h(cName(c)) + '</a></b>' : '') +
     '<small class="' + (b === 'overdue' && !r.done ? 'rt' : '') + '">' + (r.done ? 'Done · ' : b === 'overdue' ? 'Overdue · ' : '') + h(fmtTs(r.dueAt)) + '</small>' + (r.note ? '<div class="note">' + h(r.note) + '</div>' : '') + '</div>' +
+    /* Three actions only. Calendar sync (when connected) runs in the background, no button. */
     '<div class="acts">' + (r.done ? '<button class="ub" data-act="undone">Reopen</button>' : '<button class="btn sm" data-act="done">Mark Done</button>') +
-    '<a class="ub" href="' + h(gcalUrl(r, c)) + '" target="_blank" rel="noopener noreferrer">Google Calendar</a><button class="ub" data-act="ics">.ics</button>' + (withClient ? '' : '<button class="link" data-act="del">Delete</button>') + '</div></div>';
+    '<button class="ub" data-act="notes">Notes</button><button class="ub" data-act="next">New Follow Up</button>' +
+    (withClient ? '' : '<button type="button" class="msg-del" data-act="del" title="Delete" aria-label="Delete follow-up"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg></button>') + '</div></div>';
+}
+/* Notes: the client's page, scrolled to the notes box with the cursor in it. */
+function remNotes(c) {
+  if (!c || !c.id) return;
+  var focus = function () { var t = qs('#nt'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } };
+  if (location.hash === '#/crm/c/' + c.id && qs('#nt')) return focus();
+  S.crmFocus = 'notes'; location.hash = '#/crm/c/' + c.id;
+}
+/* Calendar: the Connections page's private calendar feed (free). When it is on, every open follow-up is an event
+   ("Follow up: <client>", note + CRM link); Mark Done or Delete takes it off. Calendars refresh the feed on their own schedule. */
+function calOn(d) { d = d || S.crm; return !!(d && d.feed && d.feed.active); }
+function calHint(d) { return calOn(d) ? '<small class="calh">Adds to your calendar automatically.</small>' : '<small class="calh">Want it on your calendar? <a href="#/connections">Connect calendar</a></small>'; }
+function remAdded(d) { toast(calOn(d) ? 'Follow-up added. It will appear on your calendar.' : 'Follow-up added.'); }
+/* New Follow Up: on the client's page use its form; elsewhere a small pop-up for that client. */
+function remNext(c, after) {
+  if (!c || !c.id) return;
+  if (location.hash === '#/crm/c/' + c.id && qs('#rd')) { var d0 = qs('#rd'); d0.scrollIntoView({ block: 'center' }); d0.focus(); return; }
+  var m = modal('<h2>New Follow Up</h2><p class="sub">' + h(cName(c)) + '</p><div id="nfe"></div><form id="nff" novalidate><div class="f"><label for="nfd">Date &amp; time</label><input type="datetime-local" id="nfd" required></div><div class="f"><label for="nfn">Note</label><input type="text" id="nfn" maxlength="300" placeholder="Call about…"></div>' + calHint() + '<div class="actions"><button class="btn" id="nfb">Add Follow-Up</button></div></form>');
+  qs('#nfd', m).focus();
+  qs('#nff', m).onsubmit = function (e) {
+    e.preventDefault(); var v = qs('#nfd', m).value, err = qs('#nfe', m);
+    if (!v || isNaN(new Date(v))) { err.innerHTML = '<div class="err">Choose a date and time.</div>'; return; }
+    qs('#nfb', m).disabled = true;
+    api('crmAddReminder', { clientId: c.id, dueAt: new Date(v).toISOString(), note: qs('#nfn', m).value }).then(function () { m.close(); remAdded(); S.crm = null; after(); })
+      .catch(function (x) { qs('#nfb', m).disabled = false; err.innerHTML = '<div class="err">' + h(x.message) + '</div>'; });
+  };
 }
 function wireRems(root, rems, clientsById, after) {
   qsa('.crem', root).forEach(function (el) {
@@ -2002,7 +2032,8 @@ function wireRems(root, rems, clientsById, after) {
     qsa('[data-act]', el).forEach(function (b) {
       b.onclick = function () {
         var a = b.getAttribute('data-act');
-        if (a === 'ics') return downloadIcs(r, c);
+        if (a === 'notes') return remNotes(c);
+        if (a === 'next') return remNext(c, after);
         b.disabled = true;
         var p = a === 'del' ? (confirm('Delete this follow-up?') ? api('crmDeleteReminder', { id: r.id }) : Promise.reject(null)) : api('crmSetReminderDone', { id: r.id, done: a === 'done' });
         p.then(function () { toast(a === 'done' ? 'Marked done.' : a === 'del' ? 'Deleted.' : 'Reopened.'); after(); }).catch(function (e) { b.disabled = false; if (e) toast(e.message, 1); });
@@ -2025,19 +2056,34 @@ function crmHome() {
     // The tab the agent picked sticks while they stay on the page; otherwise show the most urgent non-empty list.
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
-    var inner = '<div class="top"><div><h1>CRM</h1><p class="sub">' + (d.admin ? (CRM_UI.agentId === d.me ? 'Your clients, notes and follow-ups. Use the Agent menu to see another agent’s clients.' : 'Viewing ' + (CRM_UI.agentId ? 'another agent’s' : 'every agent’s') + ' clients.') : 'Your clients, notes and follow-ups. Only you (and the admin) can see them.') + '</p></div>' +
-      '<div class="cact"><a class="btn" href="#/crm/messages">Messaging</a><button class="btn" id="cAdd">+ Add client</button><button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">' + (d.admin ? 'Lender Rosters' : 'My Lenders') + '</a>' : '') + '</div></div>' +
+    var inner = '<div class="top"><div><h1 class="crmh">CRM</h1></div>' +
+      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/messages/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
+      '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
       (d.admin ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
       [['overdue', 'Overdue'], ['due', 'Due Today'], ['upcoming', 'Upcoming']].map(function (x) { return '<button type="button" data-rt="' + x[0] + '" class="' + (CRM_UI.remTab === x[0] ? 'on' : '') + '" aria-pressed="' + (CRM_UI.remTab === x[0]) + '">' + x[1] + ' <span class="ucount' + (x[0] === 'overdue' && buckets.overdue.length ? ' red' : '') + '">' + buckets[x[0]].length + '</span></button>'; }).join('') + '</div>' +
       '<div id="remList">' + (buckets[CRM_UI.remTab].length ? buckets[CRM_UI.remTab].slice(0, 50).map(function (r) { return remRow(r, byId[r.clientId], true); }).join('') : '<div class="uempty">' + { overdue: 'Nothing overdue.', due: 'Nothing due today.', upcoming: 'No upcoming follow-ups. Add one from a client’s page.' }[CRM_UI.remTab] + '</div>') + '</div></div>' +
+      '<details class="cfd" id="cFd"' + (CRM_UI.filOpen ? ' open' : '') + '><summary><span>Filter</span><span class="ucount cfn" id="cFn"' + (crmFilCount() ? '' : ' hidden') + '>' + crmFilCount() + '</span></summary>' +
       '<div class="cfil"><div class="f cq"><label for="cQ">Search</label><input type="search" id="cQ" placeholder="Name, phone, tag, spouse…" value="' + h(CRM_UI.q) + '" autocomplete="off"></div>' +
       '<div class="f"><label for="cSt">Status</label><select id="cSt">' + opt('', 'All', CRM_UI.status) + d.statuses.map(function (s) { return opt(s, s, CRM_UI.status); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTy">Type</label><select id="cTy">' + opt('', 'All', CRM_UI.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], CRM_UI.type); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTg">Tag</label><select id="cTg">' + opt('', 'All', CRM_UI.tag) + tagList.map(function (t) { return opt(t.toLowerCase(), t, CRM_UI.tag); }).join('') + '</select></div>' +
-      '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div></div>' +
-      '<div class="card gb clist' + (LO ? ' wl' : '') + (d.admin ? ' wa' : '') + '"><div id="cRows"></div></div>';
+      '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.filter(function (g) { var who = d.admin ? CRM_UI.agentId : d.me || (S.user && S.user.id); return !who || !g.ownerId || g.ownerId === who; }).map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div></div>' +
+      '<div class="cfa"><button type="button" class="link" id="cFc"' + (crmFilCount() ? '' : ' hidden') + '>Clear filters</button></div></details>' +
+      '<div class="card gb clist' + (LO ? ' wl' : '') + (d.admin ? ' wa' : '') + '"><div id="cRows"></div></div>' +
+      '<div class="cbulk" id="cBulk" hidden><span id="cBulkN"></span><button type="button" class="btn" id="cEmAll">Email All</button><button type="button" class="btn" id="cTxAll">Text All</button><button type="button" class="link" id="cBulkX">Clear</button></div>';
     page('crm', inner, function () {
+      /* Bulk: checked clients (own only) → Email All / Text All (sticky on phones). */
+      var bulkOk = !!(window.TCMsg && TCMsg.bulk) && S.msgApi !== false;
+      var byIdAll = {}; d.clients.forEach(function (c) { byIdAll[c.id] = c; });
+      Object.keys(CRM_UI.sel).forEach(function (id) { if (!byIdAll[id] || byIdAll[id].ownerId !== d.me) delete CRM_UI.sel[id]; });
+      var bar = function () {
+        var ids = Object.keys(CRM_UI.sel), el = qs('#cBulk');
+        if (!el) return;
+        el.hidden = !ids.length;
+        if (!ids.length) return;
+        qs('#cBulkN').textContent = ids.length + ' selected';
+      };
       var draw = function () {
         var q = CRM_UI.q.toLowerCase().trim(), qd = q.replace(/\D/g, '');
         var list = d.clients.filter(function (c) {
@@ -2048,23 +2094,52 @@ function crmHome() {
           return !q || q.split(/\s+/).every(function (w) { return c._s.indexOf(w) >= 0; }) || (qd.length >= 3 && c._s.indexOf(qd) >= 0);
         }).sort(function (a, b) { return cName(a).localeCompare(cName(b)); });
         var shown = list.slice(0, CRM_UI.shown);
-        qs('#cRows').innerHTML = (list.length ? '<div class="tbl"><table class="ctbl"><thead><tr><th>Name</th><th>Status</th><th>Type</th><th>Phone</th><th>Email</th>' + (d.admin ? '<th>Agent</th>' : '') + (LO ? '<th>Lender</th>' : '') + '<th>Tags</th><th>Next Follow-Up</th></tr></thead><tbody>' +
-          shown.map(function (c) {
-            return '<tr><td class="cnm"><a href="#/crm/c/' + h(c.id) + '"><b>' + h(cName(c)) + '</b></a></td><td data-l="Status">' + crmStatusPill(c.status) + '</td><td data-l="Type">' + h(d.types[c.type] || c.type) + '</td>' +
-              '<td data-l="Phone">' + h(c.phone) + '</td><td data-l="Email" class="cem">' + h(c.email) + '</td>' + (d.admin ? '<td data-l="Agent">' + h(c.ownerName) + '</td>' : '') +
-              (LO ? '<td data-l="Lender">' + (c.lenderId ? lenderLabel(c.lenderName, c.lenderCompany) : '') + '</td>' : '') +
-              '<td data-l="Tags">' + (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('') + '</td><td data-l="Follow-Up">' + (c.nextDue ? '<span class="' + (new Date(c.nextDue).getTime() < Date.now() ? 'rt' : '') + '">' + h(fmtTs(c.nextDue)) + '</span>' : '') + '</td></tr>';
-          }).join('') + '</tbody></table></div>' : '<div class="uempty">' + (d.clients.length ? 'No clients match these filters.' : 'No clients yet. Use <b>+ Add client</b> or <b>Import</b>.') + '</div>') +
+        var showAg = !!d.admin && CRM_UI.agentId !== d.me;   // Agent line only when an admin views all agents or another agent
+        var kvr = function (l, v) { return v ? '<div><span>' + h(l) + '</span><b>' + v + '</b></div>' : ''; };
+        var pickable = list.filter(function (c) { return c.ownerId === d.me; });
+        var allOn = bulkOk && pickable.length && pickable.every(function (c) { return CRM_UI.sel[c.id]; });
+        qs('#cRows').innerHTML = (list.length && bulkOk && pickable.length ? '<div class="cselall"><label><input type="checkbox" id="cAll"' + (allOn ? ' checked' : '') + '> Select all' + (list.length < d.clients.length ? ' (' + pickable.length + ' shown by the filter)' : '') + '</label></div>' : '') +
+          (list.length ? '<ul class="crl' + (bulkOk ? ' wpick' : '') + '">' + shown.map(function (c) {
+            var open = !!CRM_UI.open[c.id], late = c.nextDue && new Date(c.nextDue).getTime() < Date.now();
+            var line = [c.status, c.phone || c.email].filter(Boolean).join(' · ');
+            var canPick = bulkOk && c.ownerId === d.me;
+            return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : (bulkOk ? '<span class="cpick"></span>' : '')) + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
+              '<span class="crn"><b>' + h(cName(c)) + '</b><small>' + h(line) + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
+              '<div class="crb" id="cb_' + h(c.id) + '"' + (open ? '' : ' hidden') + '><div class="kv">' +
+              kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
+              kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', h(c.email)) +
+              (showAg ? kvr('Agent', h(c.ownerName)) : '') + (LO && c.lenderId ? kvr('Lender', lenderLabel(c.lenderName, c.lenderCompany)) : '') +
+              kvr('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
+              kvr('Follow-Up', c.nextDue ? '<span class="' + (late ? 'rt' : '') + '">' + h(fmtTs(c.nextDue)) + '</span>' : '') +
+              '</div><div class="cact"><a class="btn" href="#/crm/c/' + h(c.id) + '">Open client</a></div></div></li>';
+          }).join('') + '</ul>' : '<div class="uempty">' + (d.clients.length ? 'No clients match these filters.' : 'No clients yet. Use <b>+ Add client</b> or <b>Import</b>.') + '</div>') +
           '<div class="cfoot">' + h(list.length) + ' of ' + h(d.clients.length) + ' clients' + (list.length > shown.length ? ' · <button class="link" id="cMore">Show More</button>' : '') + '</div>';
+        var all = qs('#cAll'); if (all) all.onchange = function () { var on = all.checked; pickable.forEach(function (c) { if (on) CRM_UI.sel[c.id] = 1; else delete CRM_UI.sel[c.id]; }); draw(); };
+        qsa('#cRows [data-pick]').forEach(function (x) { x.onchange = function () { var id = x.getAttribute('data-pick'); if (x.checked) CRM_UI.sel[id] = 1; else delete CRM_UI.sel[id]; x.closest('.crow').classList.toggle('picked', x.checked); var a2 = qs('#cAll'); if (a2) a2.checked = pickable.every(function (c) { return CRM_UI.sel[c.id]; }); bar(); }; });
+        bar();
+        qsa('#cRows .crh').forEach(function (b) {
+          b.onclick = function () {
+            var li = b.parentNode, id = li.getAttribute('data-cid'), on = !CRM_UI.open[id];
+            if (on) CRM_UI.open[id] = 1; else delete CRM_UI.open[id];
+            li.classList.toggle('open', on); b.setAttribute('aria-expanded', String(on)); qs('.crb', li).hidden = !on;
+          };
+        });
         var mo = qs('#cMore'); if (mo) mo.onclick = function () { CRM_UI.shown += 200; draw(); };
       };
       draw();
-      qs('#cQ').addEventListener('input', debounce(function () { CRM_UI.q = qs('#cQ').value; CRM_UI.shown = 100; draw(); }, 120));
-      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; draw(); }; });
+      var badge = function () { var n = crmFilCount(); qs('#cFn').textContent = n; qs('#cFn').hidden = !n; qs('#cFc').hidden = !n; };
+      qs('#cFd').addEventListener('toggle', function () { CRM_UI.filOpen = this.open; });
+      qs('#cQ').addEventListener('input', debounce(function () { CRM_UI.q = qs('#cQ').value; CRM_UI.shown = 100; badge(); draw(); }, 120));
+      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
+      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
       var ag = qs('#cAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; crmHome(); };
       qsa('[data-rt]').forEach(function (b) { b.onclick = function () { CRM_UI.remPick = b.getAttribute('data-rt'); page.keepScroll = true; crmHome(); }; });
       wireRems(qs('#remList'), d.reminders, byId, function () { page.keepScroll = true; crmHome(); });
       qs('#cAdd').onclick = function () { clientForm(null, d); };
+      var bulkGo = function (ch) { TCMsg.bulk({ channel: ch, ids: Object.keys(CRM_UI.sel), done: function () { CRM_UI.sel = {}; } }); };
+      qs('#cEmAll').onclick = function () { bulkGo('email'); };
+      qs('#cTxAll').onclick = function () { bulkGo('sms'); };
+      qs('#cBulkX').onclick = function () { CRM_UI.sel = {}; draw(); };
       qs('#cImp').onclick = function () { importModal(d); };
       qs('#cExp').onclick = function () { exportModal(d); };
       qs('#cGrp').onclick = function () { groupsModal(d); };
@@ -2085,22 +2160,23 @@ function clientView(id) {
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + '</h1></div>' +
       '<div class="cact">' + (c.ownerId === S.user.id ? '<button class="btn" id="cText">Text</button><button class="ub" id="cEmail">Email</button>' : '') + '<button class="ub" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
       '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', h(c.email)) + kv('Address', h(c.address)) + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
-      kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) + kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) +
+      kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) + kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
       (c.ownerName !== undefined ? kv('Agent', h(c.ownerName)) : '') +
       (lendOn(d) ? kv('Lender', g.lender ? lenderLabel(g.lender.name, g.lender.company) + ([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).length ? '<small class="lco">' + h([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).join(' · ')) + '</small>' : '') : '') : '') +
       kv('Added', h(fmtTs(c.createdAt))) + kv('Updated', h(fmtTs(c.updatedAt))) + '</div>' +
       spouseSection(c) +
       (g.txns.length ? '<h3 class="csub">Linked Transactions</h3><div class="clinks">' + g.txns.map(function (t) { return '<a class="ub" data-ownfile="1" href="#/t/' + h(t.id) + '">' + h(t.title) + ' · ' + h(t.typeLabel) + ' · ' + h(t.status) + '</a>'; }).join('') + '</div>' : '') + '</div>' +
-      '<div class="cgrid"><div class="card gb"><h3>Follow-Ups</h3><form id="rf" class="rform" novalidate><div class="f"><label for="rd">Date &amp; time</label><input type="datetime-local" id="rd" required></div><div class="f rnote"><label for="rn">Note</label><input type="text" id="rn" maxlength="300" placeholder="Call about…"></div><button class="btn" id="rb">Add Follow-Up</button></form><div id="re"></div>' +
+      '<div class="cgrid"><div class="card gb"><h3>Follow-Ups</h3><form id="rf" class="rform" novalidate><div class="f"><label for="rd">Date &amp; time</label><input type="datetime-local" id="rd" required></div><div class="f rnote"><label for="rn">Note</label><input type="text" id="rn" maxlength="300" placeholder="Call about…"></div><button class="btn" id="rb">Add Follow-Up</button></form>' + calHint(d) + '<div id="re"></div>' +
       '<div id="rl">' + (g.reminders.length ? g.reminders.map(function (r) { return remRow(r, c, false); }).join('') : '<div class="uempty">No follow-ups yet.</div>') + '</div></div>' +
       '<div class="card gb"><h3>Notes</h3><form id="nf" novalidate><textarea id="nt" maxlength="5000" placeholder="Add a note…" aria-label="New Note"></textarea><div class="actions"><button class="btn" id="nb">Add Note</button></div></form><div id="ne"></div>' +
       '<div class="feed" id="cnotes">' + (g.notes.length ? g.notes.map(function (n) {
         var mine = n.userId && S.user && n.userId === S.user.id;
-        var allow = n.canDelete === true || (n.canDelete !== false && n.id && (isAdmin() || mine));
-        return '<div class="ev" data-nid="' + h(n.id || '') + '"><small>' + h(fmtTs(n.createdAt)) + (n.by ? ' · ' + h(n.by) : '') + (allow ? ' <button type="button" class="link crmnd" data-nid="' + h(n.id) + '">Delete Note</button>' : '') + '</small><div class="ntext">' + h(n.text) + '</div></div>';
+        var allow = !!n.id && (isAdmin() || mine || (S.user && c.ownerId === S.user.id) || n.canDelete === true);
+        return '<div class="ev" data-nid="' + h(n.id || '') + '"><small>' + h(fmtTs(n.createdAt)) + (n.by ? ' · ' + h(n.by) : '') + (allow ? ' <button type="button" class="crmnd msg-del" data-nid="' + h(n.id) + '" title="Delete" aria-label="Delete note"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg></button>' : '') + '</small><div class="ntext">' + h(String(n.text || '').replace(/^Sent from your phone/, 'Phone Text')) + '</div></div>';
       }).join('') : '<div class="uempty">No notes yet.</div>') + '</div></div></div><div id="msgMount"><div class="card gb msg-board"><div class="msg-head"><h3>Messages</h3></div><div class="msg-skel" aria-hidden="true"><i></i><i></i><i></i></div></div></div>';
     page('crm', inner, function () {
       var again = function () { page.keepScroll = true; clientView(id); };
+      if (S.crmFocus === 'notes') { S.crmFocus = ''; setTimeout(function () { var t = qs('#nt'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 60); }
       if (window.TCMsg) {
         var focus = function (ch) { var el = qs('#msgBody'); if (el) { var btn = qsa('#msgForm .seg button').filter(function (b) { return b.getAttribute('data-ch') === ch; })[0]; if (btn) btn.click(); el.focus(); } };
         var tbtn = qs('#cText'); if (tbtn) tbtn.onclick = function () { focus('sms'); };
@@ -2114,7 +2190,7 @@ function clientView(id) {
         e.preventDefault(); var v = qs('#rd').value, err = qs('#re');
         if (!v || isNaN(new Date(v))) { err.innerHTML = '<div class="err">Choose a date and time.</div>'; return; }
         qs('#rb').disabled = true;
-        api('crmAddReminder', { clientId: c.id, dueAt: new Date(v).toISOString(), note: qs('#rn').value }).then(function () { toast('Follow-up added.'); S.crm = null; again(); })
+        api('crmAddReminder', { clientId: c.id, dueAt: new Date(v).toISOString(), note: qs('#rn').value }).then(function () { remAdded(d); S.crm = null; again(); })
           .catch(function (x) { qs('#rb').disabled = false; err.innerHTML = '<div class="err">' + h(x.message) + '</div>'; });
       };
       qs('#nf').onsubmit = function (e) {
@@ -2127,8 +2203,10 @@ function clientView(id) {
           var nid = b.getAttribute('data-nid');
           var note = (g.notes || []).filter(function (n) { return n.id === nid; })[0];
           if (!note) return;
-          confirmModal('Delete This Note?', 'Delete this note' + (note.by ? ' by <b>' + h(note.by) + '</b>' : '') + '? “' + h(String(note.text).slice(0, 140)) + (String(note.text).length > 140 ? '…' : '') + '”', 'Delete Note', function () {
-            return api('crmDeleteNote', { id: nid }).then(function () { toast('Note deleted.'); S.crm = null; again(); });
+          confirmModal('Delete?', 'This permanently removes this note: “' + h(String(note.text).slice(0, 140)) + (String(note.text).length > 140 ? '…' : '') + '”', 'Delete', function () {
+            /* Messaging backend: own clients' notes (admin any), removed for good. Older backend: crmDeleteNote. */
+            return api('msgDeleteItem', { kind: 'note', id: nid }).catch(function (e) { if (/Unknown action/i.test(e.message)) return api('crmDeleteNote', { id: nid }); throw e; })
+              .then(function () { toast('Note deleted.'); S.crm = null; again(); });
           });
         };
       });
@@ -2203,12 +2281,12 @@ function clientForm(c, d, linked, curLender) {
     '<div class="f"><label for="cfT">Client type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfSo">Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + d.sources.map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
+    '<div class="f w3"><label for="cfGq">Groups</label><div class="chips gchips" id="cfG"></div><div class="xpick"><input type="search" id="cfGq" placeholder="Type a group name" autocomplete="off" maxlength="40" aria-autocomplete="list" aria-controls="cfGr"><div class="xres" id="cfGr" role="listbox" hidden></div></div></div>' +
     '<div class="f w3"><label for="cfTg">Tags (comma separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="vip, first-time buyer"></div>' +
     (d.admin && isNew ? '<div class="f w3"><label for="cfO">Agent</label><select id="cfO">' + opt(S.user.id, uName(S.user) + ' (me)', ownerId) + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, ownerId); }).join('') + '</select></div>' : '') +
     (lendOn(d) ? '<div class="f w3"><label for="cfLq">Lender</label><div class="lpick" id="cfLp"><input type="search" id="cfLq" placeholder="Search this roster…" autocomplete="off" aria-label="Search lenders"><select id="cfLn" aria-label="Lender"></select>' +
       '<div class="lbtns"><button type="button" class="ub" id="cfLa">+ Add new lender</button><button type="button" class="link" id="cfLx">Clear</button></div></div><div id="cfLnew"></div></div>' : '') +
-    '<div class="f w3"><label>Groups</label><div class="chips" id="cfG"></div></div>' +
-    '<div class="f w3"><label>Linked Transactions</label><div class="clinkp" id="cfX"></div></div>' +
+    '<div class="f w3"><label for="cfXq">Linked Transactions</label><div class="chips gchips" id="cfX"></div><div class="xpick"><input type="search" id="cfXq" placeholder="Search address or escrow #" autocomplete="off" aria-autocomplete="list" aria-controls="cfXr"><div class="xres" id="cfXr" role="listbox" hidden></div></div></div>' +
     (isNew ? '<div class="f w3"><label for="cfN">First note</label><textarea id="cfN" maxlength="5000"></textarea></div>' : '') +
     '</div><div class="actions"><button class="btn" id="cfB">' + (isNew ? 'Add Client' : 'Save') + '</button></div></form>', true);
   var sel = { g: (c.groups || []).slice(), x: (c.txnIds || []).slice(), l: c.lenderId || '' };
@@ -2218,11 +2296,11 @@ function clientForm(c, d, linked, curLender) {
   function drawLenders() {   // only the client owner's roster (an agent's d.lenders is already just their own)
     if (!LO) return;
     var o = qs('#cfO', m) ? qs('#cfO', m).value : ownerId, q = qs('#cfLq', m).value.toLowerCase().trim();
-    var ros = d.lenders.filter(function (l) { return l.ownerId === o; });
+    var ros = d.lenders.filter(function (l) { return l.ownerId === o; }).sort(function (x, y) { return (isCoLender(y) ? 1 : 0) - (isCoLender(x) ? 1 : 0); });   // company lenders first
     if (sel.l && d.lenders.some(function (l) { return l.id === sel.l && l.ownerId !== o; })) sel.l = '';   // owner changed: other roster
     var shown = ros.filter(function (l) { return l.id === sel.l || !q || (l.name + ' ' + l.company + ' ' + l.phone + ' ' + l.email + ' ' + l.nmls).toLowerCase().indexOf(q) >= 0; });
     qs('#cfLn', m).innerHTML = '<option value="">' + (ros.length ? '— No lender —' : '— No lenders in this roster yet —') + '</option>' +
-      shown.map(function (l) { return '<option value="' + h(l.id) + '"' + (l.id === sel.l ? ' selected' : '') + '>' + h(l.name + (l.company && l.company !== l.name ? ' · ' + l.company : '')) + '</option>'; }).join('') +
+      shown.map(function (l) { return '<option value="' + h(l.id) + '"' + (l.id === sel.l ? ' selected' : '') + '>' + h(l.name + (l.company && l.company !== l.name ? ' · ' + l.company : '') + (isCoLender(l) ? ' (Company)' : '')) + '</option>'; }).join('') +
       (q && shown.length === (sel.l ? 1 : 0) ? '<option value="" disabled>No match for “' + h(q) + '”</option>' : '');
     qs('#cfLx', m).classList.toggle('hidden', !sel.l);
   }
@@ -2253,15 +2331,74 @@ function clientForm(c, d, linked, curLender) {
     var o = qs('#cfO', m) ? qs('#cfO', m).value : ownerId;
     var gs = d.groups.filter(function (g) { return g.ownerId === o; });
     sel.g = sel.g.filter(function (id) { return gs.some(function (g) { return g.id === id; }); });
-    qs('#cfG', m).innerHTML = gs.length ? gs.map(function (g) { var on = sel.g.indexOf(g.id) >= 0; return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-g="' + h(g.id) + '" aria-pressed="' + on + '">' + h(g.name) + '</button>'; }).join('') : '<span class="cmuted">No groups yet. Create them with <b>Groups</b> on the CRM page.</span>';
+    /* Groups belong to the client's owner. Chips = this client's groups (× takes the client out; saved with Save). */
+    var gById = {}; gs.forEach(function (g) { gById[g.id] = g; });
+    qs('#cfG', m).innerHTML = sel.g.length ? sel.g.map(function (id) { var g = gById[id]; return '<span class="gchip on"><span class="chip on">' + h(g ? g.name : id) + '</span><button type="button" class="gx" data-gr="' + h(id) + '" aria-label="Remove from ' + h(g ? g.name : '') + '" title="Remove">×</button></span>'; }).join('') : '';
+    qsa('#cfG [data-gr]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-gr'); sel.g = sel.g.filter(function (x) { return x !== id; }); drawPicks(); }; });
+    m._gs = gs;
     var tx = d.txns.filter(function (t) { return t.agentId === o; });
     (linked || []).forEach(function (t) { if (!tx.some(function (x) { return x.id === t.id; })) tx.push(t); });
     sel.x = sel.x.filter(function (id) { return tx.some(function (t) { return t.id === id; }); });
-    qs('#cfX', m).innerHTML = tx.length ? tx.map(function (t) { var on = sel.x.indexOf(t.id) >= 0; return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" value="' + h(t.id) + '"' + (on ? ' checked' : '') + '><span>' + h(t.title) + ' <small>' + h(t.typeLabel) + ' · ' + h(t.status) + '</small></span></label>'; }).join('') : '<span class="cmuted">No transactions for this agent yet.</span>';
-    qsa('[data-g]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-g'), i = sel.g.indexOf(id); if (i >= 0) sel.g.splice(i, 1); else sel.g.push(id); drawPicks(); }; });
-    qsa('#cfX input', m).forEach(function (x) { x.onchange = function () { var i = sel.x.indexOf(x.value); if (x.checked && i < 0) sel.x.push(x.value); if (!x.checked && i >= 0) sel.x.splice(i, 1); x.closest('label').classList.toggle('on', x.checked); }; });
+    /* Linked transactions: chips for what is linked (× unlinks); the search box finds more. Nothing is listed until you type. */
+    var txById = {}; tx.forEach(function (t) { txById[t.id] = t; });
+    qs('#cfX', m).innerHTML = sel.x.length ? sel.x.map(function (id) { var t = txById[id]; return '<span class="gchip on"><span class="chip on">' + h(t ? t.title : id) + (t && t.status ? ' <small>' + h(t.status) + '</small>' : '') + '</span><button type="button" class="gx" data-xx="' + h(id) + '" aria-label="Unlink ' + h(t ? t.title : '') + '" title="Unlink">×</button></span>'; }).join('') : '<span class="cmuted">None linked.</span>';
+    qsa('#cfX [data-xx]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-xx'); sel.x = sel.x.filter(function (x) { return x !== id; }); drawPicks(); }; });
+    m._tx = tx;
+    qsa('#cfG [data-g]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-g'), i = sel.g.indexOf(id); if (i >= 0) sel.g.splice(i, 1); else sel.g.push(id); drawPicks(); }; });
+
   }
   drawPicks();
+  /* Groups type-ahead: own groups that match; no exact match offers + Add "<text>" (creates it and adds it).
+     Each result also has a trash icon to delete the group itself, after a confirm. */
+  (function () {
+    var q = qs('#cfGq', m), res = qs('#cfGr', m);
+    function find() {
+      var v = q.value.trim(), lv = v.toLowerCase(), gs = m._gs || [];
+      var hits = gs.filter(function (g) { return sel.g.indexOf(g.id) < 0 && (!lv || g.name.toLowerCase().indexOf(lv) >= 0); }).slice(0, 8);
+      var exact = gs.some(function (g) { return g.name.toLowerCase() === lv; });
+      var html = hits.map(function (g) { return '<div class="xrow"><button type="button" role="option" data-ga="' + h(g.id) + '"><b>' + h(g.name) + '</b></button><button type="button" class="msg-del" data-gd="' + h(g.id) + '" aria-label="Delete group ' + h(g.name) + '" title="Delete group"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg></button></div>'; }).join('');
+      if (v && !exact) html += '<button type="button" role="option" class="xadd" data-gn="1"><b>+ Add “' + h(v) + '”</b></button>';
+      if (!html) { res.hidden = true; res.innerHTML = ''; return; }
+      res.innerHTML = html; res.hidden = false;
+      qsa('[data-ga]', res).forEach(function (b) { b.onclick = function () { sel.g.push(b.getAttribute('data-ga')); q.value = ''; res.hidden = true; drawPicks(); q.focus(); }; });
+      qsa('[data-gd]', res).forEach(function (b) {
+        b.onclick = function () {
+          var id = b.getAttribute('data-gd'), g = d.groups.filter(function (x) { return x.id === id; })[0]; if (!g) return;
+          res.hidden = true;
+          confirmModal('Delete?', 'Delete the group “' + h(g.name) + '”? Clients stay; they just leave the group.', 'Delete', function () {
+            return api('crmDeleteGroup', { id: id }).then(function () { d.groups = d.groups.filter(function (x) { return x.id !== id; }); sel.g = sel.g.filter(function (x) { return x !== id; }); S.crm = null; toast('Group deleted.'); drawPicks(); });
+          });
+        };
+      });
+      var add = qs('[data-gn]', res); if (add) add.onclick = function () {
+        var o = qs('#cfO', m) ? qs('#cfO', m).value : ownerId; add.disabled = true;
+        api('crmSaveGroup', { name: v, ownerId: o }).then(function (r) {
+          d.groups.push({ id: r.id, name: r.name || v, ownerId: r.ownerId || o, count: 0 }); sel.g.push(r.id);
+          S.crm = null; q.value = ''; res.hidden = true; drawPicks(); q.focus();
+        }).catch(function (e) { add.disabled = false; qs('#ce', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+      };
+    }
+    q.addEventListener('input', find);
+    q.addEventListener('focus', find);
+    q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var f = qs('[data-ga], [data-gn]', res); if (f) f.click(); } if (e.key === 'Escape') res.hidden = true; });
+    m.addEventListener('click', function (e) { if (!(e.target.closest && e.target.closest('.xpick'))) { res.hidden = true; var xr = qs('#cfXr', m); if (xr) xr.hidden = true; } });
+  })();
+  /* Transaction type-ahead: address / title / escrow # words, up to 8 matches. */
+  (function () {
+    var q = qs('#cfXq', m), res = qs('#cfXr', m);
+    var dash = {}; ((S.dash && S.dash.transactions) || []).forEach(function (t) { dash[t.id] = t; });   // escrow # when the dashboard list is loaded
+    function hay(t) { var x = dash[t.id] || {}; return [t.title, t.address, t.escrowNumber, x.escrowNumber, x.intake && x.intake.escrowNumber, t.typeLabel, t.status].filter(Boolean).join(' ').toLowerCase(); }
+    function find() {
+      var v = q.value.toLowerCase().trim();
+      if (v.length < 2) { res.hidden = true; res.innerHTML = ''; return; }
+      var words = v.split(/\s+/), hits = (m._tx || []).filter(function (t) { return sel.x.indexOf(t.id) < 0 && words.every(function (w) { return hay(t).indexOf(w) >= 0; }); }).slice(0, 8);
+      res.innerHTML = hits.length ? hits.map(function (t) { return '<button type="button" role="option" data-xa="' + h(t.id) + '"><b>' + h(t.title) + '</b><small>' + h([t.typeLabel, t.status].filter(Boolean).join(' · ')) + '</small></button>'; }).join('') : '<div class="cmuted xnone">No match.</div>';
+      res.hidden = false;
+      qsa('[data-xa]', res).forEach(function (b) { b.onclick = function () { sel.x.push(b.getAttribute('data-xa')); q.value = ''; res.hidden = true; drawPicks(); q.focus(); }; });
+    }
+    q.addEventListener('input', find);
+    q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var f = qs('[data-xa]', res); if (f) f.click(); } if (e.key === 'Escape') { res.hidden = true; } });
+  })();
   wirePhone(qs('#cfP', m));
   wirePhone(qs('#cfSP', m));
   if (qs('#cfO', m)) qs('#cfO', m).onchange = function () { if (qs('#cfLnew', m)) qs('#cfLnew', m).innerHTML = ''; drawPicks(); };
@@ -2366,7 +2503,7 @@ function groupsModal(d) {
   qsa('[data-g]', m).forEach(function (row) {
     var id = row.getAttribute('data-g'), g = mine.filter(function (x) { return x.id === id; })[0];
     qs('[data-a=ren]', row).onclick = function () { var v = prompt('Rename group', g.name); if (v && v.trim() && v.trim() !== g.name) api('crmSaveGroup', { id: id, name: v.trim() }).then(function () { done('Renamed.'); }).catch(err); };
-    qs('[data-a=del]', row).onclick = function () { if (confirm('Delete the group “' + g.name + '”? Clients stay; they just leave the group.')) api('crmDeleteGroup', { id: id }).then(function () { done('Group deleted.'); }).catch(err); };
+    qs('[data-a=del]', row).onclick = function () { confirmModal('Delete?', 'Delete the group “' + h(g.name) + '”? Clients stay; they just leave the group.', 'Delete', function () { return api('crmDeleteGroup', { id: id }).then(function () { done('Group deleted.'); }); }); };
   });
 }
 
@@ -2374,6 +2511,7 @@ function groupsModal(d) {
 function lenderErr(L) {
   return !L.name ? 'Enter the lender’s name.' : !phoneOk(L.phone) ? 'Lender phone must be a 10-digit number (000-000-0000).' : (L.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(L.email)) ? 'Lender email address is not valid.' : (L.nmls && !/^(nmls\s*(id|#|no\.?|number)?\s*[:#]?\s*)?[\d\s#-]{1,16}$/i.test(L.nmls)) ? 'NMLS # must be digits only.' : '';
 }
+function isCoLender(l) { return !!l && /^LCO_/.test(String(l.id || '')); }
 function lendersView() {
   loading('crm');
   api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) {
@@ -2382,19 +2520,24 @@ function lendersView() {
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var row = function (l) {
       return '<tr data-lid="' + h(l.id) + '"><td class="cnm"><b>' + h(l.name) + '</b></td><td data-l="Company">' + h(l.company) + '</td><td data-l="Phone">' + h(l.phone) + '</td><td data-l="Email">' + h(l.email) + '</td><td data-l="NMLS #">' + h(l.nmls) + '</td>' +
-        '<td data-l="Clients">' + h(l.count || 0) + '</td><td class="lact"><button class="ub sm" data-a="edit">Edit</button><button class="link" data-a="del">Remove</button></td></tr>';
+        '<td data-l="Clients">' + h(l.count || 0) + '</td><td class="lact">' + (isCoLender(l) ? '<span class="msg-b msg-bco" title="Company lender, kept up to date from the Partners page">Company</span>' : '<button class="ub sm" data-a="edit">Edit</button><button class="link" data-a="del">Remove</button>') + '</td></tr>';
     };
+    /* Company lenders (from the Agent Hub Partners page) sit in every roster as LCO_ rows: shown once, read-only. */
+    var coSeen = {}, co = [];
+    d.lenders.filter(isCoLender).forEach(function (l) { var k = l.id.replace(/_[^_]+$/, ''); if (!coSeen[k]) { coSeen[k] = Object.assign({}, l, { count: 0 }); co.push(coSeen[k]); } coSeen[k].count += l.count || 0; });
+    d = Object.assign({}, d, { lenders: d.lenders.filter(function (l) { return !isCoLender(l); }), allLenders: d.lenders });
     var table = function (ls) { return '<div class="tbl"><table class="ctbl ltbl"><thead><tr><th>Name</th><th>Company</th><th>Phone</th><th>Email</th><th>NMLS #</th><th>Clients</th><th><span class="sr">Actions</span></th></tr></thead><tbody>' + ls.map(row).join('') + '</tbody></table></div>'; };
     var groups = [];
     if (d.admin) {
       var by = {}; d.lenders.forEach(function (l) { var k = l.ownerId; if (!by[k]) { by[k] = { name: l.ownerName || 'Agent', ls: [] }; groups.push(by[k]); } by[k].ls.push(l); });
       groups.sort(function (a, b) { return a.name.localeCompare(b.name); });
     }
-    var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><h1>' + (d.admin ? 'Lender Rosters' : 'My Lenders') + '</h1><p class="sub">' +
+    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>from the Partners page</small></h2>' + table(co) + '</div>' : '';
+    var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><h1>' + 'Lenders' + '</h1><p class="sub">' +
       (d.admin ? 'Each agent keeps their own roster. Pick an agent to narrow it.' : 'Your own lenders, to pick on your clients. Other agents don’t see this roster.') + '</p></div>' +
       '<div class="cact"><button class="btn" id="lAdd">+ Add lender</button></div></div>' +
       (d.admin ? '<div class="cagent f"><label for="lAg">Agent</label><select id="lAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
-      (!d.lenders.length ? '<div class="card gb"><div class="uempty">No lenders yet. Use <b>+ Add lender</b>, add one while editing a client, or import a CSV with lender columns.</div></div>'
+      coCard + (!d.lenders.length ? '<div class="card gb"><div class="uempty">No lenders of your own yet. Use <b>+ Add lender</b>, add one while editing a client, or import a CSV with lender columns.</div></div>'
         : d.admin ? groups.map(function (g) { return '<div class="card gb clist lroster"><h2 class="lrh">' + h(g.name) + ' <small>' + g.ls.length + ' lender' + (g.ls.length === 1 ? '' : 's') + '</small></h2>' + table(g.ls) + '</div>'; }).join('')
           : '<div class="card gb clist lroster">' + table(d.lenders) + '<div class="cfoot">' + d.lenders.length + ' lender' + (d.lenders.length === 1 ? '' : 's') + '</div></div>');
     page('crm', inner, function () {
@@ -2402,6 +2545,7 @@ function lendersView() {
       qs('#lAdd').onclick = function () { lenderForm(null, d); };
       qsa('tr[data-lid]').forEach(function (tr) {
         var l = d.lenders.filter(function (x) { return x.id === tr.getAttribute('data-lid'); })[0];
+        if (!l || !qs('[data-a=edit]', tr)) return;   // company rows are read-only
         qs('[data-a=edit]', tr).onclick = function () { lenderForm(l, d); };
         qs('[data-a=del]', tr).onclick = function () {
           if (!confirm('Remove ' + l.name + ' from the roster?' + (l.count ? ' ' + l.count + ' client' + (l.count === 1 ? '' : 's') + ' will show no lender.' : ''))) return;
@@ -2593,6 +2737,7 @@ function route() {
   if (hs === '/new') { if (canCreate()) return newView(''); toast('Creating transaction files is switched off for your account.', 1); location.hash = '#/'; return; }
   if (hs === '/account') return passwordView(false);
   if (hs === '/connections' && canCrm()) return window.TCMsg ? TCMsg.connectionsPage() : crmHome();
+  if (hs === '/signatures' && canCrm()) return window.TCMsg && TCMsg.signaturesPage ? TCMsg.signaturesPage() : crmHome();
   var me = hs.match(/^\/ebooks(?:\/([a-z0-9]+))?\/?$/);
   if (!me) EB.data = null;   // fresh numbers every time the owner opens E-Books
   if ((me || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) { if (!canEbooks()) EB.mode = 'agent'; return ebView(me && me[1] || 'ledger'); }
@@ -2628,6 +2773,6 @@ if (DEMO) sessionStorage.setItem('tc_demo', '1');
 S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
 if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
 try { localStorage.removeItem('tc_t'); } catch (e) { }
-window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, get DEMO() { return DEMO; } };
+window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, confirmModal: confirmModal, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, get DEMO() { return DEMO; } };
 render();
 })();

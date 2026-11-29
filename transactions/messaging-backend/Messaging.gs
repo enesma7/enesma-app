@@ -1,29 +1,34 @@
 /**
- * ENESMA CRM messaging (1.9.0). New file. Do not paste over Code.gs or Crm.gs.
+ * ENESMA CRM messaging (1.9.0 + company templates, campaign blueprints, signatures). New file. Do not paste over Code.gs or Crm.gs.
  * Uses ss_(), get_(), all_(), insert_(), update_(), TABLES, CTX, crmGate_, crmOwns_, crmIsAdmin_.
  * migrate190() only adds tabs and empty header cells. It never rewrites client rows.
  */
 var MSG_TABLES_ = {
   MsgClients: ['id', 'company', 'smsConsent', 'smsSource', 'smsAt', 'emailConsent', 'emailSource', 'emailAt', 'smsOptOut', 'emailOptOut', 'updatedAt'],
   MsgConnectors: ['id', 'userId', 'channel', 'enabled', 'label', 'sender', 'secret', 'config', 'status', 'verifiedAt', 'deleted', 'createdAt', 'updatedAt'],
-  MsgTemplates: ['id', 'userId', 'channel', 'name', 'subject', 'body', 'deleted', 'createdAt', 'updatedAt'],
-  MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt'],
+  MsgTemplates: ['id', 'userId', 'channel', 'name', 'subject', 'body', 'deleted', 'createdAt', 'updatedAt', 'scope', 'lang', 'key', 'category'],
+  MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt', 'sendAt', 'series', 'step'],
   MsgRecipients: ['id', 'campaignId', 'clientId', 'address', 'subject', 'body', 'status', 'extId', 'error', 'confirmedAt', 'deliveredAt', 'createdAt', 'updatedAt'],
   MsgLogs: ['id', 'userId', 'clientId', 'campaignId', 'channel', 'method', 'address', 'subject', 'body', 'status', 'extId', 'error', 'createdAt', 'sentAt'],
-  MsgSuppression: ['id', 'userId', 'channel', 'address', 'reason', 'deleted', 'createdAt']
+  MsgSuppression: ['id', 'userId', 'channel', 'address', 'reason', 'deleted', 'createdAt'],
+  MsgBlueprints: ['id', 'scope', 'userId', 'key', 'lang', 'name', 'description', 'anchor', 'steps', 'deleted', 'createdAt', 'updatedAt'],
+  MsgSignatures: ['id', 'userId', 'emailSig', 'textSig', 'imageId', 'imageUrl', 'updatedAt']
 };
 var MSG_ACTIONS = {};
 var MSG_READ_ACTIONS = { msgBoot: true, msgClient: true, msgPreview: true, msgCampaign: true };
+/* Client fields come from the client row; agent fields from the sender's profile + signature; detail fields from the campaign's fallbacks. */
+var MSG_TOKENS_ = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
+var MSG_OPTIONAL_TOKENS_ = { signature: 1 };
 var MSG_OFFICE_ = { name: 'ENESMA Realty', address: '8311 Haven Ave #150, Rancho Cucamonga, CA 91730' };
 var MSG_CANON_ = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName', 'to', 'subject', 'text', 'password'];
 
 (function msgBootTables_() {
   if (typeof TABLES === 'undefined') return;
   Object.keys(MSG_TABLES_).forEach(function (name) { if (!TABLES[name]) TABLES[name] = MSG_TABLES_[name]; });
-  if (typeof JSON_COLS !== 'undefined') { JSON_COLS.fallbacks = true; JSON_COLS.filter = true; JSON_COLS.config = true; }
+  if (typeof JSON_COLS !== 'undefined') { JSON_COLS.fallbacks = true; JSON_COLS.filter = true; JSON_COLS.config = true; JSON_COLS.steps = true; JSON_COLS.emailSig = true; }
 })();
 
-function messagingFeatures_() { return ['messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email']; }
+function messagingFeatures_() { return ['messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'messaging_company', 'messaging_blueprints', 'messaging_signatures']; }
 
 function migrate190() {
   CTX = CTX || { body: {}, user: null, cache: {} };
@@ -119,7 +124,7 @@ function msgOpen_(token) {
   }
   return Utilities.newBlob(out).getDataAsString();
 }
-function msgCanon_(o) { return MSG_CANON_.map(function (k) { return o[k] == null ? '' : String(o[k]); }).join('\n'); }
+function msgCanon_(o) { var s = MSG_CANON_.map(function (k) { return o[k] == null ? '' : String(o[k]); }).join('\n'); return o.html ? s + '\n' + String(o.html) : s; }
 function msgRelaySig_(text) { return bytesToB64_(msgHmacBytes_(text, props_().getProperty('MSG_RELAY_KEY'))); }
 
 function msgExtra_(id) {
@@ -147,7 +152,7 @@ function msgPerson_(c, extra) {
   return { first_name: first, last_name: last, full_name: (first + ' ' + last).trim(), company: String((extra && extra.company) || '').trim() };
 }
 function msgFill_(text, fields, fb) {
-  var missing = [], seen = {}, keys = { first_name: 1, last_name: 1, full_name: 1, company: 1 };
+  var missing = [], seen = {}, keys = MSG_TOKENS_;
   var alias = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' };
   var out = String(text == null ? '' : text).replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, raw) {
     var k = alias[raw.toLowerCase()] || raw.toLowerCase();
@@ -155,12 +160,14 @@ function msgFill_(text, fields, fb) {
     var rawV = (fields && fields[k] != null && fields[k] !== '') ? fields[k] : (fb && fb[k]);
     var v = rawV == null ? '' : String(rawV).trim();
     if (v === 'null' || v === 'undefined') v = '';
-    if (!v) { if (!seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
+    if (!v) { if (!MSG_OPTIONAL_TOKENS_[k] && !seen[k]) { missing.push(k); seen[k] = 1; } return ''; }
     return v;
   });
+  out = out.replace(/[ \t]+$/, '');
   return { text: out, missing: missing, ok: !missing.length && out.indexOf('{{') < 0 };
 }
-function msgFooter_(url) { return '\n\n—\n' + MSG_OFFICE_.name + '\n' + MSG_OFFICE_.address + '\nUnsubscribe: ' + (url || ''); }
+/* Client-facing footer: the sending agent's CRM name (no brokerage name until the DRE license is issued), office address, unsubscribe. */
+function msgFooter_(url, userId) { var who = userId ? msgUserName_(userId) : ''; return '\n\n—\n' + (who ? who + '\n' : '') + MSG_OFFICE_.address + '\nUnsubscribe: ' + (url || ''); }
 function msgGsm_(text) {
   var s = String(text || ''), uni = /[^\n\r\t\x20-\x7e]/.test(s), n = s.length;
   var seg = uni ? (n <= 70 ? (n ? 1 : 0) : Math.ceil(n / 67)) : (n <= 160 ? (n ? 1 : 0) : Math.ceil(n / 153));
@@ -187,7 +194,7 @@ function msgLogRow_(row) {
 }
 function msgActivity_(ctx, client, channel, status, subject, body) {
   if (status !== 'user_confirmed_sent' && status !== 'sent') return;
-  var line = (channel === 'email' ? 'Email' : 'Text') + ' sent' + (subject ? ': ' + String(subject).slice(0, 80) : '') + '\n' + String(body || '').slice(0, 240);
+  var line = (channel === 'sms' && status === 'user_confirmed_sent' ? 'Phone Text' : ((channel === 'email' ? 'Email' : 'Text') + ' sent' + (subject ? ': ' + String(subject).slice(0, 80) : ''))) + '\n' + String(body || '').slice(0, 240);
   if (typeof crmAddNoteRow_ === 'function') crmAddNoteRow_(ctx, client, line);
   audit_('msg_sent', '', '', { clientId: client.id, channel: channel, status: status });
 }
@@ -205,9 +212,10 @@ function msgSenderOnly_(ctx, c) {
 
 MSG_ACTIONS.msgBoot = function (ctx) {
   msgReady_();
+  try { msgSyncCompanyLenders_(false); } catch (e) { console.warn('company lenders: ' + (e && e.message)); }
   var u = ctx.user.id;
   var twc = msgConn_(u, 'twilio');
-  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.userId === u && t.deleted !== '1'; }), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
+  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
 };
 /* Reply link an agent pastes into Twilio (number → Messaging → A message comes in, POST).
    Base = MSG_TWILIO_HOOK_BASE, else MSG_RELAY_URL + '/twilio/in'. Path id = the agent's connector id. */
@@ -218,7 +226,7 @@ function msgTwilioHook_(conn) {
 }
 function msgSummary_(c) {
   var rs = all_('MsgRecipients').filter(function (r) { return r.campaignId === c.id; });
-  return { id: c.id, name: c.name, channel: c.channel, provider: c.provider, status: c.status, approvedAt: c.approvedAt || '', createdAt: c.createdAt, total: rs.length, done: rs.filter(function (r) { return { user_confirmed_sent: 1, sent: 1, delivered: 1, failed: 1, skipped: 1, canceled: 1 }[r.status]; }).length };
+  return { id: c.id, name: c.name, channel: c.channel, provider: c.provider, status: c.status, approvedAt: c.approvedAt || '', createdAt: c.createdAt, sendAt: c.sendAt || '', series: c.series || '', step: c.step || '', total: rs.length, done: rs.filter(function (r) { return { user_confirmed_sent: 1, sent: 1, delivered: 1, failed: 1, skipped: 1, canceled: 1 }[r.status]; }).length };
 }
 MSG_ACTIONS.msgClient = function (ctx) {
   msgReady_();
@@ -254,7 +262,7 @@ function msgDirect_(ctx, channel) {
   var x = msgExtra_(c.id);
   if (channel === 'sms' && msgOn_(x.smsOptOut)) fail_('This person is opted out of text.');
   if (channel === 'email' && msgOn_(x.emailOptOut)) fail_('This person is opted out of email.');
-  var fields = msgPerson_(c, x);
+  var fields = msgFields_(ctx.user.id, c, x, channel);
   var body = msgFill_(b.body, fields, b.fallbacks || {});
   var subject = msgFill_(b.subject || '', fields, b.fallbacks || {});
   if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail_('Fill in every blank before sending.');
@@ -266,6 +274,7 @@ function msgDirect_(ctx, channel) {
 }
 MSG_ACTIONS.msgLog = function (ctx) {
   msgReady_(); msgPhase_('native');
+  if (ctx.body.channel === 'email') fail_('Email is sent from your connected mailbox. Connect it under Connections.');
   var d = msgDirect_(ctx, ctx.body.channel === 'email' ? 'email' : 'sms');
   var channel = ctx.body.channel === 'email' ? 'email' : 'sms';
   var row = msgLogRow_({ userId: ctx.user.id, clientId: d.c.id, campaignId: '', channel: channel, method: 'native_device', address: d.address, subject: d.subject.text, body: d.body.text, status: 'user_confirmed_sent', sentAt: nowIso_() });
@@ -285,10 +294,12 @@ MSG_ACTIONS.msgSendEmail = function (ctx) {
   msgReady_(); msgPhase_('email');
   var d = msgDirect_(ctx, 'email'), conn = msgConn_(ctx.user.id, 'email');
   if (!conn || !msgOn_(conn.enabled)) fail_('Connect your mailbox first.');
+  if (msgBlockedSender_(conn.sender)) fail_('This personal address cannot be used for a business mailbox. Connect your business email instead.');
   var cfg = conn.config || {};
   if (!String(d.subject.text).trim()) fail_('Add a subject first.');
   msgCapCheck_(ctx.user.id, cfg);
-  var res = msgRelaySend_(conn, msgSecret_(conn), { to: d.address, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: d.body.text + msgFooter_(msgUnsubUrl_(ctx, d.address)) });
+  var full = msgWithSig_(ctx.user.id, d.body.text) + msgFooter_(msgUnsubUrl_(ctx, d.address), ctx.user.id);
+  var res = msgRelaySend_(conn, msgSecret_(conn), { to: d.address, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: msgHtml_(ctx.user.id, full) });
   var row = msgLogRow_({ userId: ctx.user.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: d.body.text, status: 'sent', extId: res.id || '', sentAt: nowIso_() });
   msgActivity_(ctx, d.c, 'email', 'sent', d.subject.text, d.body.text);
   return { log: row };
@@ -296,18 +307,22 @@ MSG_ACTIONS.msgSendEmail = function (ctx) {
 MSG_ACTIONS.msgSaveTemplate = function (ctx) {
   msgReady_(); msgPhase_('bulk');
   var b = ctx.body, t = null;
-  if (b.id) { t = get_('MsgTemplates', b.id); if (!t || t.userId !== ctx.user.id) fail_('Template not found.', 'NOT_FOUND'); }
+  if (b.id) { t = get_('MsgTemplates', b.id); if (!t || !msgCanEditTpl_(ctx, t)) fail_('Template not found.', 'NOT_FOUND'); }
+  var company = t ? t.scope === 'company' : b.scope === 'company';
+  if (company && !msgCompanyAdmin_(ctx)) fail_('Only an admin can change company templates. Use Copy to make your own.', 'FORBIDDEN');
   var name = crmLine_(b.name).slice(0, 60); if (!name) fail_('Name the template.');
-  var row = { channel: b.channel === 'email' ? 'email' : 'sms', name: name, subject: String(b.subject || '').slice(0, 200), body: String(b.body || '').slice(0, 5000), deleted: '', updatedAt: nowIso_() };
-  if (!t) t = insert_('MsgTemplates', Object.assign({ id: newId_('MT'), userId: ctx.user.id, createdAt: nowIso_() }, row));
+  var row = { channel: b.channel === 'email' ? 'email' : 'sms', name: name, subject: String(b.subject || '').slice(0, 200), body: String(b.body || '').slice(0, 5000), deleted: '', updatedAt: nowIso_(), lang: b.lang === 'es' ? 'es' : (b.lang === 'en' ? 'en' : ((t && t.lang) || '')) };
+  if (company) row.category = crmLine_(b.category != null ? b.category : (t && t.category) || '').slice(0, 60);
+  if (!t) t = insert_('MsgTemplates', Object.assign({ id: newId_('MT'), userId: company ? 'company' : ctx.user.id, scope: company ? 'company' : '', key: '', category: row.category || '', createdAt: nowIso_() }, row));
   else update_('MsgTemplates', t, row);
   return { template: t };
 };
 MSG_ACTIONS.msgDeleteTemplate = function (ctx) {
   msgReady_();
   var t = get_('MsgTemplates', String(ctx.body.id || ''));
-  if (!t || t.userId !== ctx.user.id) fail_('Template not found.', 'NOT_FOUND');
-  update_('MsgTemplates', t, { deleted: '1' });
+  if (!t || !msgCanEditTpl_(ctx, t)) fail_('Template not found.', 'NOT_FOUND');
+  if (t.scope === 'company' && !msgCompanyAdmin_(ctx)) fail_('Only an admin can remove company templates.', 'FORBIDDEN');
+  update_('MsgTemplates', t, { deleted: '1', updatedAt: nowIso_() });
   return {};
 };
 function msgEligible_(ctx, body) {
@@ -391,10 +406,10 @@ MSG_ACTIONS.msgPreview = function (ctx) {
   }
   var pack = msgEligible_(ctx, b), fb = b.fallbacks || {};
   var rows = pack.eligible.map(function (p) {
-    var fields = msgPerson_(p.client, p.extra);
+    var fields = msgFields_(ctx.user.id, p.client, p.extra, b.channel === 'email' ? 'email' : 'sms');
     var msg = msgFill_(b.body || '', fields, fb);
     var sub = msgFill_(b.subject || '', fields, fb);
-    var text = msg.text + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address)) : '');
+    var text = (b.channel === 'email' ? msgWithSig_(ctx.user.id, msg.text) : msg.text) + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address), ctx.user.id) : '');
     return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(b.channel === 'email' ? sub.missing : []), ok: msg.ok && (b.channel !== 'email' || !b.subject || sub.ok) };
   });
   return { rows: rows, excluded: pack.excluded.slice(0, 20), excludedCount: pack.excluded.length, gsm: msgGsm_((rows[0] && rows[0].body) || b.body || '') };
@@ -412,7 +427,7 @@ MSG_ACTIONS.msgSaveCampaign = function (ctx) {
     c.status = 'draft'; c.approvedAt = '';
     all_('MsgRecipients').forEach(function (r) { if (r.campaignId === c.id && r.status === 'pending') update_('MsgRecipients', r, { status: 'canceled' }); });
   }
-  var row = { name: crmLine_(b.name || 'Campaign').slice(0, 80) || 'Campaign', channel: b.channel === 'email' ? 'email' : 'sms', provider: b.provider || 'native_device', subject: b.subject || '', body: b.body || '', fallbacks: b.fallbacks || {}, filter: { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [] }, updatedAt: nowIso_() };
+  var row = { name: crmLine_(b.name || 'Campaign').slice(0, 80) || 'Campaign', channel: b.channel === 'email' ? 'email' : 'sms', provider: b.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device'), subject: b.subject || '', body: b.body || '', fallbacks: b.fallbacks || {}, filter: { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [] }, updatedAt: nowIso_() };
   if (!c) c = insert_('MsgCampaigns', Object.assign({ id: newId_('MC'), userId: ctx.user.id, status: 'draft', createdAt: nowIso_() }, row));
   else update_('MsgCampaigns', c, row);
   return { campaign: c };
@@ -428,10 +443,12 @@ MSG_ACTIONS.msgApprove = function (ctx) {
     if (!tw || !msgOn_(tw.enabled)) fail_('Turn on your Twilio account first.');
     if (!tw.config || !tw.config.a2p) fail_('Confirm your Twilio campaign is registered first.');
   }
+  if (c.channel === 'email' && c.provider !== 'email_connector') fail_('Connect your mailbox first.');
   if (c.provider === 'email_connector') {
     msgPhase_('email');
     var em = msgConn_(ctx.user.id, 'email');
     if (!em || !msgOn_(em.enabled)) fail_('Connect your mailbox first.');
+    if (msgBlockedSender_(em.sender)) fail_('This personal address cannot be used for a business mailbox. Connect your business email instead.');
   }
   var filter = c.filter || {};
   var prev = MSG_ACTIONS.msgPreview({ user: ctx.user, role: ctx.role, body: Object.assign({ channel: c.channel, bulk: true, body: c.body, subject: c.subject, fallbacks: c.fallbacks || {} }, filter) });
@@ -440,7 +457,8 @@ MSG_ACTIONS.msgApprove = function (ctx) {
   prev.rows.forEach(function (r) {
     insert_('MsgRecipients', { id: newId_('MR'), campaignId: c.id, clientId: r.id, address: r.address, subject: r.subject, body: r.body, status: 'pending', extId: '', error: '', createdAt: nowIso_(), updatedAt: nowIso_() });
   });
-  update_('MsgCampaigns', c, { status: 'approved', approvedAt: nowIso_(), updatedAt: nowIso_(), nextAt: '' });
+  var due = c.sendAt ? Date.parse(c.sendAt) : 0;
+  update_('MsgCampaigns', c, { status: 'approved', approvedAt: nowIso_(), updatedAt: nowIso_(), nextAt: due && due > Date.now() ? String(due) : '' });
   return { campaign: msgSummary_(c) };
 };
 MSG_ACTIONS.msgCampaign = function (ctx) {
@@ -496,7 +514,7 @@ function msgPump_(ctx, c, limit) {
     if (c.provider === 'email_connector') { try { msgCapCheck_(ctx.user.id, cfg); } catch (capErr) { update_('MsgCampaigns', c, { status: 'paused' }); break; } }
     update_('MsgRecipients', r, { status: 'send_initiated', updatedAt: nowIso_() });
     try {
-      var res = c.provider === 'twilio_byo' ? msgTwilioSend_(conn, msgSecret_(conn), r.address, r.body) : msgRelaySend_(conn, msgSecret_(conn), { to: r.address, from: conn.sender, fromName: cfg.fromName || '', subject: r.subject, text: r.body });
+      var res = c.provider === 'twilio_byo' ? msgTwilioSend_(conn, msgSecret_(conn), r.address, r.body) : msgRelaySend_(conn, msgSecret_(conn), { to: r.address, from: conn.sender, fromName: cfg.fromName || '', subject: r.subject, text: r.body, html: msgHtml_(c.userId, r.body) });
       update_('MsgRecipients', r, { status: 'sent', extId: (res && (res.sid || res.id)) || '', updatedAt: nowIso_() });
       msgWriteSend_(ctx, c, r, 'sent');
     } catch (e) {
@@ -524,6 +542,7 @@ MSG_ACTIONS.msgSaveConnector = function (ctx) {
   var sender = channel === 'email' ? msgMail_(b.sender) : msgE164_(b.sender);
   var nextSecret = b.secret ? String(b.secret) : msgSecret_(c);
   if (b.enabled && channel === 'email' && !sender) fail_('Enter the mailbox address.');
+  if (channel === 'email' && sender && msgBlockedSender_(sender)) fail_('This personal address cannot be used for a business mailbox. Connect your business email instead.');
   if (b.enabled && channel === 'twilio' && !sender && !cfg.serviceSid) fail_('Enter the Twilio number or Messaging Service.');
   if (b.enabled && !nextSecret) fail_(channel === 'email' ? 'Enter the app password.' : 'Enter the auth token.');
   var row = { enabled: b.enabled ? '1' : '', label: crmLine_(b.label).slice(0, 60), sender: sender, config: cfg, updatedAt: nowIso_(), status: b.enabled ? 'saved' : 'off', deleted: '' };
@@ -543,7 +562,8 @@ MSG_ACTIONS.msgTestConnector = function (ctx) {
   else {
     to = msgMail_(ctx.body.to || ctx.user.email);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) fail_('Check the test email address.');
-    msgRelaySend_(c, sec, { to: to, from: c.sender, fromName: (c.config && c.config.fromName) || '', subject: 'ENESMA mailbox test', text: 'This is a test from the ENESMA Transaction Center. Your mailbox is connected.' });
+    var testText = msgWithSig_(ctx.user.id, 'This is a test from the ENESMA Transaction Center. Your mailbox is connected, and this is how your signature looks.');
+    msgRelaySend_(c, sec, { to: to, from: c.sender, fromName: (c.config && c.config.fromName) || '', subject: 'ENESMA mailbox test', text: testText, html: msgHtml_(ctx.user.id, testText) });
   }
   update_('MsgConnectors', c, { status: 'tested', verifiedAt: nowIso_() });
   return { connector: msgPub_(c), to: to };
@@ -610,16 +630,30 @@ function msgRelaySend_(conn, password, mail) {
   if (!key || !url) fail_('Mailbox sending is not configured. Use Open Mail on the phone.', 'SETUP');
   var cfg = conn.config || {}, port = Number(cfg.port) === 587 ? 587 : 465;
   var body = { ts: String(Date.now()), host: cfg.host || '', port: String(port), secure: port === 587 ? 'starttls' : 'tls', username: conn.sender, from: mail.from, fromName: mail.fromName || msgUserName_(conn.userId), to: mail.to, subject: mail.subject || '', text: mail.text || '', password: password };
+  if (mail.html && props_().getProperty('MSG_RELAY_HTML') === '1') body.html = String(mail.html);
+  if (!password) fail_('Your saved mailbox password could not be read. Tap Reconnect on the Mailbox card and paste the app password again.', 'SETUP');
   body.sig = msgRelaySig_(msgCanon_(body));
-  var res = UrlFetchApp.fetch(url, { method: 'post', muteHttpExceptions: true, contentType: 'application/json', payload: JSON.stringify(body) });
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, { method: 'post', muteHttpExceptions: true, contentType: 'application/json', payload: JSON.stringify(body) });
+  } catch (e1) {
+    console.error('relay fetch: ' + (e1 && e1.message));
+    var m = String(e1 && e1.message || '');
+    fail_(/permission|authoriz|external_request/i.test(m) ? 'Mailbox sending is not authorized on the server yet (admin: allow external requests).' : 'Could not reach the mail relay. Try again in a minute.', 'UPSTREAM');
+  }
   var json = {}; try { json = JSON.parse(res.getContentText() || '{}'); } catch (e2) {}
-  if (res.getResponseCode() >= 300 || !json.ok) fail_(json.error || 'The mailbox did not accept the message.', 'UPSTREAM');
+  if (res.getResponseCode() >= 300 || !json.ok) {
+    var err = String(json.error || '');
+    if (/^535|BadCredentials|AUTH005|authentication failed/i.test(err)) err = 'Your mailbox rejected the app password. Tap Reconnect on the Mailbox card and paste a new app password.';
+    else if (res.getResponseCode() === 401) err = 'The mail relay rejected the server key (admin: check MSG_RELAY_KEY).';
+    fail_(err || ('The mailbox did not accept the message (relay ' + res.getResponseCode() + ').'), 'UPSTREAM');
+  }
   return { id: json.id || '' };
 }
 
 /* Inbound text from Twilio, forwarded by the relay Worker. Public action: add msgTwilioInbound to PUBLIC_ACTIONS in Code.gs.
    Two checks: the relay HMAC (MSG_RELAY_KEY) and Twilio's own X-Twilio-Signature with the agent's auth token. */
-var MSG_STOP_ = { stop: 1, stopall: 1, unsubscribe: 1, cancel: 1, end: 1, quit: 1, optout: 1, revoke: 1 };
+var MSG_STOP_ = { stop: 1, stopall: 1, unsubscribe: 1, cancel: 1, end: 1, quit: 1, optout: 1, revoke: 1, alto: 1, parar: 1, baja: 1, cancelar: 1 };
 var MSG_START_ = { start: 1, unstop: 1 };
 function msgTwilioSigOk_(url, params, token, sig) {
   var data = String(url);
@@ -656,4 +690,1669 @@ MSG_ACTIONS.msgTwilioInbound = function (ctx) {
   if (typeof audit_ === 'function') audit_('msg_received', '', '', { clientId: client ? client.id : '', channel: 'sms' });
   msgGen_(userId, true);
   return { ok: true };
+};
+
+/* ================= Company templates, campaign blueprints, signatures ================= */
+function msgCompanyAdmin_(ctx) { return !!(ctx && ctx.user && ctx.user.role === 'admin'); }
+function msgCanEditTpl_(ctx, t) { return t.userId === ctx.user.id || t.scope === 'company'; }
+function msgTplPub_(t) {
+  return { id: t.id, userId: t.userId, channel: t.channel, name: t.name, subject: t.subject || '', body: t.body || '', scope: t.scope || '', lang: t.lang || '', key: t.key || '', category: t.category || '', updatedAt: t.updatedAt || '' };
+}
+function msgBpPub_(p) {
+  return { id: p.id, scope: p.scope || '', key: p.key || '', lang: p.lang || '', name: p.name, description: p.description || '', anchor: p.anchor || 'start', steps: Array.isArray(p.steps) ? p.steps : [] };
+}
+function msgFmtPhone_(p) {
+  var d = msgDigits_(p);
+  return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : crmLine_(p).slice(0, 40);
+}
+function msgUnq_(v) { var s = String(v == null ? '' : v); return /^'[=+\-@]/.test(s) ? s.slice(1) : s; }
+function msgDefaultTextSig_(name, phone) {
+  var s = '- ' + name + (phone ? ', ' + phone : '');
+  return s.length <= 60 ? s : ('- ' + name).slice(0, 60);
+}
+function msgSigRow_(userId) { return all_('MsgSignatures').filter(function (s) { return s.userId === userId; })[0] || null; }
+function msgSignature_(userId) {
+  var cache = CTX && CTX.cache ? CTX.cache : null, ck = 'sig:' + userId;
+  if (cache && cache[ck]) return cache[ck];
+  var u = get_('Users', userId) || {}, row = msgSigRow_(userId);
+  var def = { name: msgUserName_(userId), title: '', phone: msgFmtPhone_(u.phone), email: String(u.email || '').trim(), website: '' };
+  var e = row && row.emailSig && typeof row.emailSig === 'object' ? row.emailSig : def;
+  var email = { name: msgUnq_(e.name || ''), title: msgUnq_(e.title || ''), phone: msgUnq_(e.phone || ''), email: msgUnq_(e.email || ''), website: msgUnq_(e.website || '') };
+  var out = { email: email, text: row ? msgUnq_(row.textSig) : msgDefaultTextSig_(def.name, def.phone), imageUrl: row ? String(row.imageUrl || '') : '', saved: !!row, defaults: { email: def, text: msgDefaultTextSig_(def.name, def.phone) } };
+  if (cache) cache[ck] = out;
+  return out;
+}
+function msgSigPub_(userId) { var s = msgSignature_(userId); return { email: s.email, text: s.text, imageUrl: s.imageUrl, saved: s.saved, defaults: s.defaults }; }
+function msgAgentPub_(userId) {
+  var u = get_('Users', userId) || {}, sig = msgSignature_(userId), name = msgUserName_(userId);
+  return { agent_name: name, agent_first_name: String(u.firstName || name.split(' ')[0] || '').trim(), agent_phone: sig.email.phone || msgFmtPhone_(u.phone), agent_email: sig.email.email || String(u.email || '').trim() };
+}
+function msgFields_(userId, c, x, channel) {
+  var f = msgPerson_(c, x), a = msgAgentPub_(userId), k;
+  for (k in a) if (a.hasOwnProperty(k)) f[k] = a[k];
+  f.signature = channel === 'email' ? '' : msgSignature_(userId).text;   // email signatures are appended, never inline
+  return f;
+}
+function msgSigLines_(sig) {
+  var e = sig.email || {};
+  return [e.name, e.title, e.phone, e.email, e.website].map(function (v) { return String(v || '').trim(); }).filter(Boolean).join('\n');
+}
+/* Email body + signature block (above the unsubscribe footer). A closing like "Best regards," keeps the name on the next line. */
+function msgWithSig_(userId, body) {
+  var lines = msgSigLines_(msgSignature_(userId));
+  var text = String(body == null ? '' : body).replace(/\s+$/, '');
+  if (!lines) return text;
+  return text + (/[,:]$/.test(text) ? '\n' : '\n\n') + lines;
+}
+function msgEsc_(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function msgSigHtml_(sig) {
+  var e = sig.email || {}, bits = [];
+  if (e.name) bits.push('<b style="color:#111">' + msgEsc_(e.name) + '</b>');
+  if (e.title) bits.push(msgEsc_(e.title));
+  if (e.phone) bits.push('<a href="tel:' + msgEsc_(String(e.phone).replace(/[^\d+]/g, '')) + '" style="color:#111;text-decoration:none">' + msgEsc_(e.phone) + '</a>');
+  if (e.email) bits.push('<a href="mailto:' + msgEsc_(e.email) + '" style="color:#111">' + msgEsc_(e.email) + '</a>');
+  if (e.website) { var url = /^https?:\/\//i.test(e.website) ? e.website : 'https://' + e.website; bits.push('<a href="' + msgEsc_(url) + '" style="color:#9A0007">' + msgEsc_(e.website.replace(/^https?:\/\//i, '')) + '</a>'); }
+  var img = sig.imageUrl ? '<div style="margin-top:8px"><img src="' + msgEsc_(sig.imageUrl) + '" alt="' + msgEsc_(e.name || '') + '" style="display:block;max-width:300px;height:auto;border:0"></div>' : '';
+  return '<div style="border-left:3px solid #D5BE87;padding-left:10px;margin:4px 0">' + bits.join('<br>') + img + '</div>';
+}
+function msgHtml_(userId, text) {
+  text = String(text == null ? '' : text);
+  var sig = msgSignature_(userId), lines = msgSigLines_(sig), i = lines ? text.lastIndexOf(lines) : -1;
+  function br(x) { return msgEsc_(x).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#555">$1</a>'); }
+  var html = i >= 0 ? br(text.slice(0, i)) + msgSigHtml_(sig) + br(text.slice(i + lines.length)) : br(text);
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + html + '</div>';
+}
+
+/* Signature: email block (name, title, phone, email, website + one image) and a short text signature for {{signature}}. */
+MSG_ACTIONS.msgSaveSignature = function (ctx) {
+  msgReady_();
+  var b = ctx.body || {}, u = ctx.user.id, row = msgSigRow_(u), e = b.email || {}, warn = '';
+  var email = { name: crmLine_(e.name).slice(0, 80), title: crmLine_(e.title).slice(0, 80), phone: crmLine_(e.phone).slice(0, 40), email: crmLine_(e.email).slice(0, 120), website: crmLine_(e.website).slice(0, 120) };
+  if (email.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.email)) fail_('Check the signature email.');
+  if (email.website && !/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/[^\s]*)?$/i.test(email.website)) fail_('Check the website.');
+  var text = crmLine_(b.text);
+  if (text.length > 60) fail_('Keep the text signature to 60 characters.');
+  var patch = { emailSig: email, textSig: text, updatedAt: nowIso_() };
+  if (b.image && b.image.data) {
+    var img = msgSigImage_(u, b.image, row);
+    patch.imageId = img.id; patch.imageUrl = img.url; warn = img.warning;
+  } else if (b.removeImage) {
+    if (row && row.imageId) msgTrashFile_(row.imageId);
+    patch.imageId = ''; patch.imageUrl = '';
+  }
+  if (!row) insert_('MsgSignatures', Object.assign({ id: newId_('MG'), userId: u, imageId: '', imageUrl: '' }, patch));
+  else update_('MsgSignatures', row, patch);
+  if (CTX && CTX.cache) delete CTX.cache['sig:' + u];
+  return { signature: msgSigPub_(u), warning: warn };
+};
+function msgTrashFile_(id) { try { DriveApp.getFileById(String(id)).setTrashed(true); } catch (e) {} }
+function msgSigFolder_() {
+  var p = props_(), id = p.getProperty('MSG_SIG_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  var parent = null;
+  try { parent = typeof systemFolder_ === 'function' ? systemFolder_() : null; } catch (e2) { parent = null; }
+  var f = (parent || DriveApp.getRootFolder()).createFolder('CRM Signature Images');
+  p.setProperty('MSG_SIG_FOLDER_ID', f.getId());
+  return f;
+}
+function msgSigImage_(userId, img, row) {
+  var types = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif' }, mime = String(img.mime || '').toLowerCase();
+  if (!types[mime]) fail_('Use a PNG, JPG, or GIF image.');
+  var bytes;
+  try { bytes = Utilities.base64Decode(String(img.data).replace(/^data:[^,]*,/, '')); } catch (e) { fail_('That image could not be read.'); }
+  if (!bytes || !bytes.length) fail_('That image could not be read.');
+  if (bytes.length > 100 * 1024) fail_('The image is over 100 KB. Use a smaller one.');
+  var b0 = bytes[0] & 255, b1 = bytes[1] & 255, b2 = bytes[2] & 255;
+  var ok = mime === 'image/png' ? (b0 === 0x89 && b1 === 0x50) : mime === 'image/jpeg' ? (b0 === 0xff && b1 === 0xd8) : (b0 === 0x47 && b1 === 0x49 && b2 === 0x46);
+  if (!ok) fail_('That file is not a real ' + types[mime].slice(1).toUpperCase() + ' image.');
+  if (typeof DriveApp === 'undefined') fail_('Image upload is not available.');
+  var file = msgSigFolder_().createFile(Utilities.newBlob(bytes, mime, 'signature-' + userId + types[mime])), warning = '';
+  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); }
+  catch (e3) { warning = 'Google did not allow a public link for the image, so some inboxes may not show it.'; }
+  if (row && row.imageId) msgTrashFile_(row.imageId);
+  return { id: file.getId(), url: 'https://lh3.googleusercontent.com/d/' + file.getId(), warning: warning };
+}
+
+/* Campaign blueprints: one approved campaign per step, each with its own send date. Mailbox/Twilio steps send on their date by
+   themselves (msgCron); phone/mail-app steps wait on the campaigns list with a due date. Same consent, opt-out and own-client rules. */
+var MSG_DETAIL_TOKENS_ = { property_address: 'Add the property address.', open_house_date: 'Pick the open house date.', open_house_time: 'Add the open house hours.', appointment_time: 'Add the appointment time.' };
+function msgDay_(d, lang) {
+  var en = { d: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], m: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] };
+  var es = { d: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'], m: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'] };
+  return lang === 'es' ? es.d[d.getDay()] + ' ' + d.getDate() + ' de ' + es.m[d.getMonth()] : en.d[d.getDay()] + ', ' + en.m[d.getMonth()] + ' ' + d.getDate();
+}
+function msgStepLabel_(bp, step) {
+  var es = bp.lang === 'es', day = Number(step.day) || 0, ch = step.channel === 'email' ? (es ? 'Correo' : 'Email') : (es ? 'Texto' : 'Text'), when;
+  if (bp.anchor === 'event' && day < 0) when = es ? (-day === 1 ? '1 día antes' : (-day) + ' días antes') : (-day === 1 ? '1 day before' : (-day) + ' days before');
+  else if (bp.anchor === 'event' && day === 0) when = es ? 'Mismo día' : 'Same day';
+  else when = (es ? 'Día ' : 'Day ') + day;
+  return when + ' · ' + ch;
+}
+MSG_ACTIONS.msgStartBlueprint = function (ctx) {
+  msgReady_(); msgPhase_('bulk');
+  var b = ctx.body || {}, u = ctx.user.id;
+  var bp = all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.id === b.id || (b.key && p.key === b.key)) && (p.scope === 'company' || p.userId === u); })[0];
+  if (!bp) fail_('Campaign not found.', 'NOT_FOUND');
+  var groupIds = msgList_(b.groupIds || []), includeIds = msgList_(b.includeIds || []);
+  if (!groupIds.length && !includeIds.length) fail_('Pick at least one group.');
+  var steps = Array.isArray(bp.steps) ? bp.steps : [];
+  if (!steps.length) fail_('This campaign has no steps.');
+  var tpls = {};
+  all_('MsgTemplates').forEach(function (t) { if (t.deleted !== '1' && t.scope === 'company' && t.key) tpls[t.key] = t; });
+  var d = b.details || {}, fb = {}, event = null, m;
+  ['property_address', 'open_house_time', 'appointment_time'].forEach(function (k) { var v = crmLine_(d[k]).slice(0, 120); if (v) fb[k] = v; });
+  if (b.eventDate) {
+    m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(b.eventDate));
+    if (!m) fail_('Pick the open house date.');
+    event = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    fb.open_house_date = msgDay_(event, bp.lang);
+  }
+  if (bp.anchor === 'event' && !event) fail_('Pick the open house date.');
+  var need = {};
+  steps.forEach(function (s) {
+    var t = tpls[s.template];
+    if (!t) fail_('A step template is missing. Ask an admin to run the company setup.');
+    (String(t.subject || '') + ' ' + String(t.body || '')).replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, function (_, k) { k = k.toLowerCase(); if (MSG_DETAIL_TOKENS_[k]) need[k] = 1; return ''; });
+  });
+  Object.keys(need).forEach(function (k) { if (!fb[k]) fail_(MSG_DETAIL_TOKENS_[k]); });
+  var now = Date.now(), t0 = new Date(), base = bp.anchor === 'event' ? event : new Date(t0.getFullYear(), t0.getMonth(), t0.getDate());
+  var em = msgConn_(u, 'email'), tw = msgConn_(u, 'twilio'), ph = msgPhases_();
+  var mailOk = !!(ph.email && em && msgOn_(em.enabled) && props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY'));
+  var twOk = !!(ph.twilio && tw && msgOn_(tw.enabled) && tw.config && tw.config.a2p);
+  var series = newId_('MQ'), out = [];
+  steps.forEach(function (s, i) {
+    var day = Number(s.day) || 0, t = tpls[s.template], ch = s.channel === 'email' ? 'email' : 'sms', label = msgStepLabel_(bp, s), skip = '';
+    var at = new Date(base.getFullYear(), base.getMonth(), base.getDate() + day, bp.anchor === 'event' && day === 0 ? 17 : 10, 0, 0).getTime();
+    if (bp.anchor !== 'event' && day === 0) at = now;
+    if (bp.anchor === 'event' && day < 0 && now >= event.getTime()) skip = 'The open house date has passed.';
+    if (bp.anchor === 'event' && day >= 0 && at + 86400000 < now) skip = 'This step\'s date has passed.';
+    if (at < now) at = now;
+    if (skip) { out.push({ step: i + 1, name: label, channel: ch, status: 'skipped', error: skip }); return; }
+    var provider = ch === 'email' ? 'email_connector' : (twOk ? 'twilio_byo' : 'native_device');   // email only from the connected mailbox
+    var name = (bp.name + ' · ' + label).slice(0, 80);
+    var c = insert_('MsgCampaigns', { id: newId_('MC'), userId: u, channel: ch, provider: provider, name: name, subject: t.subject || '', body: t.body || '', fallbacks: fb, filter: { groupIds: groupIds, types: [], statuses: [], tags: [], includeIds: includeIds, excludeIds: [] }, status: 'draft', approvedAt: '', nextAt: '', createdAt: nowIso_(), updatedAt: nowIso_(), sendAt: new Date(at).toISOString(), series: series, step: String(i + 1) });
+    var res = { id: c.id, step: i + 1, name: name, channel: ch, provider: provider, sendAt: c.sendAt };
+    try {
+      var ap = MSG_ACTIONS.msgApprove({ user: ctx.user, role: ctx.role, body: { id: c.id } });
+      res.count = ap.campaign.total;
+      c = get_('MsgCampaigns', c.id) || c;   // msgReady_ reloads the tables; keep the approved row
+      if (provider !== 'native_device') {
+        update_('MsgCampaigns', c, { status: 'running' });
+        if (at <= Date.now()) { try { msgPump_(ctx, c, 1); } catch (pe) { console.warn(pe); } }
+      }
+      res.status = c.status;
+    } catch (e) { res.status = 'draft'; res.error = e.message; }
+    out.push(res);
+  });
+  msgGen_(u, true);
+  return { series: series, steps: out };
+};
+
+/* One-time company content. Run seedCompanyMessaging from the editor (or an admin calls msgSeedCompany). Safe to run again:
+   a key that exists (even one an admin removed) is never added twice or overwritten. */
+function msgSeedCompany_() {
+  msgReady_();
+  var now = nowIso_(), haveT = {}, haveB = {}, addT = 0, addB = 0;
+  all_('MsgTemplates').forEach(function (t) { if (t.scope === 'company' && t.key) haveT[t.key] = 1; });
+  all_('MsgBlueprints').forEach(function (p) { if (p.scope === 'company' && p.key) haveB[p.key] = 1; });
+  MSG_COMPANY_SEED_.templates.forEach(function (t) {
+    if (haveT[t.key]) return;
+    insert_('MsgTemplates', { id: newId_('MT'), userId: 'company', channel: t.channel, name: t.name, subject: t.subject || '', body: t.body, deleted: '', createdAt: now, updatedAt: now, scope: 'company', lang: t.lang, key: t.key, category: t.category });
+    haveT[t.key] = 1; addT++;
+  });
+  MSG_COMPANY_SEED_.blueprints.forEach(function (p) {
+    if (haveB[p.key]) return;
+    insert_('MsgBlueprints', { id: newId_('MB'), scope: 'company', userId: 'company', key: p.key, lang: p.lang, name: p.name, description: p.description, anchor: p.anchor, steps: p.steps, deleted: '', createdAt: now, updatedAt: now });
+    haveB[p.key] = 1; addB++;
+  });
+  return { addedTemplates: addT, addedBlueprints: addB, templates: MSG_COMPANY_SEED_.templates.length, blueprints: MSG_COMPANY_SEED_.blueprints.length };
+}
+function seedCompanyMessaging() {
+  CTX = CTX || { body: {}, user: null, cache: {} };
+  var r = msgSeedCompany_();
+  Logger.log('Company messaging: added ' + r.addedTemplates + ' templates and ' + r.addedBlueprints + ' campaigns (' + r.templates + ' / ' + r.blueprints + ' in the set).');
+  r.lenders = msgSyncCompanyLenders_(true);
+  Logger.log('Company lenders: ' + JSON.stringify(r.lenders));
+  return r;
+}
+MSG_ACTIONS.msgSeedCompany = function (ctx) {
+  if (!msgCompanyAdmin_(ctx)) fail_('Admins only.', 'FORBIDDEN');
+  return msgSeedCompany_();
+};
+
+
+/* Personal addresses that must never be saved as a business mailbox (Enrique's rule). Extra list: script property MSG_BLOCKED_SENDERS. */
+function msgBlockedSender_(email) {
+  var e = msgMail_(email);
+  if (!e) return false;
+  if (e === 'enesma7@gmail.com') return true;
+  var extra = String(props_().getProperty('MSG_BLOCKED_SENDERS') || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  return extra.indexOf(e) >= 0;
+}
+
+/* Delete one note or one email/text history entry for good (the sheet row is removed).
+   Allowed for the client's owner; admins may delete any. Messages with no client: the sender or an admin. */
+MSG_ACTIONS.msgDeleteItem = function (ctx) {
+  msgReady_();
+  var kind = ctx.body.kind === 'note' ? 'note' : 'message', id = String(ctx.body.id || '');
+  var table = kind === 'note' ? 'CRM_Notes' : 'MsgLogs';
+  var row = id ? get_(table, id) : null;
+  var admin = ctx.user.role === 'admin';
+  var client = row && row.clientId ? get_('CRM_Clients', String(row.clientId)) : null;
+  var ok = row && (admin || (client ? client.ownerId === ctx.user.id : (kind === 'message' && row.userId === ctx.user.id)));
+  if (!ok) fail_(kind === 'note' ? 'Note not found.' : 'Message not found.', 'NOT_FOUND');
+  sheet_(table).deleteRow(row._row);
+  delete CTX.cache[table];
+  audit_(kind === 'note' ? 'crm_note_deleted' : 'msg_log_deleted', '', '', { id: id, clientId: row.clientId || '' });
+  return { deleted: id, kind: kind };
+};
+
+/* ============================== company default lenders ==============================
+   Every agent (and admin) gets the company lenders in their own Lender roster, so the existing roster, search,
+   client links and exports work with no Crm.gs change. Row ids are LCO_<key>_<userId>; the app shows them read-only.
+   Source of truth: the Agent Hub Partners data (hub/partners.json on the app site; script property MSG_PARTNERS_URL
+   overrides the address). If that cannot be read, the built-in copy below (taken from the same Partners cards) is used.
+   A sync re-applies the source: edits to a company row are put back, a removed one returns, a lender dropped from the
+   source is removed. Runs from seedCompanyMessaging, and at most every 6 hours when someone opens messaging. */
+var MSG_COMPANY_LENDERS_ = [
+  { key: 'mirabal', name: 'Eileen Mirabal', company: 'Exclusive Mortgage Company', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', notes: 'Company lender (Agent Hub Partners). eileenmiraballoans.com' },
+  { key: 'berrios', name: 'Mike Berrios', company: 'Integrity Home Finance', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '', notes: 'Company lender (Agent Hub Partners). Team: Jorge Merlos 213-718-1696.' }
+];
+function msgPartnerLenders_() {
+  var url = props_().getProperty('MSG_PARTNERS_URL') || 'https://app.enesmarealty.com/hub/partners.json';
+  try {
+    var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() === 200) {
+      var j = JSON.parse(r.getContentText()), list = (j && j.lenders) || [];
+      var ok = list.filter(function (l) { return l && /^[a-z0-9_-]{2,30}$/.test(String(l.key || '')) && String(l.name || '').trim(); });
+      if (ok.length) return ok;
+    }
+  } catch (e) { console.warn('partners: ' + (e && e.message)); }
+  return MSG_COMPANY_LENDERS_;
+}
+function msgCleanCoLender_(l) {
+  var phone = String(l.phone || '').trim();
+  if (phone && typeof crmNormPhone_ === 'function') phone = crmNormPhone_(phone) || '';
+  var email = String(l.email || '').trim().toLowerCase(); if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) email = '';
+  var nmls = String(l.nmls || '').replace(/\D/g, '').slice(0, 12);
+  return { name: String(l.name || '').trim().slice(0, 60), company: String(l.company || '').trim().slice(0, 80), phone: phone, email: email, nmls: nmls, notes: String(l.notes || '').trim().slice(0, 500) };
+}
+function msgSyncCompanyLenders_(force) {
+  if (!ss_().getSheetByName('CRM_Lenders')) return { skipped: 'CRM_Lenders sheet missing' };
+  var p = props_(), last = Number(p.getProperty('MSG_CO_LENDERS_AT') || 0);
+  if (!force && Date.now() - last < 6 * 3600000) return { skipped: 'recent' };
+  p.setProperty('MSG_CO_LENDERS_AT', String(Date.now()));
+  var src = msgPartnerLenders_(), keys = {}, now = nowIso_(), added = 0, updated = 0, removed = 0;
+  src.forEach(function (l) { keys[String(l.key)] = msgCleanCoLender_(l); });
+  var users = all_('Users').filter(function (u) { return u.active === '1' && (u.role === 'admin' || (typeof hasRole_ === 'function' ? hasRole_(u, 'agent') : u.role === 'agent')); });
+  var rows = all_('CRM_Lenders'), byId = {};
+  rows.forEach(function (r) { byId[r.id] = r; });
+  var lkey = function (n, c) { return String(n || '').trim().toLowerCase() + '|' + String(c || '').trim().toLowerCase(); };
+  users.forEach(function (u) {
+    var own = {}; rows.forEach(function (r) { if (r.ownerId === u.id && r.deleted !== '1' && String(r.id).indexOf('LCO_') !== 0) own[lkey(r.name, r.company)] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var f = keys[k], id = 'LCO_' + k + '_' + u.id, r = byId[id];
+      if (!r) {
+        if (own[lkey(f.name, f.company)]) return;   // the agent already keeps this lender in their own roster
+        insert_('CRM_Lenders', Object.assign({ id: id, ownerId: u.id, createdAt: now, createdBy: 'company', updatedAt: now, updatedBy: 'company', deleted: '', deletedAt: '', deletedBy: '' }, f));
+        added++; return;
+      }
+      var diff = ['name', 'company', 'phone', 'email', 'nmls', 'notes'].some(function (x) { return String(r[x] || '') !== f[x]; }) || r.deleted === '1' || r.ownerId !== u.id;
+      if (diff) { update_('CRM_Lenders', r, Object.assign({ ownerId: u.id, deleted: '', deletedAt: '', deletedBy: '', updatedAt: now, updatedBy: 'company' }, f)); updated++; }
+    });
+  });
+  rows.forEach(function (r) {
+    var m = String(r.id).match(/^LCO_([a-z0-9_-]+?)_([^_]+)$/);
+    if (m && !keys[m[1]] && r.deleted !== '1') { update_('CRM_Lenders', r, { deleted: '1', deletedAt: now, deletedBy: 'company' }); removed++; }
+  });
+  if (added || updated || removed) audit_('msg_company_lenders_synced', '', '', { added: added, updated: updated, removed: removed, source: src === MSG_COMPANY_LENDERS_ ? 'builtin' : 'partners' });
+  return { added: added, updated: updated, removed: removed, lenders: Object.keys(keys).length };
+}
+/** Editor entry point (also run by seedCompanyMessaging). */
+function syncCompanyLenders() { CTX = CTX || { body: {}, user: null, cache: {} }; return msgSyncCompanyLenders_(true); }
+MSG_ACTIONS.msgSyncCompanyLenders = function (ctx) {
+  if (!msgCompanyAdmin_(ctx)) fail_('Only an admin can do that.', 'FORBIDDEN');
+  return msgSyncCompanyLenders_(true);
+};
+
+/* Company content (EN + ES). Generated from company-templates/src/content.js; audited in AUDIT.md. */
+var MSG_COMPANY_SEED_ = {
+"templates":[
+{
+"key":"lead_intro_sms_en",
+"lang":"en",
+"category":"Leads",
+"channel":"sms",
+"name":"New lead intro",
+"subject":"",
+"body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for reaching out! When is a good time for a quick call about your plans? Reply STOP to opt out."
+},
+{
+"key":"lead_intro_sms_es",
+"lang":"es",
+"category":"Prospectos",
+"channel":"sms",
+"name":"Presentación a prospecto",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}, agente de bienes raíces de la zona. ¡Gracias por comunicarse! ¿Cuándo le queda bien una llamada breve para hablar de sus planes? Responda STOP para no recibir mensajes."
+},
+{
+"key":"lead_intro_email_en",
+"lang":"en",
+"category":"Leads",
+"channel":"email",
+"name":"New lead intro",
+"subject":"Nice to meet you, {{first_name}}",
+"body":"Hi {{first_name}},\n\nThank you for reaching out. I'm {{agent_name}}, and I would be glad to help with your real estate plans, whether you are buying, selling, or just starting to look.\n\nTo point you in the right direction, it helps to know a few things:\n- What area are you interested in?\n- What timeline do you have in mind?\n- What matters most to you in your next move?\n\nYou can reply to this email, or call or text me at {{agent_phone}}. I look forward to hearing from you.\n\nBest regards,"
+},
+{
+"key":"lead_intro_email_es",
+"lang":"es",
+"category":"Prospectos",
+"channel":"email",
+"name":"Presentación a prospecto",
+"subject":"Mucho gusto, {{first_name}}",
+"body":"Hola {{first_name}}:\n\nGracias por comunicarse conmigo. Soy {{agent_name}} y con gusto le ayudo con sus planes de bienes raíces, ya sea que quiera comprar, vender o apenas esté empezando a buscar.\n\nPara orientarle mejor, me ayudaría saber:\n- ¿Qué zona le interesa?\n- ¿Para cuándo piensa hacer el cambio?\n- ¿Qué es lo más importante para usted en su próxima casa?\n\nPuede responder a este correo, o llamarme o mandarme un texto al {{agent_phone}}. Quedo a sus órdenes.\n\nSaludos cordiales,"
+},
+{
+"key":"follow_up_sms_en",
+"lang":"en",
+"category":"Leads",
+"channel":"sms",
+"name":"Follow-up, no answer",
+"subject":"",
+"body":"Hi {{first_name}}, I tried reaching you earlier and wanted to follow up. Is there a better time to talk? I'm happy to help whenever you're ready. {{signature}}"
+},
+{
+"key":"follow_up_sms_es",
+"lang":"es",
+"category":"Prospectos",
+"channel":"sms",
+"name":"Seguimiento, sin respuesta",
+"subject":"",
+"body":"Hola {{first_name}}, intenté comunicarme con usted y quería darle seguimiento. ¿Hay un mejor horario para hablar? Con gusto le ayudo cuando usted guste. {{signature}}"
+},
+{
+"key":"follow_up_email_en",
+"lang":"en",
+"category":"Leads",
+"channel":"email",
+"name":"Follow-up, no answer",
+"subject":"Following up",
+"body":"Hi {{first_name}},\n\nI tried to reach you and wanted to follow up. I know schedules get busy, so there is no rush.\n\nWhen you have a moment, just reply with a good time to talk, or call or text me at {{agent_phone}}. I'm happy to answer any questions about buying or selling.\n\nBest regards,"
+},
+{
+"key":"follow_up_email_es",
+"lang":"es",
+"category":"Prospectos",
+"channel":"email",
+"name":"Seguimiento, sin respuesta",
+"subject":"Dándole seguimiento",
+"body":"Hola {{first_name}}:\n\nIntenté comunicarme con usted y quería darle seguimiento. Sé que a veces el tiempo no alcanza, así que no hay prisa.\n\nCuando tenga un momento, respóndame con un buen horario para hablar, o llámeme o mándeme un texto al {{agent_phone}}. Con gusto le contesto cualquier pregunta sobre comprar o vender.\n\nSaludos cordiales,"
+},
+{
+"key":"appt_confirm_sms_en",
+"lang":"en",
+"category":"Appointments",
+"channel":"sms",
+"name":"Appointment confirmation",
+"subject":"",
+"body":"Hi {{first_name}}, this confirms our appointment on {{appointment_time}}. Reply YES to confirm, or let me know if another time works better. {{signature}}"
+},
+{
+"key":"appt_confirm_sms_es",
+"lang":"es",
+"category":"Citas",
+"channel":"sms",
+"name":"Confirmación de cita",
+"subject":"",
+"body":"Hola {{first_name}}, le confirmo nuestra cita el {{appointment_time}}. Responda SÍ para confirmar o avíseme si le conviene otro horario. {{signature}}"
+},
+{
+"key":"appt_confirm_email_en",
+"lang":"en",
+"category":"Appointments",
+"channel":"email",
+"name":"Appointment confirmation",
+"subject":"Appointment confirmed: {{appointment_time}}",
+"body":"Hi {{first_name}},\n\nThank you for making time to meet. This confirms our appointment on {{appointment_time}}.\n\nIf anything changes, just reply to this email, or call or text me at {{agent_phone}}, and we will find a time that works.\n\nSee you soon,"
+},
+{
+"key":"appt_confirm_email_es",
+"lang":"es",
+"category":"Citas",
+"channel":"email",
+"name":"Confirmación de cita",
+"subject":"Cita confirmada: {{appointment_time}}",
+"body":"Hola {{first_name}}:\n\nGracias por apartar un tiempo para reunirnos. Le confirmo nuestra cita el {{appointment_time}}.\n\nSi surge algún cambio, responda a este correo, o llámeme o mándeme un texto al {{agent_phone}}, y buscamos otro horario.\n\nNos vemos pronto,"
+},
+{
+"key":"appt_reminder_sms_en",
+"lang":"en",
+"category":"Appointments",
+"channel":"sms",
+"name":"Appointment reminder",
+"subject":"",
+"body":"Hi {{first_name}}, a friendly reminder of our appointment on {{appointment_time}}. See you then! If something comes up, just let me know. {{signature}}"
+},
+{
+"key":"appt_reminder_sms_es",
+"lang":"es",
+"category":"Citas",
+"channel":"sms",
+"name":"Recordatorio de cita",
+"subject":"",
+"body":"Hola {{first_name}}, le recuerdo nuestra cita el {{appointment_time}}. ¡Nos vemos! Si se le presenta algo, avíseme por favor. {{signature}}"
+},
+{
+"key":"showing_follow_up_sms_en",
+"lang":"en",
+"category":"Buyers",
+"channel":"sms",
+"name":"Showing follow-up",
+"subject":"",
+"body":"Hi {{first_name}}, thank you for touring homes with me today. What did you think? I'm happy to answer questions or set up more showings. {{signature}}"
+},
+{
+"key":"showing_follow_up_sms_es",
+"lang":"es",
+"category":"Compradores",
+"channel":"sms",
+"name":"Seguimiento de visitas",
+"subject":"",
+"body":"Hola {{first_name}}, gracias por ver casas conmigo hoy. ¿Qué le parecieron? Con gusto le contesto sus preguntas o le programo más visitas. {{signature}}"
+},
+{
+"key":"showing_follow_up_email_en",
+"lang":"en",
+"category":"Buyers",
+"channel":"email",
+"name":"Showing follow-up",
+"subject":"Thank you for touring with me",
+"body":"Hi {{first_name}},\n\nThank you for spending time touring homes with me. I would love to hear your thoughts:\n- Which home stood out to you, and why?\n- Was there anything you did not like?\n- Should we adjust the price range, area, or must-haves?\n\nYour feedback helps me find better matches. When you are ready, I can set up more showings or walk you through the next steps on any home you liked.\n\nBest regards,"
+},
+{
+"key":"showing_follow_up_email_es",
+"lang":"es",
+"category":"Compradores",
+"channel":"email",
+"name":"Seguimiento de visitas",
+"subject":"Gracias por acompañarme a ver casas",
+"body":"Hola {{first_name}}:\n\nGracias por su tiempo para ver casas conmigo. Me encantaría saber su opinión:\n- ¿Qué casa le gustó más y por qué?\n- ¿Hubo algo que no le gustó?\n- ¿Ajustamos el rango de precio, la zona o lo que considera indispensable?\n\nSus comentarios me ayudan a encontrar mejores opciones. Cuando guste, le programo más visitas o le explico los siguientes pasos para cualquier casa que le haya interesado.\n\nSaludos cordiales,"
+},
+{
+"key":"offer_submitted_sms_en",
+"lang":"en",
+"category":"Transactions",
+"channel":"sms",
+"name":"Offer submitted",
+"subject":"",
+"body":"Hi {{first_name}}, your offer on {{property_address}} has been submitted. I'll update you as soon as I hear back from the seller's side. {{signature}}"
+},
+{
+"key":"offer_submitted_sms_es",
+"lang":"es",
+"category":"Transacciones",
+"channel":"sms",
+"name":"Oferta enviada",
+"subject":"",
+"body":"Hola {{first_name}}, su oferta para {{property_address}} ya fue enviada. Le aviso en cuanto tenga respuesta de la parte vendedora. {{signature}}"
+},
+{
+"key":"offer_submitted_email_en",
+"lang":"en",
+"category":"Transactions",
+"channel":"email",
+"name":"Offer submitted",
+"subject":"Your offer on {{property_address}} is in",
+"body":"Hi {{first_name}},\n\nYour offer on {{property_address}} has been submitted to the listing agent.\n\nWhat happens next:\n- The seller may accept, counter, or decline. Response times vary, often one to three days.\n- Please keep your phone handy in case we need to respond quickly.\n- Keep your finances steady for now: avoid new credit, large purchases, or job changes, and check with your lender before moving money.\n\nI will update you as soon as I hear back. Call or text me anytime at {{agent_phone}}.\n\nBest regards,"
+},
+{
+"key":"offer_submitted_email_es",
+"lang":"es",
+"category":"Transacciones",
+"channel":"email",
+"name":"Oferta enviada",
+"subject":"Su oferta para {{property_address}} fue enviada",
+"body":"Hola {{first_name}}:\n\nSu oferta para {{property_address}} ya se envió al agente del vendedor.\n\nLo que sigue:\n- El vendedor puede aceptarla, hacer una contraoferta o rechazarla. Los tiempos de respuesta varían; muchas veces es de uno a tres días.\n- Tenga su teléfono a la mano por si necesitamos responder rápido.\n- Por ahora mantenga sus finanzas estables: evite abrir crédito nuevo, hacer compras grandes o cambiar de trabajo, y consulte con su prestamista antes de mover dinero.\n\nLe aviso en cuanto tenga respuesta. Puede llamarme o mandarme un texto cuando guste al {{agent_phone}}.\n\nSaludos cordiales,"
+},
+{
+"key":"under_contract_sms_en",
+"lang":"en",
+"category":"Transactions",
+"channel":"sms",
+"name":"Under contract",
+"subject":"",
+"body":"Congratulations, {{first_name}}! {{property_address}} is officially under contract. I'll send you the key dates and next steps shortly. {{signature}}"
+},
+{
+"key":"under_contract_sms_es",
+"lang":"es",
+"category":"Transacciones",
+"channel":"sms",
+"name":"En escrow",
+"subject":"",
+"body":"¡Felicidades, {{first_name}}! {{property_address}} ya está oficialmente en escrow. En breve le envío las fechas importantes y los siguientes pasos. {{signature}}"
+},
+{
+"key":"under_contract_email_en",
+"lang":"en",
+"category":"Transactions",
+"channel":"email",
+"name":"Under contract",
+"subject":"Congratulations! {{property_address}} is under contract",
+"body":"Hi {{first_name}},\n\nCongratulations! {{property_address}} is officially under contract.\n\nHere is what to expect over the next few weeks:\n- Escrow will open, and the escrow company will contact you. Before sending any money, always confirm wiring instructions by calling escrow at a number you already trust. Never use a number from an email.\n- Inspections, the appraisal, and loan approval (if there is financing) will move forward on the timeline in the contract.\n- I will track every deadline and let you know if anything needs your attention.\n\nIf you have questions along the way, call or text me at {{agent_phone}}.\n\nBest regards,"
+},
+{
+"key":"under_contract_email_es",
+"lang":"es",
+"category":"Transacciones",
+"channel":"email",
+"name":"En escrow",
+"subject":"¡Felicidades! {{property_address}} ya está en escrow",
+"body":"Hola {{first_name}}:\n\n¡Felicidades! {{property_address}} ya está oficialmente en escrow (bajo contrato).\n\nEsto es lo que sigue en las próximas semanas:\n- Se abrirá el escrow y la compañía de escrow se comunicará con usted. Antes de enviar dinero, confirme siempre las instrucciones de transferencia llamando a escrow a un número de confianza. Nunca use un número que venga en un correo.\n- Las inspecciones, el avalúo y la aprobación del préstamo (si hay financiamiento) avanzarán según los plazos del contrato.\n- Yo estaré al pendiente de cada fecha límite y le avisaré si algo necesita su atención.\n\nSi tiene preguntas en el camino, llámeme o mándeme un texto al {{agent_phone}}.\n\nSaludos cordiales,"
+},
+{
+"key":"closing_review_sms_en",
+"lang":"en",
+"category":"Transactions",
+"channel":"sms",
+"name":"Closing congrats + review",
+"subject":"",
+"body":"Congratulations on closing, {{first_name}}! It was a pleasure working with you. If you were happy with my service, a quick review would mean a lot. {{signature}}"
+},
+{
+"key":"closing_review_sms_es",
+"lang":"es",
+"category":"Transacciones",
+"channel":"sms",
+"name":"Felicidades por cerrar + reseña",
+"subject":"",
+"body":"¡Felicidades por cerrar, {{first_name}}! Fue un gusto trabajar con usted. Si le gustó mi servicio, una breve reseña me ayudaría mucho. {{signature}}"
+},
+{
+"key":"closing_review_email_en",
+"lang":"en",
+"category":"Transactions",
+"channel":"email",
+"name":"Closing congrats + review",
+"subject":"Congratulations on closing!",
+"body":"Hi {{first_name}},\n\nCongratulations on closing on {{property_address}}! Thank you for trusting me with such an important step. It was a pleasure working with you.\n\nA few helpful reminders:\n- Keep your closing documents in a safe place. You will want them at tax time.\n- You may get mail offering a copy of your deed for a fee. Your deed is recorded with the county, and you can request a copy directly from the county recorder.\n- Count on me for anything you need, from a trusted contractor list to market questions.\n\nIf you were happy with my service, would you take a minute to leave a review? It helps other clients find me. Just reply to this email and I will send you the link.\n\nWith gratitude,"
+},
+{
+"key":"closing_review_email_es",
+"lang":"es",
+"category":"Transacciones",
+"channel":"email",
+"name":"Felicidades por cerrar + reseña",
+"subject":"¡Felicidades por cerrar!",
+"body":"Hola {{first_name}}:\n\n¡Felicidades por cerrar la compraventa de {{property_address}}! Gracias por confiar en mí en un paso tan importante. Fue un gusto trabajar con usted.\n\nAlgunos recordatorios útiles:\n- Guarde sus documentos de cierre en un lugar seguro. Los va a necesitar para sus impuestos.\n- Es posible que le llegue correo ofreciéndole una copia de su escritura (deed) a cambio de un pago. Su escritura queda registrada en el condado y puede pedir una copia directamente a la oficina del registrador del condado.\n- Cuente conmigo para lo que necesite, desde una lista de contratistas de confianza hasta preguntas sobre el mercado.\n\nSi le gustó mi servicio, ¿me haría el favor de dejar una reseña? Ayuda a que otros clientes me encuentren. Solo responda a este correo y le envío el enlace.\n\nCon mucho agradecimiento,"
+},
+{
+"key":"home_anniversary_sms_en",
+"lang":"en",
+"category":"Past clients",
+"channel":"sms",
+"name":"Home anniversary",
+"subject":"",
+"body":"Happy home anniversary, {{first_name}}! I hope you're enjoying your home. If you ever want to know what it's worth today, I'm happy to prepare a free market analysis. {{signature}}"
+},
+{
+"key":"home_anniversary_sms_es",
+"lang":"es",
+"category":"Clientes anteriores",
+"channel":"sms",
+"name":"Aniversario de su casa",
+"subject":"",
+"body":"¡Feliz aniversario en su casa, {{first_name}}! Espero que la esté disfrutando. Si quiere saber cuánto vale hoy, con gusto le preparo un análisis de mercado sin costo. {{signature}}"
+},
+{
+"key":"home_anniversary_email_en",
+"lang":"en",
+"category":"Past clients",
+"channel":"email",
+"name":"Home anniversary",
+"subject":"Happy home anniversary, {{first_name}}!",
+"body":"Hi {{first_name}},\n\nHappy home anniversary! I hope your home has brought you many good memories this past year.\n\nHome values change over time. If you are curious what yours might be worth today, or want ideas on which improvements tend to add value, I am happy to prepare a free market analysis. No pressure and no obligation.\n\nWishing you another great year at home,"
+},
+{
+"key":"home_anniversary_email_es",
+"lang":"es",
+"category":"Clientes anteriores",
+"channel":"email",
+"name":"Aniversario de su casa",
+"subject":"¡Feliz aniversario en su casa, {{first_name}}!",
+"body":"Hola {{first_name}}:\n\n¡Feliz aniversario en su casa! Espero que este año le haya dejado muchos buenos recuerdos.\n\nEl valor de las casas cambia con el tiempo. Si tiene curiosidad por saber cuánto podría valer la suya hoy, o quiere ideas sobre qué mejoras suelen agregar valor, con gusto le preparo un análisis de mercado sin costo y sin ningún compromiso.\n\nLe deseo otro gran año en su hogar,"
+},
+{
+"key":"market_update_sms_en",
+"lang":"en",
+"category":"Nurture",
+"channel":"sms",
+"name":"Market update check-in",
+"subject":"",
+"body":"Hi {{first_name}}, the local market keeps changing. If you'd like a quick update on prices in your area, reply with your area or address and I'll send it over. {{signature}}"
+},
+{
+"key":"market_update_sms_es",
+"lang":"es",
+"category":"Seguimiento",
+"channel":"sms",
+"name":"Actualización del mercado",
+"subject":"",
+"body":"Hola {{first_name}}, el mercado local sigue cambiando. Si quiere una actualización rápida de los precios en su zona, respóndame con su zona o dirección y se la envío. {{signature}}"
+},
+{
+"key":"market_update_email_en",
+"lang":"en",
+"category":"Nurture",
+"channel":"email",
+"name":"Market update check-in",
+"subject":"Your local market update",
+"body":"Hi {{first_name}},\n\nI wanted to share a quick check-in on the local real estate market. Prices, inventory, and interest rates keep shifting, and what is true in one area can be different a few miles away.\n\nIf you would like a short, personalized update for your area or a specific home, just reply with the address or area and I will put it together for you.\n\nBest regards,"
+},
+{
+"key":"market_update_email_es",
+"lang":"es",
+"category":"Seguimiento",
+"channel":"email",
+"name":"Actualización del mercado",
+"subject":"Actualización del mercado en su zona",
+"body":"Hola {{first_name}}:\n\nLe comparto un breve resumen del mercado de bienes raíces local. Los precios, el inventario y las tasas de interés siguen cambiando, y lo que pasa en una zona puede ser distinto a unas millas de distancia.\n\nSi quiere una actualización breve y personalizada para su zona o para una casa en particular, respóndame con la dirección o la zona y con gusto se la preparo.\n\nSaludos cordiales,"
+},
+{
+"key":"referral_request_sms_en",
+"lang":"en",
+"category":"Past clients",
+"channel":"sms",
+"name":"Referral request",
+"subject":"",
+"body":"Hi {{first_name}}, I hope you're doing well! If you know anyone thinking of buying or selling, I'd be grateful if you shared my name. I'll take great care of them. {{signature}}"
+},
+{
+"key":"referral_request_sms_es",
+"lang":"es",
+"category":"Clientes anteriores",
+"channel":"sms",
+"name":"Solicitud de recomendación",
+"subject":"",
+"body":"Hola {{first_name}}, ¡espero que esté muy bien! Si conoce a alguien que esté pensando en comprar o vender, le agradecería mucho que le diera mi nombre. Lo atenderé con mucho gusto. {{signature}}"
+},
+{
+"key":"referral_request_email_en",
+"lang":"en",
+"category":"Past clients",
+"channel":"email",
+"name":"Referral request",
+"subject":"A quick favor",
+"body":"Hi {{first_name}},\n\nI hope all is well! Much of my business comes from referrals from people like you, and I am grateful for every one.\n\nIf you know anyone thinking about buying or selling, I would be honored if you shared my name. I will take great care of them.\n\nThank you for your trust and support.\n\nBest regards,"
+},
+{
+"key":"referral_request_email_es",
+"lang":"es",
+"category":"Clientes anteriores",
+"channel":"email",
+"name":"Solicitud de recomendación",
+"subject":"Un pequeño favor",
+"body":"Hola {{first_name}}:\n\n¡Espero que todo esté muy bien! Gran parte de mi trabajo viene de recomendaciones de personas como usted, y agradezco cada una de ellas.\n\nSi conoce a alguien que esté pensando en comprar o vender, sería un honor que le compartiera mi nombre. Le daré la mejor atención.\n\nGracias por su confianza y su apoyo.\n\nSaludos cordiales,"
+},
+{
+"key":"past_check_in_sms_en",
+"lang":"en",
+"category":"Past clients",
+"channel":"sms",
+"name":"Past client check-in",
+"subject":"",
+"body":"Hi {{first_name}}, just checking in! How is everything with the house? If you need a contractor recommendation or have a real estate question, I'm here to help. {{signature}}"
+},
+{
+"key":"past_check_in_sms_es",
+"lang":"es",
+"category":"Clientes anteriores",
+"channel":"sms",
+"name":"Saludo a cliente anterior",
+"subject":"",
+"body":"Hola {{first_name}}, ¡solo quería saludarle! ¿Cómo va todo con la casa? Si necesita la recomendación de un contratista o tiene alguna pregunta de bienes raíces, aquí estoy. {{signature}}"
+},
+{
+"key":"past_check_in_email_en",
+"lang":"en",
+"category":"Past clients",
+"channel":"email",
+"name":"Past client check-in",
+"subject":"Checking in",
+"body":"Hi {{first_name}},\n\nIt has been a little while, and I wanted to check in. How are you enjoying your home?\n\nIf I can help with anything, from a trusted contractor list to a question about your home's value or the market, just reply to this email, or call or text me at {{agent_phone}}.\n\nBest regards,"
+},
+{
+"key":"past_check_in_email_es",
+"lang":"es",
+"category":"Clientes anteriores",
+"channel":"email",
+"name":"Saludo a cliente anterior",
+"subject":"Un saludo",
+"body":"Hola {{first_name}}:\n\nHa pasado un tiempo y quería saludarle. ¿Cómo está disfrutando su casa?\n\nSi le puedo ayudar en algo, desde una lista de contratistas de confianza hasta una pregunta sobre el valor de su casa o el mercado, solo responda a este correo, o llámeme o mándeme un texto al {{agent_phone}}.\n\nSaludos cordiales,"
+},
+{
+"key":"listing_update_sms_en",
+"lang":"en",
+"category":"Sellers",
+"channel":"sms",
+"name":"Seller listing update",
+"subject":"",
+"body":"Hi {{first_name}}, I have this week's showing feedback for {{property_address}}. When is a good time for a 10-minute call to go over it? {{signature}}"
+},
+{
+"key":"listing_update_sms_es",
+"lang":"es",
+"category":"Vendedores",
+"channel":"sms",
+"name":"Actualización para vendedor",
+"subject":"",
+"body":"Hola {{first_name}}, ya tengo los comentarios de las visitas de esta semana a {{property_address}}. ¿Cuándo le queda bien una llamada de 10 minutos para revisarlos? {{signature}}"
+},
+{
+"key":"listing_update_email_en",
+"lang":"en",
+"category":"Sellers",
+"channel":"email",
+"name":"Seller listing update",
+"subject":"Weekly update on {{property_address}}",
+"body":"Hi {{first_name}},\n\nI'd like to set a time to review this week's activity on {{property_address}}: showings, buyer and agent feedback, and online interest. We will also talk through what I recommend for the coming week.\n\nWhat time works best for a 15-minute call? You can reply here, or call or text me at {{agent_phone}}.\n\nThank you for letting me represent your home,\n"
+},
+{
+"key":"listing_update_email_es",
+"lang":"es",
+"category":"Vendedores",
+"channel":"email",
+"name":"Actualización para vendedor",
+"subject":"Actualización semanal de {{property_address}}",
+"body":"Hola {{first_name}}:\n\nMe gustaría que revisáramos la actividad de esta semana en {{property_address}}: visitas, comentarios de compradores y agentes, e interés en línea. También platicaremos sobre lo que le recomiendo para la próxima semana.\n\n¿Qué horario le queda mejor para una llamada de 15 minutos? Puede responder aquí, o llamarme o mandarme un texto al {{agent_phone}}.\n\nGracias por permitirme representar su casa,\n"
+},
+{
+"key":"price_improvement_sms_en",
+"lang":"en",
+"category":"Buyers",
+"channel":"sms",
+"name":"Price reduction to buyers",
+"subject":"",
+"body":"Hi {{first_name}}, {{property_address}} just had a price improvement. Would you like the details or a showing? {{signature}}"
+},
+{
+"key":"price_improvement_sms_es",
+"lang":"es",
+"category":"Compradores",
+"channel":"sms",
+"name":"Bajó de precio (compradores)",
+"subject":"",
+"body":"Hola {{first_name}}, {{property_address}} acaba de bajar de precio. ¿Quiere que le mande los detalles o le programo una visita? {{signature}}"
+},
+{
+"key":"price_improvement_email_en",
+"lang":"en",
+"category":"Buyers",
+"channel":"email",
+"name":"Price reduction to buyers",
+"subject":"Price improvement: {{property_address}}",
+"body":"Hi {{first_name}},\n\nI wanted you to know that {{property_address}} just had a price improvement.\n\nIf you would like the updated details or want to schedule a showing, reply to this email, or call or text me at {{agent_phone}}. New pricing often brings fresh interest, so it may be worth a look soon.\n\nBest regards,"
+},
+{
+"key":"price_improvement_email_es",
+"lang":"es",
+"category":"Compradores",
+"channel":"email",
+"name":"Bajó de precio (compradores)",
+"subject":"Bajó de precio: {{property_address}}",
+"body":"Hola {{first_name}}:\n\nLe aviso que {{property_address}} acaba de bajar de precio.\n\nSi quiere los detalles actualizados o desea programar una visita, responda a este correo, o llámeme o mándeme un texto al {{agent_phone}}. Un precio nuevo suele atraer más interés, así que puede valer la pena verla pronto.\n\nSaludos cordiales,"
+},
+{
+"key":"buyer_d0_sms_en",
+"lang":"en",
+"category":"Campaign · New buyer",
+"channel":"sms",
+"name":"Day 0 · Welcome text",
+"subject":"",
+"body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for your interest in buying a home! What area and price range do you have in mind? Reply STOP to opt out."
+},
+{
+"key":"buyer_d0_sms_es",
+"lang":"es",
+"category":"Campaña · Comprador nuevo",
+"channel":"sms",
+"name":"Día 0 · Texto de bienvenida",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}, agente de bienes raíces de la zona. ¡Gracias por su interés en comprar casa! ¿Qué zona y rango de precio tiene en mente? Responda STOP para no recibir mensajes."
+},
+{
+"key":"buyer_d0_email_en",
+"lang":"en",
+"category":"Campaign · New buyer",
+"channel":"email",
+"name":"Day 0 · Welcome email",
+"subject":"Let's find your next home, {{first_name}}",
+"body":"Hi {{first_name}},\n\nThank you for reaching out about buying a home. I'm {{agent_name}}, and I'm glad to help.\n\nHere is how I work with buyers:\n1. A short call to learn what you need and your timeline.\n2. Pre-approval with a lender of your choice, so you know your budget.\n3. Alerts for new listings that match what you want.\n4. Tours, and a strong, well-prepared offer when the right home comes along.\n\nReply with a good time for a quick call, or call or text me at {{agent_phone}}.\n\nBest regards,"
+},
+{
+"key":"buyer_d0_email_es",
+"lang":"es",
+"category":"Campaña · Comprador nuevo",
+"channel":"email",
+"name":"Día 0 · Correo de bienvenida",
+"subject":"Encontremos su próxima casa, {{first_name}}",
+"body":"Hola {{first_name}}:\n\nGracias por comunicarse conmigo para comprar casa. Soy {{agent_name}} y con gusto le ayudo.\n\nAsí trabajo con mis compradores:\n1. Una llamada breve para conocer lo que necesita y para cuándo.\n2. La preaprobación con el prestamista que usted elija, para que conozca su presupuesto.\n3. Alertas de casas nuevas que cumplan con lo que busca.\n4. Visitas y, cuando aparezca la casa indicada, una oferta sólida y bien preparada.\n\nRespóndame con un buen horario para una llamada breve, o llámeme o mándeme un texto al {{agent_phone}}.\n\nSaludos cordiales,"
+},
+{
+"key":"buyer_d2_sms_en",
+"lang":"en",
+"category":"Campaign · New buyer",
+"channel":"sms",
+"name":"Day 2 · Listing alerts",
+"subject":"",
+"body":"Hi {{first_name}}, following up on your home search. Would you like me to set up alerts for new listings that match what you want? {{signature}}"
+},
+{
+"key":"buyer_d2_sms_es",
+"lang":"es",
+"category":"Campaña · Comprador nuevo",
+"channel":"sms",
+"name":"Día 2 · Alertas de casas",
+"subject":"",
+"body":"Hola {{first_name}}, le doy seguimiento a su búsqueda de casa. ¿Quiere que le active alertas de casas nuevas que cumplan con lo que busca? {{signature}}"
+},
+{
+"key":"buyer_d4_email_en",
+"lang":"en",
+"category":"Campaign · New buyer",
+"channel":"email",
+"name":"Day 4 · What matters most",
+"subject":"What matters most in your next home?",
+"body":"Hi {{first_name}},\n\nEvery buyer is different, so I'd like to understand what you are looking for. When you have a minute, reply with your answers:\n- How many bedrooms and bathrooms do you need?\n- Which areas are you considering, and how long of a commute works for you?\n- What are your must-haves, and what would be nice to have?\n- When would you ideally like to move?\n\nWith this, I can send you homes that truly fit and save you time.\n\nBest regards,"
+},
+{
+"key":"buyer_d4_email_es",
+"lang":"es",
+"category":"Campaña · Comprador nuevo",
+"channel":"email",
+"name":"Día 4 · Lo más importante",
+"subject":"¿Qué es lo más importante en su próxima casa?",
+"body":"Hola {{first_name}}:\n\nCada comprador es diferente, por eso me gustaría entender bien lo que busca. Cuando tenga un minuto, respóndame:\n- ¿Cuántas recámaras y baños necesita?\n- ¿Qué zonas está considerando y cuánto tiempo de traslado le funciona?\n- ¿Qué es indispensable para usted y qué sería un extra?\n- ¿Para cuándo le gustaría mudarse?\n\nCon esto le puedo enviar casas que realmente le convengan y ahorrarle tiempo.\n\nSaludos cordiales,"
+},
+{
+"key":"buyer_d7_sms_en",
+"lang":"en",
+"category":"Campaign · New buyer",
+"channel":"sms",
+"name":"Day 7 · Pre-approval",
+"subject":"",
+"body":"Hi {{first_name}}, have you had a chance to talk with a lender about pre-approval? It helps you shop with confidence. I can share a few lenders to compare if you'd like. {{signature}}"
+},
+{
+"key":"buyer_d7_sms_es",
+"lang":"es",
+"category":"Campaña · Comprador nuevo",
+"channel":"sms",
+"name":"Día 7 · Preaprobación",
+"subject":"",
+"body":"Hola {{first_name}}, ¿ya pudo hablar con un prestamista sobre su preaprobación? Le ayuda a buscar con confianza. Si gusta, le comparto algunos prestamistas para comparar. {{signature}}"
+},
+{
+"key":"buyer_d10_email_en",
+"lang":"en",
+"category":"Campaign · New buyer",
+"channel":"email",
+"name":"Day 10 · Here when you're ready",
+"subject":"I'm here when you're ready",
+"body":"Hi {{first_name}},\n\nWhether you plan to buy next month or next year, I'm here to help at your pace.\n\nIn the meantime, I'm happy to:\n- Send you new listings in the areas you like.\n- Answer questions about the buying process, costs, or timing.\n- Connect you with a lender to review your options.\n\nJust reply to this email whenever you are ready to take the next step.\n\nBest regards,"
+},
+{
+"key":"buyer_d10_email_es",
+"lang":"es",
+"category":"Campaña · Comprador nuevo",
+"channel":"email",
+"name":"Día 10 · Aquí estoy cuando guste",
+"subject":"Aquí estoy cuando usted lo decida",
+"body":"Hola {{first_name}}:\n\nYa sea que piense comprar el próximo mes o el próximo año, aquí estoy para ayudarle a su ritmo.\n\nMientras tanto, con gusto puedo:\n- Enviarle casas nuevas en las zonas que le gustan.\n- Contestar sus preguntas sobre el proceso de compra, los costos o los tiempos.\n- Ponerle en contacto con un prestamista para revisar sus opciones.\n\nSolo responda a este correo cuando quiera dar el siguiente paso.\n\nSaludos cordiales,"
+},
+{
+"key":"seller_d0_sms_en",
+"lang":"en",
+"category":"Campaign · New seller",
+"channel":"sms",
+"name":"Day 0 · Welcome text",
+"subject":"",
+"body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for reaching out about selling your home. When is a good time for a quick call? Reply STOP to opt out."
+},
+{
+"key":"seller_d0_sms_es",
+"lang":"es",
+"category":"Campaña · Vendedor nuevo",
+"channel":"sms",
+"name":"Día 0 · Texto de bienvenida",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}, agente de bienes raíces de la zona. Gracias por comunicarse para vender su casa. ¿Cuándo le queda bien una llamada breve? Responda STOP para no recibir mensajes."
+},
+{
+"key":"seller_d0_email_en",
+"lang":"en",
+"category":"Campaign · New seller",
+"channel":"email",
+"name":"Day 0 · Welcome email",
+"subject":"About selling your home",
+"body":"Hi {{first_name}},\n\nThank you for reaching out about selling your home. I'm {{agent_name}}, and I would be glad to help you make a well-informed decision.\n\nAs a first step, I can prepare a free market analysis that includes:\n- Recent nearby sales and how they compare to your home.\n- A pricing range based on today's market.\n- An estimate of selling costs and what you may net.\n- A plan to prepare and market your home.\n\nReply with a good time to meet, or call or text me at {{agent_phone}}.\n\nBest regards,"
+},
+{
+"key":"seller_d0_email_es",
+"lang":"es",
+"category":"Campaña · Vendedor nuevo",
+"channel":"email",
+"name":"Día 0 · Correo de bienvenida",
+"subject":"Sobre la venta de su casa",
+"body":"Hola {{first_name}}:\n\nGracias por comunicarse conmigo para vender su casa. Soy {{agent_name}} y con gusto le ayudo a tomar una decisión bien informada.\n\nComo primer paso, le puedo preparar un análisis de mercado sin costo que incluye:\n- Ventas recientes cercanas y cómo se comparan con su casa.\n- Un rango de precio según el mercado actual.\n- Un estimado de los costos de venta y de lo que podría recibir.\n- Un plan para preparar y promocionar su casa.\n\nRespóndame con un buen horario para reunirnos, o llámeme o mándeme un texto al {{agent_phone}}.\n\nSaludos cordiales,"
+},
+{
+"key":"seller_d2_sms_en",
+"lang":"en",
+"category":"Campaign · New seller",
+"channel":"sms",
+"name":"Day 2 · Market analysis",
+"subject":"",
+"body":"Hi {{first_name}}, I'd be glad to prepare a free market analysis for your home so you can see recent sales nearby. Would this week work to meet? {{signature}}"
+},
+{
+"key":"seller_d2_sms_es",
+"lang":"es",
+"category":"Campaña · Vendedor nuevo",
+"channel":"sms",
+"name":"Día 2 · Análisis de mercado",
+"subject":"",
+"body":"Hola {{first_name}}, con gusto le preparo un análisis de mercado sin costo para que vea las ventas recientes cerca de su casa. ¿Le queda bien reunirnos esta semana? {{signature}}"
+},
+{
+"key":"seller_d5_email_en",
+"lang":"en",
+"category":"Campaign · New seller",
+"channel":"email",
+"name":"Day 5 · How I prepare a home",
+"subject":"How I prepare a home for market",
+"body":"Hi {{first_name}},\n\nHere is a quick look at how I help sellers get ready:\n1. Pricing: a clear recommendation based on recent sales and current competition.\n2. Preparation: simple, cost-conscious suggestions so your home shows its best.\n3. Presentation: professional photos and a strong online listing.\n4. Marketing: exposure to local agents and buyers, open houses, and follow-up.\n5. Negotiation: I review every offer with you and protect your interests through closing.\n\nIf you would like to walk through this for your home, reply here or call or text me at {{agent_phone}}.\n\nBest regards,"
+},
+{
+"key":"seller_d5_email_es",
+"lang":"es",
+"category":"Campaña · Vendedor nuevo",
+"channel":"email",
+"name":"Día 5 · Cómo preparo una casa",
+"subject":"Cómo preparo una casa para la venta",
+"body":"Hola {{first_name}}:\n\nLe comparto brevemente cómo ayudo a mis vendedores a prepararse:\n1. Precio: una recomendación clara basada en ventas recientes y en la competencia actual.\n2. Preparación: sugerencias sencillas y económicas para que su casa luzca lo mejor posible.\n3. Presentación: fotos profesionales y un anuncio en línea atractivo.\n4. Promoción: difusión con agentes y compradores locales, open houses y seguimiento.\n5. Negociación: reviso cada oferta con usted y cuido sus intereses hasta el cierre.\n\nSi quiere que revisemos esto para su casa, responda aquí, o llámeme o mándeme un texto al {{agent_phone}}.\n\nSaludos cordiales,"
+},
+{
+"key":"seller_d9_sms_en",
+"lang":"en",
+"category":"Campaign · New seller",
+"channel":"sms",
+"name":"Day 9 · Check-in",
+"subject":"",
+"body":"Hi {{first_name}}, just checking in about your plans to sell. Whenever you're ready, I'm happy to answer questions, even if your timing is months away. {{signature}}"
+},
+{
+"key":"seller_d9_sms_es",
+"lang":"es",
+"category":"Campaña · Vendedor nuevo",
+"channel":"sms",
+"name":"Día 9 · Seguimiento",
+"subject":"",
+"body":"Hola {{first_name}}, solo quería darle seguimiento a sus planes de vender. Cuando guste, con gusto le contesto sus preguntas, aunque piense vender en unos meses. {{signature}}"
+},
+{
+"key":"nurture_m0_email_en",
+"lang":"en",
+"category":"Campaign · Nurture",
+"channel":"email",
+"name":"Month 0 · Staying in touch",
+"subject":"Staying in touch",
+"body":"Hi {{first_name}},\n\nThank you again for connecting with me. Over the next few months, I'll occasionally send helpful real estate information, like market updates and tips for buyers and sellers.\n\nIf you ever have a question, just reply to this email. And if you'd rather not receive these emails, you can unsubscribe anytime with the link below.\n\nBest regards,"
+},
+{
+"key":"nurture_m0_email_es",
+"lang":"es",
+"category":"Campaña · Seguimiento",
+"channel":"email",
+"name":"Mes 0 · Seguimos en contacto",
+"subject":"Seguimos en contacto",
+"body":"Hola {{first_name}}:\n\nGracias de nuevo por ponerse en contacto conmigo. Durante los próximos meses le enviaré de vez en cuando información útil de bienes raíces, como actualizaciones del mercado y consejos para compradores y vendedores.\n\nSi tiene alguna pregunta, solo responda a este correo. Y si prefiere no recibir estos correos, puede darse de baja cuando guste con el enlace de abajo.\n\nSaludos cordiales,"
+},
+{
+"key":"nurture_m1_sms_en",
+"lang":"en",
+"category":"Campaign · Nurture",
+"channel":"sms",
+"name":"Month 1 · Check-in text",
+"subject":"",
+"body":"Hi {{first_name}}, it's {{agent_name}}. Just checking in. Are you still thinking about a move this year? I'm happy to help whenever you're ready. Reply STOP to opt out."
+},
+{
+"key":"nurture_m1_sms_es",
+"lang":"es",
+"category":"Campaña · Seguimiento",
+"channel":"sms",
+"name":"Mes 1 · Texto de seguimiento",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}. Solo quería saludarle. ¿Sigue pensando en mudarse este año? Con gusto le ayudo cuando usted guste. Responda STOP para no recibir mensajes."
+},
+{
+"key":"nurture_m3_email_en",
+"lang":"en",
+"category":"Campaign · Nurture",
+"channel":"email",
+"name":"Month 3 · Three questions",
+"subject":"3 questions to ask before you buy or sell",
+"body":"Hi {{first_name}},\n\nIf a move is on your mind, these three questions are a great place to start:\n1. What monthly payment feels comfortable? A lender can show you real numbers.\n2. If you own, what is your home worth today, and what might you net after costs?\n3. What timeline works for your life, work, and family?\n\nI'm happy to help you answer the real estate side of each one, with no pressure. Just reply to this email.\n\nBest regards,"
+},
+{
+"key":"nurture_m3_email_es",
+"lang":"es",
+"category":"Campaña · Seguimiento",
+"channel":"email",
+"name":"Mes 3 · Tres preguntas",
+"subject":"3 preguntas antes de comprar o vender",
+"body":"Hola {{first_name}}:\n\nSi está pensando en mudarse, estas tres preguntas son un buen punto de partida:\n1. ¿Qué pago mensual le resulta cómodo? Un prestamista le puede mostrar números reales.\n2. Si ya tiene casa, ¿cuánto vale hoy y cuánto podría recibir después de los costos?\n3. ¿Qué tiempos le funcionan según su vida, su trabajo y su familia?\n\nCon gusto le ayudo con la parte de bienes raíces de cada una, sin ningún compromiso. Solo responda a este correo.\n\nSaludos cordiales,"
+},
+{
+"key":"nurture_m5_email_en",
+"lang":"en",
+"category":"Campaign · Nurture",
+"channel":"email",
+"name":"Month 5 · Here when you need me",
+"subject":"Here whenever you need me",
+"body":"Hi {{first_name}},\n\nI just wanted you to know I'm here whenever you need me, whether that is a quick question, a home value estimate, or help planning a move down the road.\n\nYou can reply to this email anytime, or call or text me at {{agent_phone}}.\n\nWishing you all the best,"
+},
+{
+"key":"nurture_m5_email_es",
+"lang":"es",
+"category":"Campaña · Seguimiento",
+"channel":"email",
+"name":"Mes 5 · Aquí estoy cuando me necesite",
+"subject":"Aquí estoy cuando me necesite",
+"body":"Hola {{first_name}}:\n\nSolo quería recordarle que aquí estoy cuando me necesite, ya sea para una pregunta rápida, un estimado del valor de su casa o para planear una mudanza más adelante.\n\nPuede responder a este correo cuando guste, o llamarme o mandarme un texto al {{agent_phone}}.\n\nLe deseo lo mejor,"
+},
+{
+"key":"past_q1_sms_en",
+"lang":"en",
+"category":"Campaign · Past client",
+"channel":"sms",
+"name":"Quarter 1 · Check-in text",
+"subject":"",
+"body":"Hi {{first_name}}, it's {{agent_name}}. Thinking of you and hoping all is well at home. If you ever need anything real estate related, I'm just a text away. Reply STOP to opt out."
+},
+{
+"key":"past_q1_sms_es",
+"lang":"es",
+"category":"Campaña · Cliente anterior",
+"channel":"sms",
+"name":"Trimestre 1 · Texto de saludo",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}. Me acordé de usted y espero que todo vaya muy bien en casa. Si necesita algo de bienes raíces, estoy a un mensaje de distancia. Responda STOP para no recibir mensajes."
+},
+{
+"key":"past_q2_email_en",
+"lang":"en",
+"category":"Campaign · Past client",
+"channel":"email",
+"name":"Quarter 2 · Your home's value",
+"subject":"Curious what your home is worth?",
+"body":"Hi {{first_name}},\n\nMany homeowners like to know where they stand, even with no plans to move. If you are curious what your home might be worth in today's market, I'm happy to prepare a free, no-obligation market analysis.\n\nJust reply to this email and I'll get started.\n\nBest regards,"
+},
+{
+"key":"past_q2_email_es",
+"lang":"es",
+"category":"Campaña · Cliente anterior",
+"channel":"email",
+"name":"Trimestre 2 · El valor de su casa",
+"subject":"¿Quiere saber cuánto vale su casa?",
+"body":"Hola {{first_name}}:\n\nA muchos propietarios les gusta saber cuánto vale su casa, aunque no piensen mudarse. Si tiene curiosidad por saber cuánto podría valer la suya en el mercado actual, con gusto le preparo un análisis de mercado sin costo y sin compromiso.\n\nSolo responda a este correo y me pongo a trabajar en ello.\n\nSaludos cordiales,"
+},
+{
+"key":"oh_invite_email_en",
+"lang":"en",
+"category":"Campaign · Open house invite",
+"channel":"email",
+"name":"Invite email (6 days before)",
+"subject":"You're invited: open house at {{property_address}}",
+"body":"Hi {{first_name}},\n\nI'm hosting an open house at {{property_address}} on {{open_house_date}}, {{open_house_time}}, and I would love for you to stop by.\n\nWhether you are thinking about a move, curious about home values nearby, or simply want to see the home, everyone is welcome. Feel free to bring a friend or neighbor.\n\nHope to see you there,\n"
+},
+{
+"key":"oh_invite_email_es",
+"lang":"es",
+"category":"Campaña · Invitación open house",
+"channel":"email",
+"name":"Invitación por correo (6 días antes)",
+"subject":"Le invito: open house en {{property_address}}",
+"body":"Hola {{first_name}}:\n\nVoy a tener un open house en {{property_address}} el {{open_house_date}}, {{open_house_time}}, y me encantaría que pasara a visitarnos.\n\nYa sea que esté pensando en mudarse, tenga curiosidad por saber cuánto valen las casas cerca, o simplemente quiera conocer la casa, todos son bienvenidos. Puede venir con un amigo o vecino.\n\nEspero verle ahí,\n"
+},
+{
+"key":"oh_invite_sms_en",
+"lang":"en",
+"category":"Campaign · Open house invite",
+"channel":"sms",
+"name":"Invite text (5 days before)",
+"subject":"",
+"body":"Hi {{first_name}}, it's {{agent_name}}. I'm hosting an open house at {{property_address}} on {{open_house_date}}, {{open_house_time}}. I'd love for you to stop by! Reply STOP to opt out."
+},
+{
+"key":"oh_invite_sms_es",
+"lang":"es",
+"category":"Campaña · Invitación open house",
+"channel":"sms",
+"name":"Invitación por texto (5 días antes)",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}. Tendré un open house en {{property_address}} el {{open_house_date}}, {{open_house_time}}. ¡Me encantaría que pasara! Responda STOP para no recibir mensajes."
+},
+{
+"key":"oh_reminder_sms_en",
+"lang":"en",
+"category":"Campaign · Open house invite",
+"channel":"sms",
+"name":"Reminder text (day before)",
+"subject":"",
+"body":"Hi {{first_name}}, a friendly reminder: open house tomorrow at {{property_address}}, {{open_house_time}}. Hope to see you there! {{signature}}"
+},
+{
+"key":"oh_reminder_sms_es",
+"lang":"es",
+"category":"Campaña · Invitación open house",
+"channel":"sms",
+"name":"Recordatorio por texto (un día antes)",
+"subject":"",
+"body":"Hola {{first_name}}, le recuerdo que mañana es el open house en {{property_address}}, {{open_house_time}}. ¡Espero verle ahí! {{signature}}"
+},
+{
+"key":"ohf_d0_sms_en",
+"lang":"en",
+"category":"Campaign · Open house follow-up",
+"channel":"sms",
+"name":"Same day · Thank-you text",
+"subject":"",
+"body":"Hi {{first_name}}, this is {{agent_name}}. Thank you for visiting the open house at {{property_address}} today! Any questions about the home? Reply STOP to opt out."
+},
+{
+"key":"ohf_d0_sms_es",
+"lang":"es",
+"category":"Campaña · Seguimiento open house",
+"channel":"sms",
+"name":"Mismo día · Texto de agradecimiento",
+"subject":"",
+"body":"Hola {{first_name}}, soy {{agent_name}}. ¡Gracias por visitar el open house en {{property_address}} hoy! ¿Tiene alguna pregunta sobre la casa? Responda STOP para no recibir mensajes."
+},
+{
+"key":"ohf_d1_email_en",
+"lang":"en",
+"category":"Campaign · Open house follow-up",
+"channel":"email",
+"name":"Day 1 · Property details",
+"subject":"Thank you for visiting {{property_address}}",
+"body":"Hi {{first_name}},\n\nThank you for stopping by the open house at {{property_address}}. I hope you enjoyed seeing the home.\n\nIf you would like the full property details, recent sales nearby, or a private showing, just reply to this email.\n\nA few questions that help me help you:\n- What did you like most about the home?\n- Is there anything you would want to know more about?\n- Are you thinking of buying, selling, or both?\n\nIf you are already working with an agent, please feel free to share this information with them.\n\nBest regards,"
+},
+{
+"key":"ohf_d1_email_es",
+"lang":"es",
+"category":"Campaña · Seguimiento open house",
+"channel":"email",
+"name":"Día 1 · Detalles de la casa",
+"subject":"Gracias por visitar {{property_address}}",
+"body":"Hola {{first_name}}:\n\nGracias por visitar el open house en {{property_address}}. Espero que le haya gustado la casa.\n\nSi quiere todos los detalles de la propiedad, las ventas recientes cercanas o una visita privada, solo responda a este correo.\n\nAlgunas preguntas que me ayudan a orientarle mejor:\n- ¿Qué fue lo que más le gustó de la casa?\n- ¿Hay algo sobre lo que quisiera más información?\n- ¿Está pensando en comprar, vender o las dos cosas?\n\nSi ya trabaja con un agente, con toda confianza compártale esta información.\n\nSaludos cordiales,"
+},
+{
+"key":"ohf_d3_sms_en",
+"lang":"en",
+"category":"Campaign · Open house follow-up",
+"channel":"sms",
+"name":"Day 3 · Check-in text",
+"subject":"",
+"body":"Hi {{first_name}}, checking in after the open house at {{property_address}}. Would you like to see it again or look at similar homes? {{signature}}"
+},
+{
+"key":"ohf_d3_sms_es",
+"lang":"es",
+"category":"Campaña · Seguimiento open house",
+"channel":"sms",
+"name":"Día 3 · Texto de seguimiento",
+"subject":"",
+"body":"Hola {{first_name}}, le doy seguimiento después del open house en {{property_address}}. ¿Le gustaría verla otra vez o ver casas similares? {{signature}}"
+},
+{
+"key":"ohf_d7_email_en",
+"lang":"en",
+"category":"Campaign · Open house follow-up",
+"channel":"email",
+"name":"Day 7 · Similar homes",
+"subject":"Other homes you might like",
+"body":"Hi {{first_name}},\n\nIf {{property_address}} was not quite the right fit, I would be glad to send you other homes with similar features and price.\n\nJust reply with what you liked about it and anything you would change, such as size, area, or budget, and I'll put together a short list for you.\n\nBest regards,"
+},
+{
+"key":"ohf_d7_email_es",
+"lang":"es",
+"category":"Campaña · Seguimiento open house",
+"channel":"email",
+"name":"Día 7 · Casas similares",
+"subject":"Otras casas que le pueden gustar",
+"body":"Hola {{first_name}}:\n\nSi {{property_address}} no era exactamente lo que busca, con gusto le envío otras casas con características y precio similares.\n\nSolo respóndame qué le gustó de esa casa y qué cambiaría, por ejemplo el tamaño, la zona o el presupuesto, y le preparo una lista corta.\n\nSaludos cordiales,"
+},
+{
+"key":"ohf_d14_email_en",
+"lang":"en",
+"category":"Campaign · Open house follow-up",
+"channel":"email",
+"name":"Day 14 · Staying in touch",
+"subject":"Staying in touch",
+"body":"Hi {{first_name}},\n\nThank you again for visiting my open house at {{property_address}}. I'll stay in touch with occasional market updates and homes that may interest you.\n\nWhenever you have a question about buying, selling, or the market, just reply to this email. If you'd rather not receive these emails, you can unsubscribe anytime with the link below.\n\nBest regards,"
+},
+{
+"key":"ohf_d14_email_es",
+"lang":"es",
+"category":"Campaña · Seguimiento open house",
+"channel":"email",
+"name":"Día 14 · Seguimos en contacto",
+"subject":"Seguimos en contacto",
+"body":"Hola {{first_name}}:\n\nGracias de nuevo por visitar mi open house en {{property_address}}. Seguiré en contacto con actualizaciones del mercado de vez en cuando y casas que le puedan interesar.\n\nCuando tenga una pregunta sobre comprar, vender o el mercado, solo responda a este correo. Si prefiere no recibir estos correos, puede darse de baja cuando guste con el enlace de abajo.\n\nSaludos cordiales,"
+}
+],
+"blueprints":[
+{
+"key":"new_buyer_en",
+"lang":"en",
+"name":"New buyer lead",
+"description":"10 days · 3 texts, 3 emails. Welcome, listing alerts, needs, pre-approval, soft close.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"sms",
+"template":"buyer_d0_sms_en"
+},
+{
+"day":0,
+"channel":"email",
+"template":"buyer_d0_email_en"
+},
+{
+"day":2,
+"channel":"sms",
+"template":"buyer_d2_sms_en"
+},
+{
+"day":4,
+"channel":"email",
+"template":"buyer_d4_email_en"
+},
+{
+"day":7,
+"channel":"sms",
+"template":"buyer_d7_sms_en"
+},
+{
+"day":10,
+"channel":"email",
+"template":"buyer_d10_email_en"
+}
+]
+},
+{
+"key":"new_buyer_es",
+"lang":"es",
+"name":"Comprador nuevo",
+"description":"10 días · 3 textos, 3 correos. Bienvenida, alertas, necesidades, preaprobación, cierre suave.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"sms",
+"template":"buyer_d0_sms_es"
+},
+{
+"day":0,
+"channel":"email",
+"template":"buyer_d0_email_es"
+},
+{
+"day":2,
+"channel":"sms",
+"template":"buyer_d2_sms_es"
+},
+{
+"day":4,
+"channel":"email",
+"template":"buyer_d4_email_es"
+},
+{
+"day":7,
+"channel":"sms",
+"template":"buyer_d7_sms_es"
+},
+{
+"day":10,
+"channel":"email",
+"template":"buyer_d10_email_es"
+}
+]
+},
+{
+"key":"new_seller_en",
+"lang":"en",
+"name":"New seller lead",
+"description":"9 days · 3 texts, 2 emails. Welcome, market analysis, how you prepare a home, check-in.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"sms",
+"template":"seller_d0_sms_en"
+},
+{
+"day":0,
+"channel":"email",
+"template":"seller_d0_email_en"
+},
+{
+"day":2,
+"channel":"sms",
+"template":"seller_d2_sms_en"
+},
+{
+"day":5,
+"channel":"email",
+"template":"seller_d5_email_en"
+},
+{
+"day":9,
+"channel":"sms",
+"template":"seller_d9_sms_en"
+}
+]
+},
+{
+"key":"new_seller_es",
+"lang":"es",
+"name":"Vendedor nuevo",
+"description":"9 días · 3 textos, 2 correos. Bienvenida, análisis de mercado, preparación de la casa, seguimiento.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"sms",
+"template":"seller_d0_sms_es"
+},
+{
+"day":0,
+"channel":"email",
+"template":"seller_d0_email_es"
+},
+{
+"day":2,
+"channel":"sms",
+"template":"seller_d2_sms_es"
+},
+{
+"day":5,
+"channel":"email",
+"template":"seller_d5_email_es"
+},
+{
+"day":9,
+"channel":"sms",
+"template":"seller_d9_sms_es"
+}
+]
+},
+{
+"key":"nurture_en",
+"lang":"en",
+"name":"Long-term nurture",
+"description":"6 months · one touch a month. 4 emails, 2 texts.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"email",
+"template":"nurture_m0_email_en"
+},
+{
+"day":30,
+"channel":"sms",
+"template":"nurture_m1_sms_en"
+},
+{
+"day":60,
+"channel":"email",
+"template":"market_update_email_en"
+},
+{
+"day":90,
+"channel":"email",
+"template":"nurture_m3_email_en"
+},
+{
+"day":120,
+"channel":"sms",
+"template":"market_update_sms_en"
+},
+{
+"day":150,
+"channel":"email",
+"template":"nurture_m5_email_en"
+}
+]
+},
+{
+"key":"nurture_es",
+"lang":"es",
+"name":"Seguimiento a largo plazo",
+"description":"6 meses · un contacto al mes. 4 correos, 2 textos.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"email",
+"template":"nurture_m0_email_es"
+},
+{
+"day":30,
+"channel":"sms",
+"template":"nurture_m1_sms_es"
+},
+{
+"day":60,
+"channel":"email",
+"template":"market_update_email_es"
+},
+{
+"day":90,
+"channel":"email",
+"template":"nurture_m3_email_es"
+},
+{
+"day":120,
+"channel":"sms",
+"template":"market_update_sms_es"
+},
+{
+"day":150,
+"channel":"email",
+"template":"nurture_m5_email_es"
+}
+]
+},
+{
+"key":"past_client_en",
+"lang":"en",
+"name":"Past client · quarterly",
+"description":"1 year · one touch a quarter. Check-in, text, home value, referral. Send the anniversary template on the date.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"email",
+"template":"past_check_in_email_en"
+},
+{
+"day":90,
+"channel":"sms",
+"template":"past_q1_sms_en"
+},
+{
+"day":180,
+"channel":"email",
+"template":"past_q2_email_en"
+},
+{
+"day":270,
+"channel":"email",
+"template":"referral_request_email_en"
+}
+]
+},
+{
+"key":"past_client_es",
+"lang":"es",
+"name":"Cliente anterior · trimestral",
+"description":"1 año · un contacto por trimestre. Saludo, texto, valor de la casa, recomendación. Envíe el aniversario en su fecha.",
+"anchor":"start",
+"steps":[
+{
+"day":0,
+"channel":"email",
+"template":"past_check_in_email_es"
+},
+{
+"day":90,
+"channel":"sms",
+"template":"past_q1_sms_es"
+},
+{
+"day":180,
+"channel":"email",
+"template":"past_q2_email_es"
+},
+{
+"day":270,
+"channel":"email",
+"template":"referral_request_email_es"
+}
+]
+},
+{
+"key":"open_house_invite_en",
+"lang":"en",
+"name":"Open house invite",
+"description":"Neighbors and sphere · email 6 days before, text 5 days before, reminder text the day before.",
+"anchor":"event",
+"steps":[
+{
+"day":-6,
+"channel":"email",
+"template":"oh_invite_email_en"
+},
+{
+"day":-5,
+"channel":"sms",
+"template":"oh_invite_sms_en"
+},
+{
+"day":-1,
+"channel":"sms",
+"template":"oh_reminder_sms_en"
+}
+]
+},
+{
+"key":"open_house_invite_es",
+"lang":"es",
+"name":"Invitación a open house",
+"description":"Vecinos y conocidos · correo 6 días antes, texto 5 días antes, recordatorio un día antes.",
+"anchor":"event",
+"steps":[
+{
+"day":-6,
+"channel":"email",
+"template":"oh_invite_email_es"
+},
+{
+"day":-5,
+"channel":"sms",
+"template":"oh_invite_sms_es"
+},
+{
+"day":-1,
+"channel":"sms",
+"template":"oh_reminder_sms_es"
+}
+]
+},
+{
+"key":"open_house_follow_up_en",
+"lang":"en",
+"name":"Open house follow-up",
+"description":"Sign-ins · thank-you text same day, details email day 1, text day 3, similar homes day 7, nurture handoff day 14.",
+"anchor":"event",
+"steps":[
+{
+"day":0,
+"channel":"sms",
+"template":"ohf_d0_sms_en"
+},
+{
+"day":1,
+"channel":"email",
+"template":"ohf_d1_email_en"
+},
+{
+"day":3,
+"channel":"sms",
+"template":"ohf_d3_sms_en"
+},
+{
+"day":7,
+"channel":"email",
+"template":"ohf_d7_email_en"
+},
+{
+"day":14,
+"channel":"email",
+"template":"ohf_d14_email_en"
+}
+]
+},
+{
+"key":"open_house_follow_up_es",
+"lang":"es",
+"name":"Seguimiento de open house",
+"description":"Visitantes · texto de agradecimiento el mismo día, correo día 1, texto día 3, casas similares día 7, seguimiento día 14.",
+"anchor":"event",
+"steps":[
+{
+"day":0,
+"channel":"sms",
+"template":"ohf_d0_sms_es"
+},
+{
+"day":1,
+"channel":"email",
+"template":"ohf_d1_email_es"
+},
+{
+"day":3,
+"channel":"sms",
+"template":"ohf_d3_sms_es"
+},
+{
+"day":7,
+"channel":"email",
+"template":"ohf_d7_email_es"
+},
+{
+"day":14,
+"channel":"email",
+"template":"ohf_d14_email_es"
+}
+]
+}
+]
 };
