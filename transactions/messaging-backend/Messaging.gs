@@ -599,11 +599,17 @@ function msgCapCheck_(userId, cfg) {
   }).length;
   if (n >= cap) fail_('Daily mailbox limit reached (' + cap + '). Try again tomorrow.');
 }
+/* From name falls back to the agent's CRM profile name. */
+function msgUserName_(userId) {
+  var u = userId ? get_('Users', userId) : null;
+  if (!u) return '';
+  return String(u.name || ((u.firstName || '') + ' ' + (u.lastName || ''))).replace(/[\r\n"]+/g, ' ').trim().slice(0, 80);
+}
 function msgRelaySend_(conn, password, mail) {
   var key = props_().getProperty('MSG_RELAY_KEY'), url = props_().getProperty('MSG_RELAY_URL');
   if (!key || !url) fail_('Mailbox sending is not configured. Use Open Mail on the phone.', 'SETUP');
   var cfg = conn.config || {}, port = Number(cfg.port) === 587 ? 587 : 465;
-  var body = { ts: String(Date.now()), host: cfg.host || '', port: String(port), secure: port === 587 ? 'starttls' : 'tls', username: conn.sender, from: mail.from, fromName: mail.fromName || '', to: mail.to, subject: mail.subject || '', text: mail.text || '', password: password };
+  var body = { ts: String(Date.now()), host: cfg.host || '', port: String(port), secure: port === 587 ? 'starttls' : 'tls', username: conn.sender, from: mail.from, fromName: mail.fromName || msgUserName_(conn.userId), to: mail.to, subject: mail.subject || '', text: mail.text || '', password: password };
   body.sig = msgRelaySig_(msgCanon_(body));
   var res = UrlFetchApp.fetch(url, { method: 'post', muteHttpExceptions: true, contentType: 'application/json', payload: JSON.stringify(body) });
   var json = {}; try { json = JSON.parse(res.getContentText() || '{}'); } catch (e2) {}

@@ -98,3 +98,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .msg-meta.msg-in{text-align:left}
 .msg-copy{display:flex;gap:8px}
 .msg-copy input{flex:1 1 auto;min-width:0;font-size:13px}
+.msg-fromname{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.msg-fromname .link{min-height:44px;padding:0 4px;font-weight:700;color:#9A0007;background:none;border:0;cursor:pointer;text-decoration:underline}
+#emHow{margin-top:-4px}

@@ -311,7 +311,7 @@ function shell(active, inner) {
     '<a class="brand" href="#/" aria-label="Transaction Center home">' + titleMark('tc-sm tc-dark') + '</a>' +
     '<nav class="main" id="mnav" aria-label="Main">' + nav + '</nav><div class="hspace"></div>' + tog +
     '<div class="search"><span>' + SEARCH_ICON + '</span><input id="q" type="search" placeholder="Search address, client, escrow #" autocomplete="off" aria-label="Search transactions"><div class="sres hidden" id="sres"></div></div>' +
-    '<div class="umenu"><button class="ubtn" id="ubtn" aria-label="Account">' + h(initials(uName(S.user))) + '</button><div class="udrop hidden" id="udrop"><div class="who"><b>' + h(uName(S.user)) + '</b>' + h(roleLabel(S.user)) + (isDual() ? '<br><small>Now: ' + (isTC() ? 'TC View' : 'My Files') + '</small>' : '') + '</div>' + (canGoals() ? '<a href="#/" id="goalsLnk">Goals</a>' : '') + '<a href="#/account">Change Password</a><button id="signout">Sign Out</button></div></div></header>' +
+    '<div class="umenu"><button class="ubtn" id="ubtn" aria-label="Account">' + h(initials(uName(S.user))) + '</button><div class="udrop hidden" id="udrop"><div class="who"><b>' + h(uName(S.user)) + '</b>' + h(roleLabel(S.user)) + (isDual() ? '<br><small>Now: ' + (isTC() ? 'TC View' : 'My Files') + '</small>' : '') + '</div>' + (canGoals() ? '<a href="#/" id="goalsLnk">Goals</a>' : '') + (canCrm() ? '<a href="#/connections">Connections</a>' : '') + '<a href="#/account">Change Password</a><button id="signout">Sign Out</button></div></div></header>' +
     '<main>' + inner + '</main>';
 }
 var docClickBound = false;
@@ -354,6 +354,7 @@ function expectedPage() {
   var hs = location.hash.replace(/^#/, '') || '/';
   if (hs === '/new') return 'new';
   if (hs === '/account') return '';
+  if (hs === '/connections' && canCrm()) return 'connections';
   if (/^\/crm(\/|$)/.test(hs) && canCrm()) return 'crm';
   if ((/^\/ebooks(\/|$)/.test(hs) || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) return 'ebooks';
   if (/^\/(review|users|archive)$/.test(hs) && isAdmin()) return hs.slice(1);
@@ -2025,7 +2026,7 @@ function crmHome() {
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var inner = '<div class="top"><div><h1>CRM</h1><p class="sub">' + (d.admin ? (CRM_UI.agentId === d.me ? 'Your clients, notes and follow-ups. Use the Agent menu to see another agent’s clients.' : 'Viewing ' + (CRM_UI.agentId ? 'another agent’s' : 'every agent’s') + ' clients.') : 'Your clients, notes and follow-ups. Only you (and the admin) can see them.') + '</p></div>' +
-      '<div class="cact"><a class="btn" href="#/crm/messages">Messaging</a><button class="btn" id="cAdd">+ Add client</button><button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">' + (d.admin ? 'Lender Rosters' : 'My Lenders') + '</a>' : '') + '<button class="ub" id="cFeed">Calendar Feed</button></div></div>' +
+      '<div class="cact"><a class="btn" href="#/crm/messages">Messaging</a><button class="btn" id="cAdd">+ Add client</button><button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">' + (d.admin ? 'Lender Rosters' : 'My Lenders') + '</a>' : '') + '</div></div>' +
       (d.admin ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
       [['overdue', 'Overdue'], ['due', 'Due Today'], ['upcoming', 'Upcoming']].map(function (x) { return '<button type="button" data-rt="' + x[0] + '" class="' + (CRM_UI.remTab === x[0] ? 'on' : '') + '" aria-pressed="' + (CRM_UI.remTab === x[0]) + '">' + x[1] + ' <span class="ucount' + (x[0] === 'overdue' && buckets.overdue.length ? ' red' : '') + '">' + buckets[x[0]].length + '</span></button>'; }).join('') + '</div>' +
@@ -2067,7 +2068,7 @@ function crmHome() {
       qs('#cImp').onclick = function () { importModal(d); };
       qs('#cExp').onclick = function () { exportModal(d); };
       qs('#cGrp').onclick = function () { groupsModal(d); };
-      qs('#cFeed').onclick = function () { feedModal(d); };
+
     });
   }).catch(function (e) { failView('crm', e); });
 }
@@ -2591,6 +2592,7 @@ function route() {
   S.txn = null;
   if (hs === '/new') { if (canCreate()) return newView(''); toast('Creating transaction files is switched off for your account.', 1); location.hash = '#/'; return; }
   if (hs === '/account') return passwordView(false);
+  if (hs === '/connections' && canCrm()) return window.TCMsg ? TCMsg.connectionsPage() : crmHome();
   var me = hs.match(/^\/ebooks(?:\/([a-z0-9]+))?\/?$/);
   if (!me) EB.data = null;   // fresh numbers every time the owner opens E-Books
   if ((me || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) { if (!canEbooks()) EB.mode = 'agent'; return ebView(me && me[1] || 'ledger'); }
@@ -2626,6 +2628,6 @@ if (DEMO) sessionStorage.setItem('tc_demo', '1');
 S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
 if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
 try { localStorage.removeItem('tc_t'); } catch (e) { }
-window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, cName: cName, fmtTs: fmtTs, canCrm: canCrm, get DEMO() { return DEMO; } };
+window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, get DEMO() { return DEMO; } };
 render();
 })();
