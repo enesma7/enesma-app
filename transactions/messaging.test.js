@@ -33,7 +33,18 @@ assert.ok(ui.indexOf('function bubble') >= 0);
 assert.ok(ui.indexOf('if (bootP) return bootP') >= 0);
 assert.ok(ui.indexOf('Open Messages') >= 0);
 assert.ok(ui.indexOf('Opt out') >= 0);
-assert.ok(app.indexOf('TCMsg.prefetch()') >= 0);
+assert.ok(app.indexOf('TCMsg.prefetch(id)') >= 0);
+assert.ok(ui.indexOf('Counting…') >= 0);
+assert.ok(ui.indexOf('countsOnly: true') >= 0);
+assert.ok(ui.indexOf('setTimeout(fetchCount, 280)') >= 0);
+assert.ok(ui.indexOf('function paintLocal') >= 0);
+assert.ok(ui.indexOf('packs[id]') >= 0);
+var pickAt = ui.indexOf("var sel = qs('#ctpl')");
+assert.ok(pickAt > 0);
+var pick = ui.slice(pickAt, pickAt + 500);
+assert.ok(pick.indexOf('sel.value') >= 0);
+assert.ok(pick.indexOf('this.value') < 0);
+assert.ok(ui.indexOf("? 'Email' : 'Text'") >= 0);
 assert.ok(app.indexOf('msg-skel') >= 0);
 assert.ok(!/Follow Up Boss|BoldTrail|kvCORE/i.test(ui));
 
@@ -127,6 +138,13 @@ call({ action: 'login', email: 'agent@demo.test', password: 'demo' }).then(funct
         return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, body: '{{null}}', groupIds: ['G1'] });
       }).then(function (blank) {
         assert.ok(blank.rows.every(function (r) { return r.body === ''; }));
+        return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, countsOnly: true, body: 'Hi {{firstName}}', groupIds: ['G1'] });
+      }).then(function (fast) {
+        assert.strictEqual(fast.count, 2);
+        assert.strictEqual(fast.rows.length, 0);
+        assert.ok(fast.people.some(function (p) { return p.firstName === 'Jordan'; }));
+        assert.ok(fast.people.some(function (p) { return p.firstName === 'Sam'; }));
+        assert.strictEqual(fast.excludedCount, 0);
         return call({ action: 'msgBoot', token: t });
       }).then(function (again) {
         assert.strictEqual(again.relayConfigured, false);

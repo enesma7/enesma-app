@@ -166,6 +166,17 @@
     }
     function previewPeople(u, body) {
       var pack = L.eligible(own(u), specFrom(u, body));
+      if (body.countsOnly) {
+        return {
+          rows: [],
+          count: pack.eligible.length,
+          people: pack.eligible.map(function (p) {
+            return { id: p.id, name: p.name, firstName: p.client.firstName || '', lastName: p.client.lastName || '', company: (p.extra && p.extra.company) || '' };
+          }),
+          excluded: pack.excluded.slice(0, 8),
+          excludedCount: pack.excluded.length
+        };
+      }
       var fb = body.fallbacks || {};
       var rows = pack.eligible.map(function (p) {
         var fields = L.person(p.client, p.extra);

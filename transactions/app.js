@@ -2075,8 +2075,8 @@ function crmHome() {
 function clientView(id) {
   loading('crm');
   var bootP = S.crm ? Promise.resolve(S.crm) : api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) { S.crm = d; return d; });
-  var msgP = (window.TCMsg && S.msgApi !== false) ? TCMsg.prefetch() : Promise.resolve(null);
-  Promise.all([api('crmGetClient', { id: id }), bootP, msgP]).then(function (res) {
+  if (window.TCMsg && S.msgApi !== false) TCMsg.prefetch(id);
+  Promise.all([api('crmGetClient', { id: id }), bootP]).then(function (res) {
     var g = res[0], d = res[1], c = g.client;
     var gName = {}; d.groups.forEach(function (x) { gName[x.id] = x.name; });
     var by = {}; by[c.id] = c;
