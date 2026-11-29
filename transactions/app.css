@@ -539,3 +539,79 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .mebsum td:first-child{width:70%}
 .ebchart{margin-top:14px}
 .neg{color:#9A0007}
+/* v60: CRM home toolbar, Filter drop-down, collapsible client rows */
+.cbar{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.cbar .cact{justify-content:flex-end}
+.cfd{margin:0 0 14px;border:1px solid var(--line);border-radius:var(--radius);background:#fff}
+.cfd>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:12px 16px;font-weight:700;min-height:44px}
+.cfd>summary::-webkit-details-marker{display:none}
+.cfd>summary:after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s}
+.cfd[open]>summary:after{transform:rotate(-135deg)}
+.cfd .cfil{padding:0 16px;margin:0 0 6px}
+.cfd .cfn{background:var(--gold);color:var(--k)}
+.cfa{padding:0 16px 12px;text-align:right}
+.crl{list-style:none;margin:0;padding:0}
+.crow{border-bottom:1px solid var(--line)}
+.crow:last-child{border-bottom:0}
+.crh{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:12px 16px;cursor:pointer;min-height:56px}
+.crh:hover{background:rgba(213,190,135,.08)}
+.crn{display:flex;flex-direction:column;min-width:0;flex:1}
+.crn b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crn small{color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crc{flex:none;width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);transition:transform .15s;margin-right:4px}
+.crow.open .crc{transform:rotate(-135deg)}
+.crow.open{background:rgba(213,190,135,.06)}
+.crb{padding:0 16px 14px}
+.crb .kv{margin-bottom:10px}
+.crb .cact{justify-content:flex-start}
+.cfn[hidden],.cfa [hidden]{display:none!important}
+@media(max-width:760px){.cbar{align-items:stretch;width:100%}
+  .cbar .cact1{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .cbar .cact2{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:8px}
+  .cbar .cact>*{justify-content:center;padding-left:4px;padding-right:4px;min-width:0;font-size:13px}
+  .crb .cact .btn{width:100%;justify-content:center}}
+.crem .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+@media(max-width:760px){.crem{flex-direction:column;align-items:stretch}.crem .acts{display:grid;grid-template-columns:1fr 1fr 1fr auto;width:100%;margin-top:8px}.crem .acts .btn,.crem .acts .ub{justify-content:center;padding-left:6px;padding-right:6px;font-size:13px;white-space:normal;text-align:center;line-height:1.15}.crem .acts .msg-del{justify-self:end}}
+/* CRM title at 2x the page title size (56px desktop, 46px phone) */
+h1.crmh{font-size:56px;line-height:1;letter-spacing:-.02em;margin:0;padding-bottom:6px;background:var(--gold) left bottom/64px 4px no-repeat}
+@media(max-width:760px){h1.crmh{font-size:46px}}
+.calh{display:block;margin:6px 0 0;color:var(--soft);font-size:12px}.calh a{font-weight:700;color:var(--k)}
+/* Client form groups: multi-select chips (✓ + filled when in the group), × deletes a group, + New group inline */
+.gchips{margin:6px 0 8px}
+.gchip{display:inline-flex;align-items:stretch;border-radius:20px;border:1px solid rgba(0,0,7,.25);background:var(--w);overflow:hidden}
+.gchip .chip{border:0;border-radius:0;background:none;padding:6px 6px 6px 12px;min-height:36px}
+.gchip.on{border-color:transparent;background:var(--gold)}
+.gchip.on .chip{font-weight:700;background:none}
+.gchip .gx{border:0;background:none;padding:0 10px 0 6px;font-size:16px;line-height:1;cursor:pointer;color:var(--soft)}
+.gchip .gx:hover,.gchip .gx:focus-visible{color:var(--red-a)}
+.gnew{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.gnew input{flex:1 1 160px;min-width:0}
+@media(max-width:760px){.gchip .chip,.gchip .gx{min-height:44px}.gnew .ub{min-height:44px}}
+/* Linked transactions type-ahead */
+.xpick{position:relative;margin:0 0 14px}
+.xres{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,7,.12);max-height:280px;overflow:auto}
+.xres button{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:none;text-align:left;padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--line);min-height:44px}
+.xres button:last-child{border-bottom:0}.xres button:hover,.xres button:focus-visible{background:rgba(213,190,135,.14)}
+.xres small{color:var(--soft);font-size:12px}.xnone{padding:10px 12px}
+#cfX .gchip .chip{cursor:default}#cfX small{color:var(--soft);font-weight:500}
+.xres .xrow{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.xres .xrow button[data-ga]{border-bottom:0;flex:1}
+.xres .xrow .msg-del{margin:0 8px}
+.xres .xadd b{color:var(--k)}
+.xres:empty{display:none}
+.xres .xrow button[data-ga]{width:auto;flex:1 1 auto;min-width:0}
+/* Bulk select on the client list */
+.cselall{padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.cselall label{display:inline-flex;align-items:center;gap:10px;cursor:pointer;min-height:32px}
+.crl.wpick .crow{display:grid;grid-template-columns:44px 1fr}
+.crl.wpick .crb{grid-column:1/-1;padding-left:60px}
+.cpick{display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cpick input,.cselall input{width:18px;height:18px;accent-color:#D5BE87;margin:0}
+.crl.wpick .crh{padding-left:0}
+.crow.picked{background:rgba(213,190,135,.12)}
+.cbulk{position:sticky;bottom:12px;z-index:15;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0;padding:10px 12px;background:var(--k);color:var(--w);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,7,.25)}
+.cbulk[hidden]{display:none}
+.cbulk #cBulkN{font-weight:700;margin-right:auto}
+.cbulk .link{color:var(--w)}
+@media(max-width:760px){.cbulk{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));margin:0}.cbulk .btn{flex:1 1 0;justify-content:center}.cbulk #cBulkN{flex:1 0 100%}.crl.wpick .crb{padding-left:16px}}
+.msg-bulk .msg-picks{margin-bottom:4px}

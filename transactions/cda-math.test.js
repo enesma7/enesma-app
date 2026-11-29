@@ -18,9 +18,9 @@ assert.ok(uiSrc.indexOf('M.adminFeeNote(l.note)') >= 0, 'admin fee mail-to uses 
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 assert.ok(html.indexOf('cda-math.js?v=11') >= 0);
 assert.ok(html.indexOf('cda-ui.js?v=17') >= 0);
-assert.ok(html.indexOf('mock.js?v=33') >= 0);
-assert.ok(html.indexOf('app.js?v=59') >= 0);
-assert.ok(html.indexOf('app.css?v=53') >= 0);
+assert.ok(html.indexOf('mock.js?v=34') >= 0);
+assert.ok(html.indexOf('app.js?v=60') >= 0);
+assert.ok(html.indexOf('app.css?v=54') >= 0);
 assert.ok(html.indexOf('cda-math.js?v=10') < 0);
 assert.ok(html.indexOf('cda-ui.js?v=16') < 0);
 assert.ok(html.indexOf('mock.js?v=32') < 0);

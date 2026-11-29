@@ -9,8 +9,9 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(__dirname + '/mock.js', 'utf8'), context);
 var mock = context.window.TC_MOCK;
 var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
-assert.ok(app.indexOf('Delete This Note?') >= 0);
-assert.ok(app.indexOf('>Delete Note<') >= 0);
+assert.ok(app.indexOf("confirmModal('Delete?'") >= 0);
+assert.ok(app.indexOf('aria-label="Delete note"') >= 0);
+assert.ok(app.indexOf("api('msgDeleteItem', { kind: 'note'") >= 0);
 assert.ok(app.indexOf("api('crmDeleteNote'") >= 0);
 assert.ok(app.indexOf('n.canDelete === true') >= 0);
 
