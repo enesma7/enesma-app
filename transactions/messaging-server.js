@@ -62,14 +62,14 @@
     function agentName(u) { return String(u.name || ((u.firstName || '') + ' ' + (u.lastName || ''))).trim(); }
     function fmtPhone(p) { var d = String(p || '').replace(/\D/g, ''); if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1); return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : String(p || ''); }
     function sigOf(u) {
-      var def = { name: agentName(u), title: '', phone: fmtPhone(u.phone), email: deps.userEmail ? deps.userEmail(u) : (u.email || ''), website: '' };
-      var dt = ('- ' + def.name + (def.phone ? ', ' + def.phone : '')); if (dt.length > 60) dt = ('- ' + def.name).slice(0, 60);
+      var def = { name: agentName(u), title: '', phone: fmtPhone(u.phone), email: deps.userEmail ? deps.userEmail(u) : (u.email || ''), dre: String(u.dre || '').replace(/\D/g, ''), website: '' };
+      var dt = def.name ? ('- ' + def.name).slice(0, 60) : '';
       var row = (store.signatures || {})[u.id];
       return { email: row ? row.email : def, text: row ? row.text : dt, imageUrl: row ? (row.imageUrl || '') : '', saved: !!row, defaults: { email: def, text: dt } };
     }
     function agentOf(u) { var sg = sigOf(u), n = agentName(u); return { agent_name: n, agent_first_name: u.firstName || n.split(' ')[0] || '', agent_phone: sg.email.phone || fmtPhone(u.phone), agent_email: sg.email.email || '' }; }
     function fieldsFor(u, c, x, channel) { var f = L.person(c, x), a = agentOf(u), k; for (k in a) f[k] = a[k]; f.signature = channel === 'email' ? '' : sigOf(u).text; return f; }
-    function sigLines(u) { var e = sigOf(u).email || {}; return [e.name, e.title, e.phone, e.email, e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
+    function sigLines(u) { var e = sigOf(u).email || {}; return [e.name, e.title, e.phone, e.email, e.dre ? 'DRE# ' + e.dre : '', e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
     function withSig(u, text) { var l = sigLines(u), t = String(text || '').replace(/\s+$/, ''); return l ? t + (/[,:]$/.test(t) ? '\n' : '\n\n') + l : t; }
     function isCo(u) { return !!(deps.isAdmin && deps.isAdmin(u)); }
     function msgBoot(b, u) {

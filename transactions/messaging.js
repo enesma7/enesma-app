@@ -50,7 +50,7 @@
     return { agent_name: n, agent_first_name: a.agent_first_name || u.firstName || n.split(' ')[0] || '', agent_phone: a.agent_phone || u.phone || '', agent_email: a.agent_email || u.email || '', signature: ch === 'email' ? '' : (sg ? sg.text : '') };
   }
   function fieldsFor(c, x, ch) { var f = L().person(c, x), a = agentFields(ch), k; for (k in a) f[k] = a[k]; return f; }
-  function sigLines() { var sg = boot && boot.signature, e = (sg && sg.email) || {}; return [e.name, e.title, e.phone, e.email, e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
+  function sigLines() { var sg = boot && boot.signature, e = (sg && sg.email) || {}; return [e.name, e.title, e.phone, e.email, e.dre ? 'DRE# ' + e.dre : '', e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
   function withSig(text) { var l = sigLines(), t = String(text || '').replace(/\s+$/, ''); return l ? t + (/[,:]$/.test(t) ? '\n' : '\n\n') + l : t; }
   function langPref() { try { return localStorage.getItem('tcMsgLang') === 'es' ? 'es' : 'en'; } catch (e) { return 'en'; } }
   function setLang(v) { try { localStorage.setItem('tcMsgLang', v); } catch (e) { } }
@@ -817,6 +817,7 @@
     if (e.title) bits.push(h(e.title));
     if (e.phone) bits.push(h(e.phone));
     if (e.email) bits.push(h(e.email));
+    if (e.dre) bits.push('DRE# ' + h(e.dre));
     if (e.website) bits.push('<span class="msg-sig-web">' + h(String(e.website).replace(/^https?:\/\//i, '')) + '</span>');
     return '<div class="msg-sig-block">' + (bits.join('<br>') || '<span class="msg-metrics">Your signature appears here.</span>') + (imgUrl ? '<img src="' + h(imgUrl) + '" alt="">' : '') + '</div>';
   }
@@ -825,13 +826,13 @@
     var sg = boot.signature, e = Object.assign({}, sg.email || {}), text = sg.text || '', img = sg.imageUrl || '', pending = null, remove = false;
     function inp(id, label, key, type, ph) { return '<div class="f"><label for="' + id + '">' + label + '</label><input id="' + id + '" data-sk="' + key + '" type="' + (type || 'text') + '" maxlength="' + (key === 'website' || key === 'email' ? 120 : 80) + '" value="' + h(e[key] || '') + '" placeholder="' + h(ph || '') + '"></div>'; }
     sigShell('<div class="msg-grid2">' +
-      '<form class="card gb msg-sec" id="sgE" novalidate><h2>Email ' + info('Email signature', 'Added to every email you send from the CRM, above the unsubscribe line. Starts from your CRM profile.') + '</h2>' +
-      inp('sgN', 'Name', 'name') + inp('sgT', 'Title', 'title', 'text', 'Realtor® · DRE #') + inp('sgP', 'Phone', 'phone', 'tel', '000-000-0000') + inp('sgM', 'Email', 'email', 'email') + inp('sgW', 'Website', 'website', 'text', 'yourname.com') +
+      '<form class="card gb msg-sec" id="sgE" novalidate><h2>Email ' + info('Email signature', 'Added to every email you send from the CRM, above the unsubscribe line. Starts with your name, phone, email and DRE #.') + '</h2>' +
+      inp('sgN', 'Name', 'name') + inp('sgT', 'Title', 'title', 'text', 'Realtor®') + inp('sgP', 'Phone', 'phone', 'tel', '000-000-0000') + inp('sgM', 'Email', 'email', 'email') + inp('sgD', 'DRE #', 'dre', 'text', '01234567') + inp('sgW', 'Website', 'website', 'text', 'yourname.com') +
       '<div class="f"><label for="sgI">Logo or photo</label><input type="file" id="sgI" accept="image/png,image/jpeg,image/gif"><small class="msg-metrics">PNG, JPG, or GIF · resized to 600×200 · 100 KB max</small></div>' +
       '<div class="cact"><button type="button" class="link" id="sgR"' + (img ? '' : ' hidden') + '>Remove image</button></div>' +
       '<div class="msg-live"><small>Preview</small><div id="sgPv"></div></div></form>' +
       '<form class="card gb msg-sec" id="sgX" novalidate><h2>Text ' + info('Text signature', 'Used where a text template has {{signature}}. Keep it short.') + '</h2>' +
-      '<div class="f"><label for="sgS">Text signature</label><input id="sgS" type="text" maxlength="60" value="' + h(text) + '" placeholder="' + h((sg.defaults && sg.defaults.text) || '- Your Name, 000-000-0000') + '"><small class="msg-metrics" id="sgC"></small></div>' +
+      '<div class="f"><label for="sgS">Text signature</label><input id="sgS" type="text" maxlength="60" value="' + h(text) + '" placeholder="' + h((sg.defaults && sg.defaults.text) || '- Your Name') + '"><small class="msg-metrics" id="sgC"></small></div>' +
       '<div class="msg-live"><small>Preview</small><div class="bub" id="sgSp"></div></div></form></div>' +
       '<div class="msg-dock"><button class="btn" id="sgSave" type="button">Save</button><button class="ub" id="sgDef" type="button">Use my profile</button></div><div id="sgErr"></div>');
     function paint() {
@@ -851,7 +852,7 @@
     qs('#sgR').onclick = function () { pending = null; remove = true; qs('#sgI').value = ''; paint(); };
     qs('#sgDef').onclick = function () {
       var d = (sg.defaults && sg.defaults.email) || {};
-      ['name', 'title', 'phone', 'email', 'website'].forEach(function (k) { e[k] = d[k] || ''; var el = qs('[data-sk="' + k + '"]'); if (el) el.value = e[k]; });
+      ['name', 'title', 'phone', 'email', 'dre', 'website'].forEach(function (k) { e[k] = d[k] || ''; var el = qs('[data-sk="' + k + '"]'); if (el) el.value = e[k]; });
       qs('#sgS').value = (sg.defaults && sg.defaults.text) || ''; paint();
     };
     qs('#sgSave').onclick = function () {
