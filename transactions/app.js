@@ -2677,11 +2677,14 @@ function groupsModal(d) {
   });
 }
 
-/* ---- 1.4.3 Lender Roster ("My Lenders"; admin: every agent's roster, grouped by agent). Directory only: no logins, nothing is sent. ---- */
+/* ---- 1.4.3 Lender Roster ("My Lenders"; admin: every agent's roster, grouped by agent). Lenders get no login; Messaging.gs emails a
+   lender when a client is assigned to them. Admin "All agents" (backend feature crm_lender_all) adds a company lender to every roster. ---- */
 function lenderErr(L) {
   return !L.name ? 'Enter the lender’s name.' : !phoneOk(L.phone) ? 'Lender phone must be a 10-digit number (000-000-0000).' : (L.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(L.email)) ? 'Lender email address is not valid.' : (L.nmls && !/^(nmls\s*(id|#|no\.?|number)?\s*[:#]?\s*)?[\d\s#-]{1,16}$/i.test(L.nmls)) ? 'NMLS # must be digits only.' : '';
 }
 function isCoLender(l) { return !!l && /^LCO_/.test(String(l.id || '')); }
+/* Company lender an admin added for "All agents" (LCO_all-<key>_<user>): the admin can edit or remove it; Partners ones stay read-only. */
+function isAllLender(l) { return !!l && /^LCO_all-/.test(String(l.id || '')); }
 function lendersView() {
   loading('crm');
   api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) {
@@ -2690,7 +2693,8 @@ function lendersView() {
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var row = function (l) {
       return '<tr data-lid="' + h(l.id) + '"><td class="cnm"><b>' + h(l.name) + '</b></td><td data-l="Company">' + h(l.company) + '</td><td data-l="Phone">' + h(l.phone) + '</td><td data-l="Email">' + h(l.email) + '</td><td data-l="NMLS #">' + h(l.nmls) + '</td>' +
-        '<td data-l="Clients">' + h(l.count || 0) + '</td><td class="lact">' + (isCoLender(l) ? '<span class="msg-b msg-bco" title="Company lender, kept up to date from the Partners page">Company</span>' : '<button class="ub sm" data-a="edit">Edit</button><button class="link" data-a="del">Remove</button>') + '</td></tr>';
+        '<td data-l="Clients">' + h(l.count || 0) + '</td><td class="lact">' + (isCoLender(l) ? '<span class="msg-b msg-bco" title="' + (isAllLender(l) ? 'Company lender, added for all agents by an admin' : 'Company lender, kept up to date from the Partners page') + '">Company</span>' +
+          (d.admin && S.crmLenderAll && isAllLender(l) ? '<button class="ub sm" data-a="edit">Edit</button><button class="link" data-a="del">Remove</button>' : '') : '<button class="ub sm" data-a="edit">Edit</button><button class="link" data-a="del">Remove</button>') + '</td></tr>';
     };
     /* Company lenders (from the Agent Hub Partners page) sit in every roster as LCO_ rows: shown once, read-only. */
     var coSeen = {}, co = [];
@@ -2702,7 +2706,7 @@ function lendersView() {
       var by = {}; d.lenders.forEach(function (l) { var k = l.ownerId; if (!by[k]) { by[k] = { name: l.ownerName || 'Agent', ls: [] }; groups.push(by[k]); } by[k].ls.push(l); });
       groups.sort(function (a, b) { return a.name.localeCompare(b.name); });
     }
-    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>from the Partners page</small></h2>' + table(co) + '</div>' : '';
+    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>in every agent’s roster</small></h2>' + table(co) + '</div>' : '';
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><h1>' + 'Lenders' + '</h1><p class="sub">' +
       (d.admin ? 'Each agent keeps their own roster. Pick an agent to narrow it.' : 'Your own lenders, to pick on your clients. Other agents don’t see this roster.') + '</p></div>' +
       '<div class="cact"><button class="btn" id="lAdd">+ Add lender</button></div></div>' +
@@ -2714,11 +2718,12 @@ function lendersView() {
       var ag = qs('#lAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; lendersView(); };
       qs('#lAdd').onclick = function () { lenderForm(null, d); };
       qsa('tr[data-lid]').forEach(function (tr) {
-        var l = d.lenders.filter(function (x) { return x.id === tr.getAttribute('data-lid'); })[0];
-        if (!l || !qs('[data-a=edit]', tr)) return;   // company rows are read-only
+        var l = d.lenders.concat(co).filter(function (x) { return x.id === tr.getAttribute('data-lid'); })[0];
+        if (!l || !qs('[data-a=edit]', tr)) return;   // company rows are read-only (admin: "All agents" ones are editable)
+        var all = isCoLender(l);
         qs('[data-a=edit]', tr).onclick = function () { lenderForm(l, d); };
         qs('[data-a=del]', tr).onclick = function () {
-          if (!confirm('Remove ' + l.name + ' from the roster?' + (l.count ? ' ' + l.count + ' client' + (l.count === 1 ? '' : 's') + ' will show no lender.' : ''))) return;
+          if (!confirm('Remove ' + l.name + (all ? ' from every agent’s roster?' : ' from the roster?') + (l.count ? ' ' + l.count + ' client' + (l.count === 1 ? '' : 's') + ' will show no lender.' : ''))) return;
           api('crmDeleteLender', { id: l.id }).then(function () { toast('Lender removed.'); S.crm = null; page.keepScroll = true; lendersView(); }).catch(function (e) { toast(e.message, 1); });
         };
       });
@@ -2730,11 +2735,11 @@ function lenderForm(l, d) {
   var owner = l.ownerId || (d.admin ? (CRM_UI.agentId || S.user.id) : S.user.id);
   var opt = function (v, t, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(t) + '</option>'; };
   var inp = function (id, lab, v, extra, attrs) { return '<div class="f' + (extra || '') + '"><label for="' + id + '">' + lab + '</label><input id="' + id + '" value="' + h(v || '') + '" ' + (attrs || 'type="text"') + '></div>'; };
-  var m = modal('<h2>' + (isNew ? 'Add Lender' : 'Edit Lender') + '</h2><p class="sub">A contact card only: lenders don’t get a login and nothing is sent to them.</p><div id="le"></div><form id="lf" novalidate><div class="fgrid">' +
+  var m = modal('<h2>' + (isNew ? 'Add Lender' : 'Edit Lender') + '</h2><div id="le"></div><form id="lf" novalidate><div class="fgrid">' +
     inp('lfN', 'Name <span class="req">*</span>', l.name, '', 'type="text" maxlength="80"') + inp('lfC', 'Company', l.company, '', 'type="text" maxlength="100"') +
     inp('lfP', 'Phone', l.phone, '', 'type="tel" inputmode="tel" placeholder="000-000-0000" maxlength="12"') + inp('lfE', 'Email', l.email, ' w2', 'type="email" maxlength="120" autocapitalize="none" spellcheck="false"') +
     inp('lfM', 'NMLS #', l.nmls, '', 'type="text" inputmode="numeric" maxlength="12"') +
-    (d.admin && isNew ? '<div class="f w2"><label for="lfO">Agent’s roster</label><select id="lfO">' + opt(S.user.id, uName(S.user) + ' (me)', owner) + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, owner); }).join('') + '</select></div>' : '') +
+    (d.admin && isNew ? '<div class="f w2"><label for="lfO">Agent’s roster</label><select id="lfO">' + opt(S.user.id, uName(S.user) + ' (me)', owner) + (S.crmLenderAll ? opt('*', 'All agents', owner) : '') + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, owner); }).join('') + '</select></div>' : '') +
     '<div class="f w3"><label for="lfT">Notes</label><textarea id="lfT" maxlength="1000">' + h(l.notes || '') + '</textarea></div>' +
     '</div><div class="actions"><button class="btn" id="lfB">' + (isNew ? 'Add Lender' : 'Save') + '</button></div></form>', true);
   wirePhone(qs('#lfP', m));
@@ -2744,7 +2749,8 @@ function lenderForm(l, d) {
     var er = lenderErr(L); if (er) { qs('#le', m).innerHTML = '<div class="err">' + h(er) + '</div>'; return; }
     var b = qs('#lfB', m); b.disabled = true;
     var p = { lender: L }; if (!isNew) p.id = l.id; else if (qs('#lfO', m)) p.ownerId = qs('#lfO', m).value;
-    api('crmSaveLender', p).then(function () { m.close(); toast(isNew ? 'Lender added.' : 'Saved.'); S.crm = null; page.keepScroll = true; lendersView(); })
+    if (p.ownerId === '*' && !S.crmLenderAll) { b.disabled = false; qs('#le', m).innerHTML = '<div class="err">Adding a lender for all agents isn’t available yet. Pick one agent’s roster.</div>'; return; }
+    api('crmSaveLender', p).then(function (r) { m.close(); toast(r && r.allAgents ? (isNew ? 'Lender added to every agent’s roster.' : 'Saved for every agent.') : (isNew ? 'Lender added.' : 'Saved.')); S.crm = null; page.keepScroll = true; lendersView(); })
       .catch(function (x) { b.disabled = false; qs('#le', m).innerHTML = '<div class="err">' + h(x.message) + '</div>'; });
   };
 }
@@ -2925,7 +2931,7 @@ function route() {
   if (hs === '/archive' && isAdmin()) return archiveView();
   return dashView();
 }
-function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); }
+function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmLenderAll = !!(d && d.features && d.features.indexOf('crm_lender_all') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); }
 /* Start-up with a session: ping and me go out together (one round trip instead of two). If this browser has the last
    user + features for this same session, the page draws at once from cached data (locked) while both are confirmed.
    An expired or disabled account gets AUTH back from the server and is signed out (that also clears the cache). */
