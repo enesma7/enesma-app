@@ -15,4 +15,10 @@ const data = smtpData({ from: 'a@b.co', fromName: 'Ada', to: 'c@d.co', subject: 
 assert.ok(data.indexOf('Subject: =?UTF-8?B?') === 0 || data.indexOf('Subject: =?UTF-8?B?') > 0);
 assert.ok(data.indexOf('\r\n..dot') >= 0);
 assert.ok(data.trim().endsWith('.'));
+assert.strictEqual(canon({ ts: '1', text: 'a', html: '<b>a</b>' }).split('\n').pop(), '<b>a</b>');
+const mixed = smtpData({ from: 'a@b.co', to: 'c@d.co', subject: 'Hi', text: 'Hello', html: '<p>Hello</p>' });
+assert.ok(mixed.indexOf('multipart/alternative') > 0 && mixed.indexOf('text/html') > 0);
+assert.ok(mixed.indexOf(Buffer.from('<p>Hello</p>').toString('base64')) > 0);
+assert.ok(mixed.split('\r\n').every(function (l) { return l.length <= 998; }));
+assert.ok(mixed.trim().endsWith('.'));
 console.log('relay protocol ok');

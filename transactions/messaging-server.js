@@ -59,18 +59,33 @@
       return deps.publicBase() + '#/unsub/' + tok;
     }
 
+    function agentName(u) { return String(u.name || ((u.firstName || '') + ' ' + (u.lastName || ''))).trim(); }
+    function fmtPhone(p) { var d = String(p || '').replace(/\D/g, ''); if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1); return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : String(p || ''); }
+    function sigOf(u) {
+      var def = { name: agentName(u), title: '', phone: fmtPhone(u.phone), email: deps.userEmail ? deps.userEmail(u) : (u.email || ''), website: '' };
+      var dt = ('- ' + def.name + (def.phone ? ', ' + def.phone : '')); if (dt.length > 60) dt = ('- ' + def.name).slice(0, 60);
+      var row = (store.signatures || {})[u.id];
+      return { email: row ? row.email : def, text: row ? row.text : dt, imageUrl: row ? (row.imageUrl || '') : '', saved: !!row, defaults: { email: def, text: dt } };
+    }
+    function agentOf(u) { var sg = sigOf(u), n = agentName(u); return { agent_name: n, agent_first_name: u.firstName || n.split(' ')[0] || '', agent_phone: sg.email.phone || fmtPhone(u.phone), agent_email: sg.email.email || '' }; }
+    function fieldsFor(u, c, x, channel) { var f = L.person(c, x), a = agentOf(u), k; for (k in a) f[k] = a[k]; f.signature = channel === 'email' ? '' : sigOf(u).text; return f; }
+    function sigLines(u) { var e = sigOf(u).email || {}; return [e.name, e.title, e.phone, e.email, e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
+    function withSig(u, text) { var l = sigLines(u), t = String(text || '').replace(/\s+$/, ''); return l ? t + (/[,:]$/.test(t) ? '\n' : '\n\n') + l : t; }
+    function isCo(u) { return !!(deps.isAdmin && deps.isAdmin(u)); }
     function msgBoot(b, u) {
       return {
         phases: { native: store.phases.native !== false, bulk: store.phases.bulk !== false, twilio: store.phases.twilio !== false, email: store.phases.email !== false },
         me: u.id, office: L.OFFICE, relayConfigured: false, providers: L.PROVIDERS,
         connectors: { twilio: (function () { var c = connOf(u, 'twilio'); return c ? pubConn(c) : null; })(), email: (function () { var c = connOf(u, 'email'); return c ? pubConn(c) : null; })() },
-        templates: (store.templates || []).filter(function (t) { return t.userId === u.id && !t.deleted; }),
+        templates: (store.templates || []).filter(function (t) { return (t.userId === u.id || t.scope === 'company') && !t.deleted; }),
+        blueprints: (store.blueprints || []).filter(function (p) { return !p.deleted; }),
+        canCompany: isCo(u), agent: agentOf(u), signature: sigOf(u),
         campaigns: (store.campaigns || []).filter(function (c) { return c.userId === u.id; }).map(summary)
       };
     }
     function summary(c) {
       var rs = recipients(c.id);
-      return { id: c.id, name: c.name, channel: c.channel, provider: c.provider, status: c.status, approvedAt: c.approvedAt || '', createdAt: c.createdAt, total: rs.length, done: rs.filter(doneStatus).length };
+      return { id: c.id, name: c.name, channel: c.channel, provider: c.provider, status: c.status, approvedAt: c.approvedAt || '', createdAt: c.createdAt, sendAt: c.sendAt || '', series: c.series || '', total: rs.length, done: rs.filter(doneStatus).length };
     }
     function doneStatus(r) { return { user_confirmed_sent: 1, sent: 1, delivered: 1, failed: 1, skipped: 1, canceled: 1 }[r.status]; }
     function msgClient(b, u) {
@@ -103,9 +118,9 @@
       var x = extra(c.id);
       if (channel === 'sms' && x.smsOptOut) fail('This person is opted out of text.');
       if (channel === 'email' && x.emailOptOut) fail('This person is opted out of email.');
-      var fields = L.person(c, x);
-      var body = L.fill(b.body, fields, {});
-      var subject = L.fill(b.subject || '', fields, {});
+      var fields = fieldsFor(u, c, x, channel);
+      var body = L.fill(b.body, fields, b.fallbacks || {});
+      var subject = L.fill(b.subject || '', fields, b.fallbacks || {});
       if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
       if (!body.text.trim()) fail('Write a message first.');
       var address = channel === 'email' ? L.normEmail(c.email) : L.e164(c.phone);
@@ -125,12 +140,13 @@
       var d = directSend(b, u, 'email');
       var conn = connOf(u, 'email');
       if (!conn || !conn.enabled) fail('Connect your mailbox first.');
-      var text = d.body.text;
+      var text = withSig(u, d.body.text) + L.footer(unsubUrl(u, d.address), agentName(u));
       var res = deps.sendEmail(conn, secret(conn.id), { to: d.address, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text });
       return { log: log({ userId: u.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: text, status: 'sent', extId: (res && res.id) || '', sentAt: deps.now() }) };
     }
     function msgLog(b, u) {
       phase('native');
+      if (b.channel === 'email') fail('Email is sent from your connected mailbox. Connect it under Connections.');
       var c = see(u, b.clientId);
       if (c.ownerId !== u.id) fail('You can message your own clients.', 'FORBIDDEN');
       if (b.confirmed !== true) fail('Confirm the send before it is saved.');
@@ -138,7 +154,7 @@
       var x = extra(c.id);
       if (channel === 'sms' && x.smsOptOut) fail('This person is opted out of text.');
       if (channel === 'email' && x.emailOptOut) fail('This person is opted out of email.');
-      var fields = L.person(c, x);
+      var fields = fieldsFor(u, c, x, channel);
       var body = L.fill(b.body, fields, b.fallbacks || {});
       var subject = L.fill(b.subject || '', fields, b.fallbacks || {});
       if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
@@ -150,18 +166,22 @@
     }
     function msgSaveTemplate(b, u) {
       phase('bulk');
-      var t = b.id ? (store.templates || []).filter(function (x) { return x.id === b.id && x.userId === u.id; })[0] : null;
+      var t = b.id ? (store.templates || []).filter(function (x) { return x.id === b.id && (x.userId === u.id || x.scope === 'company'); })[0] : null;
       if (b.id && !t) fail('Template not found.', 'NOT_FOUND');
+      var co = t ? t.scope === 'company' : b.scope === 'company';
+      if (co && !isCo(u)) fail('Only an admin can change company templates. Use Copy to make your own.', 'FORBIDDEN');
       var name = String(b.name || '').trim().slice(0, 60);
       if (!name) fail('Name the template.');
-      if (!t) { t = { id: deps.nid('MT'), userId: u.id, createdAt: deps.now() }; store.templates = store.templates || []; store.templates.push(t); }
+      if (!t) { t = { id: deps.nid('MT'), userId: co ? 'company' : u.id, scope: co ? 'company' : '', createdAt: deps.now() }; store.templates = store.templates || []; store.templates.push(t); }
+      if (b.lang === 'en' || b.lang === 'es') t.lang = b.lang;
       t.channel = b.channel === 'email' ? 'email' : 'sms';
       t.name = name; t.subject = String(b.subject || '').slice(0, 200); t.body = String(b.body || '').slice(0, 5000); t.updatedAt = deps.now();
       return { template: t };
     }
     function msgDeleteTemplate(b, u) {
-      var t = (store.templates || []).filter(function (x) { return x.id === b.id && x.userId === u.id; })[0];
+      var t = (store.templates || []).filter(function (x) { return x.id === b.id && (x.userId === u.id || x.scope === 'company'); })[0];
       if (!t) fail('Template not found.', 'NOT_FOUND');
+      if (t.scope === 'company' && !isCo(u)) fail('Only an admin can remove company templates.', 'FORBIDDEN');
       t.deleted = true; return {};
     }
     function previewPeople(u, body) {
@@ -179,10 +199,10 @@
       }
       var fb = body.fallbacks || {};
       var rows = pack.eligible.map(function (p) {
-        var fields = L.person(p.client, p.extra);
+        var fields = fieldsFor(u, p.client, p.extra, body.channel === 'email' ? 'email' : 'sms');
         var msg = L.fill(body.body || '', fields, fb);
         var sub = L.fill(body.subject || '', fields, fb);
-        var text = msg.text + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address)) : '');
+        var text = (body.channel === 'email' ? withSig(u, msg.text) : msg.text) + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address), agentName(u)) : '');
         return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(body.channel === 'email' ? sub.missing : []), ok: msg.ok && (body.channel !== 'email' || !body.subject || sub.ok) };
       });
       return { rows: rows, excluded: pack.excluded.slice(0, 20), excludedCount: pack.excluded.length, gsm: L.gsm((rows[0] && rows[0].body) || body.body || '') };
@@ -196,7 +216,7 @@
       if (c.status === 'approved') { c.status = 'draft'; c.approvedAt = ''; store.recipients = (store.recipients || []).filter(function (r) { return r.campaignId !== c.id; }); }
       c.name = String(b.name || 'Campaign').trim().slice(0, 80) || 'Campaign';
       c.channel = b.channel === 'email' ? 'email' : 'sms';
-      c.provider = b.provider || (c.channel === 'email' ? 'native_device' : 'native_device');
+      c.provider = c.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device');
       c.subject = String(b.subject || ''); c.body = String(b.body || '');
       c.fallbacks = b.fallbacks || {}; c.filter = { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [] };
       c.updatedAt = deps.now();
@@ -227,7 +247,7 @@
       prev.rows.forEach(function (r) {
         store.recipients.push({ id: deps.nid('MR'), campaignId: c.id, clientId: r.id, address: r.address, subject: r.subject, body: r.body, status: 'pending', extId: '', error: '', createdAt: deps.now(), updatedAt: deps.now() });
       });
-      c.status = 'approved'; c.approvedAt = deps.now(); c.updatedAt = deps.now(); c.nextAt = 0;
+      c.status = 'approved'; c.approvedAt = deps.now(); c.updatedAt = deps.now(); c.nextAt = c.sendAt && Date.parse(c.sendAt) > Date.now() ? Date.parse(c.sendAt) : 0;
       return { campaign: summary(c) };
     }
     function msgCampaign(b, u) {
@@ -370,12 +390,54 @@
       });
       return { ok: true };
     }
+    function msgSaveSignature(b, u) {
+      var e = b.email || {}, text = String(b.text || '').trim();
+      if (text.length > 60) fail('Keep the text signature to 60 characters.');
+      if (e.website && !/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/[^\s]*)?$/i.test(e.website)) fail('Check the website.');
+      store.signatures = store.signatures || {};
+      var prev = store.signatures[u.id] || {};
+      var img = prev.imageUrl || '';
+      if (b.image && b.image.data) {
+        if (['image/png', 'image/jpeg', 'image/gif'].indexOf(b.image.mime) < 0) fail('Use a PNG, JPG, or GIF image.');
+        if (String(b.image.data).length * 0.75 > 102400) fail('The image is over 100 KB. Use a smaller one.');
+        img = 'data:' + b.image.mime + ';base64,' + String(b.image.data).replace(/^data:[^,]*,/, '');
+      } else if (b.removeImage) img = '';
+      store.signatures[u.id] = { email: { name: String(e.name || '').trim(), title: String(e.title || '').trim(), phone: String(e.phone || '').trim(), email: String(e.email || '').trim(), website: String(e.website || '').trim() }, text: text, imageUrl: img };
+      return { signature: sigOf(u), warning: '' };
+    }
+    function msgStartBlueprint(b, u) {
+      phase('bulk');
+      var bp = (store.blueprints || []).filter(function (p) { return p.id === b.id || p.key === b.key; })[0];
+      if (!bp) fail('Campaign not found.', 'NOT_FOUND');
+      if (!(b.groupIds || []).length && !(b.includeIds || []).length) fail('Pick at least one group.');
+      if (bp.anchor === 'event' && !b.eventDate) fail('Pick the open house date.');
+      var fb = {}, d = b.details || {}, series = deps.nid('MQ'), out = [];
+      ['property_address', 'open_house_time', 'appointment_time'].forEach(function (k) { if (d[k]) fb[k] = String(d[k]).trim(); });
+      var ev = b.eventDate ? new Date(b.eventDate + 'T00:00:00') : null;
+      if (ev) fb.open_house_date = ev.toLocaleDateString(bp.lang === 'es' ? 'es-MX' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+      var tpl = function (k) { return (store.templates || []).filter(function (t) { return t.key === k && !t.deleted; })[0]; };
+      bp.steps.forEach(function (s) { var t = tpl(s.template); if (!t) fail('A step template is missing.'); L.detailKeys((t.subject || '') + ' ' + t.body).forEach(function (k) { if (!fb[k]) fail({ property_address: 'Add the property address.', open_house_date: 'Pick the open house date.', open_house_time: 'Add the open house hours.', appointment_time: 'Add the appointment time.' }[k]); }); });
+      var today = new Date(); today.setHours(0, 0, 0, 0);
+      bp.steps.forEach(function (s, i) {
+        var t = tpl(s.template), base = ev || today, at = new Date(base.getTime() + s.day * 86400000 + (bp.anchor === 'event' && s.day === 0 ? 17 : 10) * 3600000).getTime();
+        if (bp.anchor !== 'event' && s.day === 0) at = Date.now();
+        if (bp.anchor === 'event' && s.day < 0 && Date.now() >= ev.getTime()) { out.push({ step: i + 1, status: 'skipped', error: 'The open house date has passed.' }); return; }
+        if (at < Date.now()) at = Date.now();
+        var label = (bp.anchor === 'event' && s.day < 0 ? (-s.day) + (bp.lang === 'es' ? ' días antes' : ' days before') : (bp.anchor === 'event' && s.day === 0 ? (bp.lang === 'es' ? 'Mismo día' : 'Same day') : (bp.lang === 'es' ? 'Día ' : 'Day ') + s.day)) + ' · ' + (s.channel === 'email' ? (bp.lang === 'es' ? 'Correo' : 'Email') : (bp.lang === 'es' ? 'Texto' : 'Text'));
+        var c = msgSaveCampaign({ name: bp.name + ' · ' + label, channel: s.channel, provider: s.channel === 'email' ? 'email_connector' : 'native_device', subject: t.subject || '', body: t.body, fallbacks: fb, groupIds: b.groupIds || [], includeIds: b.includeIds || [] }, u).campaign;
+        c.sendAt = new Date(at).toISOString(); c.series = series; c.step = String(i + 1);
+        var r = { id: c.id, step: i + 1, name: c.name, channel: c.channel, provider: c.provider, sendAt: c.sendAt };
+        try { r.count = msgApprove({ id: c.id }, u).campaign.total; r.status = c.status; } catch (e) { r.status = 'draft'; r.error = e.message; }
+        out.push(r);
+      });
+      return { series: series, steps: out };
+    }
     function msgProcess(b, u) {
       if (b && b.id) return msgCampaignAct({ id: b.id, op: 'refresh' }, u);
       (store.campaigns || []).filter(function (c) { return c.userId === u.id && c.status === 'running' && c.provider !== 'native_device'; }).forEach(function (c) { pump(u, c, 3); poll(u, c); });
       return { ok: true };
     }
-    return { msgBoot: msgBoot, msgClient: msgClient, msgSaveClient: msgSaveClient, msgLog: msgLog, msgSendTwilio: msgSendTwilio, msgSendEmail: msgSendEmail, msgSaveTemplate: msgSaveTemplate, msgDeleteTemplate: msgDeleteTemplate, msgPreview: msgPreview, msgSaveCampaign: msgSaveCampaign, msgApprove: msgApprove, msgCampaign: msgCampaign, msgCampaignAct: msgCampaignAct, msgSaveConnector: msgSaveConnector, msgTestConnector: msgTestConnector, msgDeleteConnector: msgDeleteConnector, msgSetPhases: msgSetPhases, msgUnsubscribe: msgUnsubscribe, msgProcess: msgProcess };
+    return { msgBoot: msgBoot, msgClient: msgClient, msgSaveClient: msgSaveClient, msgLog: msgLog, msgSendTwilio: msgSendTwilio, msgSendEmail: msgSendEmail, msgSaveTemplate: msgSaveTemplate, msgDeleteTemplate: msgDeleteTemplate, msgPreview: msgPreview, msgSaveCampaign: msgSaveCampaign, msgApprove: msgApprove, msgCampaign: msgCampaign, msgCampaignAct: msgCampaignAct, msgSaveConnector: msgSaveConnector, msgTestConnector: msgTestConnector, msgDeleteConnector: msgDeleteConnector, msgSetPhases: msgSetPhases, msgUnsubscribe: msgUnsubscribe, msgProcess: msgProcess, msgSaveSignature: msgSaveSignature, msgStartBlueprint: msgStartBlueprint };
   }
   root.TCMsgServer = { create: create };
 })(typeof window !== 'undefined' ? window : globalThis);
