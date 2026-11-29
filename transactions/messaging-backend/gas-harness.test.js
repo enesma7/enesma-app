@@ -106,6 +106,8 @@ var sandbox = {
       return Array.from(Buffer.from(s, 'base64'));
     },
     computeDigest: function (alg, value) { return Array.from(crypto.createHash('sha256').update(String(value), 'utf8').digest()); },
+    MacAlgorithm: { HMAC_SHA_1: 'sha1' },
+    computeHmacSignature: function (alg, value, key) { return Array.from(crypto.createHmac(alg, String(key)).update(String(value), 'utf8').digest()); },
     computeHmacSha256Signature: function (value, key) { return Array.from(crypto.createHmac('sha256', String(key)).update(String(value), 'utf8').digest()); },
     newBlob: function (data) {
       var buf = Buffer.from(asBytes(data));
@@ -124,7 +126,7 @@ function patchCode(src) {
   rep("  VERSION: '1.8.0',", "  VERSION: '1.9.0',");
   rep(
     'var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true };',
-    'var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true, msgUnsubscribe: true };'
+    'var PUBLIC_ACTIONS = { cdaSignedHook: true, login: true, ping: true, requestPasswordCode: true, resetPasswordWithCode: true, verifyLoginOtp: true, resendLoginOtp: true, msgUnsubscribe: true, msgTwilioInbound: true };'
   );
   rep(
     "  var isCda = typeof CDA_ACTIONS !== 'undefined' && own.call(CDA_ACTIONS, action);   // 1.7.1 CDA actions live in Cda.gs\n  var fn = isCda ? CDA_ACTIONS[action] : isMeb ? MEB_ACTIONS[action] : own.call(ACTIONS, action) ? ACTIONS[action] : (isCrm ? CRM_ACTIONS[action] : (isEb && typeof EB_ACTIONS !== 'undefined' && own.call(EB_ACTIONS, action) ? EB_ACTIONS[action] : null));",
@@ -260,6 +262,7 @@ fetches.length = 0;
 failCall(agentTok, { action: 'msgSendEmail', clientId: 'C2', body: 'Hello there', subject: 'Hi', confirmed: true });
 assert.strictEqual(fetches.length, 1);
 var sent = JSON.parse(fetches[0].opt.payload);
+assert.ok(/Unsubscribe: .*#\/unsub\//.test(sent.text), 'mailbox email carries an unsubscribe link');
 assert.ok(!sent.secret);
 assert.strictEqual(sent.port, '465');
 assert.strictEqual(sent.secure, 'tls');
@@ -307,5 +310,41 @@ assert.ok(/opted out/i.test(emailBlocked.message), emailBlocked.message);
 var wide = call(adminTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'Hi', groupIds: [] });
 assert.ok(wide.data.excludedCount >= 600);
 assert.ok(wide.data.rows.every(function (r) { return r.id !== 'B0' && r.id !== 'CX'; }));
+
+
+/* Mailbox test goes to the address typed, else the signed-in user. */
+fetches.length = 0;
+var tBad = failCall(agentTok, { action: 'msgTestConnector', channel: 'email', to: 'not-an-email' });
+assert.ok(/test email/i.test(tBad.message), tBad.message);
+failCall(agentTok, { action: 'msgTestConnector', channel: 'email', to: 'enesma@mail.grokbot.com' });
+assert.strictEqual(JSON.parse(fetches[0].opt.payload).to, 'enesma@mail.grokbot.com');
+
+/* Inbound Twilio text: relay HMAC + Twilio signature, logs to history and notes, STOP opts out. */
+var tw = call(agentTok, { action: 'msgSaveConnector', channel: 'twilio', enabled: true, sender: '951-555-0100', secret: 'tw-auth-token', config: { accountSid: 'AC123', a2p: true } });
+assert.strictEqual(tw.ok, true, tw.error);
+var hookId = tw.data.connector.id;
+var bootTw = call(agentTok, { action: 'msgBoot' });
+assert.strictEqual(bootTw.data.twilioHook, props.MSG_RELAY_URL + '/twilio/in/' + hookId);
+function inbound(params, opts) {
+  opts = opts || {};
+  var url = props.MSG_RELAY_URL + '/twilio/in/' + hookId;
+  var data = url + Object.keys(params).sort().map(function (k) { return k + params[k]; }).join('');
+  var twSig = opts.badTw ? 'nope' : crypto.createHmac('sha1', 'tw-auth-token').update(data, 'utf8').digest('base64');
+  var m = { action: 'msgTwilioInbound', ts: String(Date.now()), hook: hookId, url: url, twSig: twSig, params: JSON.stringify(params) };
+  m.sig = b64url(crypto.createHmac('sha256', opts.key || props.MSG_RELAY_KEY).update([m.ts, m.hook, m.url, m.twSig, m.params].join('\n')).digest());
+  return sandbox.handle_(m);
+}
+var base = { AccountSid: 'AC123', From: '+19515550190', To: '+19515550100' };
+function rejects(fn) { try { var r = fn(); return r && r.ok === false; } catch (e) { return e.code === 'AUTH'; } }
+assert.ok(rejects(function () { return inbound(Object.assign({ MessageSid: 'SM1', Body: 'Sounds good' }, base), { badTw: true }); }));
+assert.ok(rejects(function () { return inbound(Object.assign({ MessageSid: 'SM1', Body: 'Sounds good' }, base), { key: 'wrong' }); }));
+var inOk = inbound(Object.assign({ MessageSid: 'SM1', Body: 'Sounds good' }, base));
+assert.strictEqual(inOk.ok, true, inOk.error);
+assert.strictEqual(inbound(Object.assign({ MessageSid: 'SM1', Body: 'Sounds good' }, base)).data.dup, true);
+var hist = call(agentTok, { action: 'msgClient', clientId: 'C2' }).data.logs;
+assert.ok(hist.some(function (l) { return l.status === 'received' && l.body === 'Sounds good'; }));
+assert.ok(sandbox.all_('CRM_Notes').some(function (n) { return n.clientId === 'C2' && /Text received/.test(n.text); }));
+inbound(Object.assign({ MessageSid: 'SM2', Body: 'STOP' }, base));
+assert.strictEqual(call(agentTok, { action: 'msgClient', clientId: 'C2' }).data.extra.smsOptOut, true);
 
 console.log('gas harness ok');

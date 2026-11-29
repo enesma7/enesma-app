@@ -33,6 +33,10 @@
     b.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
   function phase(name) { return !!(boot && boot.phases && boot.phases[name]); }
+  /* Mailbox send is offered only when the office relay is set up and this agent's mailbox is saved and On. */
+  function mailboxOn() { return !!(boot && phase('email') && boot.relayConfigured && boot.connectors && boot.connectors.email && boot.connectors.email.enabled); }
+  function twilioOn() { return !!(boot && phase('twilio') && boot.connectors && boot.connectors.twilio && boot.connectors.twilio.enabled); }
+  function reboot() { boot = null; bootP = null; off = false; return ready(); }
   function nameOf(c) { return A().cName(c); }
   function chip(k, label) { return '<button type="button" class="msg-chip" data-key="' + k + '">' + h(label) + '</button>'; }
   function chips() { return '<div class="msg-tools">' + chip('first_name', 'First name') + chip('last_name', 'Last name') + chip('full_name', 'Full name') + chip('company', 'Company') + '</div>'; }
@@ -66,7 +70,7 @@
       }).join('') + '</div>';
   }
   function statusWord(s) {
-    return { user_confirmed_sent: 'Sent from your phone', sent: 'Accepted', delivered: 'Delivered', failed: 'Failed', skipped: 'Skipped', canceled: 'Canceled', pending: 'Waiting', send_initiated: 'Sending', prepared: 'Ready' }[s] || s || '';
+    return { user_confirmed_sent: 'Sent from your phone', sent: 'Accepted', delivered: 'Delivered', failed: 'Failed', skipped: 'Skipped', canceled: 'Canceled', pending: 'Waiting', send_initiated: 'Sending', prepared: 'Ready', received: 'Received' }[s] || s || '';
   }
 
   function clientPack(id) {
@@ -82,10 +86,10 @@
     if (id) clientPack(id);
     return p;
   }
-  function rememberLog(id, channel, subject, body) {
+  function rememberLog(id, channel, subject, body, status) {
     var p = packs[id]; if (!p) return;
     p.logs = p.logs || [];
-    p.logs.push({ channel: channel, subject: subject || '', body: body || '', status: 'user_confirmed_sent', sentAt: new Date().toISOString() });
+    p.logs.push({ channel: channel, subject: subject || '', body: body || '', status: status || 'user_confirmed_sent', sentAt: new Date().toISOString() });
   }
   function noteLine(text) {
     var feed = qs('#cnotes'); if (!feed || !text) return;
@@ -94,7 +98,7 @@
     row.innerHTML = '<small>Just now</small><div class="ntext">' + h(text) + '</div>';
     feed.insertBefore(row, feed.firstChild);
   }
-  function bubble(box, channel, subject, body) {
+  function bubble(box, channel, subject, body, how) {
     var thread = qs('.msg-thread', box);
     if (!thread) {
       var empty = qs('.msg-empty', box); if (empty) empty.remove();
@@ -105,7 +109,7 @@
     wrap.innerHTML = '<div class="msg-bub">' + (subject ? '<b>' + h(subject) + '</b>' : '') + '<p>' + h(body) + '</p></div>';
     thread.appendChild(wrap);
     var meta = document.createElement('div'); meta.className = 'msg-meta';
-    meta.textContent = (channel === 'email' ? 'Email' : 'Text') + ' · Sent from your phone · Just now';
+    meta.textContent = (channel === 'email' ? 'Email' : 'Text') + ' · ' + (how || 'Sent from your phone') + ' · Just now';
     thread.appendChild(meta);
   }
     function mountClient(c) {
@@ -127,7 +131,7 @@
   function composeHtml(c, extra, local) {
     extra = extra || {};
     var smsOn = local || phase('native') || (phase('twilio') && boot && boot.connectors.twilio && boot.connectors.twilio.enabled);
-    var emOn = local || phase('native') || (phase('email') && boot && boot.connectors.email && boot.connectors.email.enabled);
+    var emOn = local || phase('native') || mailboxOn();
     if (!smsOn && !emOn) return '';
     var ch = smsOn ? 'sms' : 'email';
     var tpl = '';
@@ -145,16 +149,17 @@
       '<div class="f"><label for="msgBody">Message</label><textarea id="msgBody" maxlength="5000"></textarea></div>' +
       chips() +
       '<label class="msg-perm" id="msgPerm"><input type="checkbox" id="msgOk"> Permission ' + info('Permission', 'A marketing text or email needs a yes on file. One personal message still needs your confirmation that you have permission.') + '</label>' +
-      '<div class="msg-dock" id="msgDock"><button class="btn" id="msgGo" type="button">Open Messages</button></div><div id="msgErr"></div></div>' +
+      '<div class="msg-dock" id="msgDock"><button class="btn" id="msgGo" type="button">Open Messages</button><button class="ub" id="msgAlt" type="button" hidden></button></div><div id="msgErr"></div></div>' +
       '<div><div class="msg-live" id="msgLive"><small>Preview</small><div class="bub" id="msgPrev"></div><div class="msg-metrics" id="msgMet"></div></div></div></form>';
   }
   function methods(ch) {
     var out = [];
+    if (ch === 'email' && mailboxOn()) out.push(['email_connector', boot.connectors.email.sender || 'Mailbox']);
+    if (ch === 'sms' && twilioOn()) out.push(['twilio_byo', 'Twilio']);
     if (phase('native') || !boot) out.push(ch === 'sms' ? ['native_device', 'Phone'] : ['native_device', 'Mail app']);
-    if (boot && ch === 'sms' && phase('twilio') && boot.connectors.twilio && boot.connectors.twilio.enabled) out.push(['twilio_byo', 'Twilio']);
-    if (boot && ch === 'email' && phase('email') && boot.connectors.email && boot.connectors.email.enabled) out.push(['email_connector', boot.connectors.email.sender || 'Mailbox']);
     return out.length ? out : [['native_device', ch === 'sms' ? 'Phone' : 'Mail app']];
   }
+  function goLabel(ch, via) { return via === 'native_device' ? (ch === 'sms' ? 'Open Messages' : 'Open Mail') : 'Send'; }
   function wireCompose(box, c, pack, local) {
     var form = qs('#msgForm', box); if (!form) return;
     var ch = form.getAttribute('data-ch'), via = methods(ch)[0][0], armed = false;
@@ -171,7 +176,7 @@
       var text = blocked ? ('Opted out of ' + (ch === 'sms' ? 'text' : 'email')) : ((ch === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text || 'Your message appears here.'));
       qs('#msgPrev', box).textContent = text;
       var g = L().gsm(body.text);
-      qs('#msgMet', box).textContent = blocked ? '' : (ch === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : (boot && boot.connectors.email && via === 'email_connector' ? 'From ' + boot.connectors.email.sender : 'Opens your mail app'));
+      qs('#msgMet', box).textContent = blocked ? '' : (ch === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : (via === 'email_connector' ? 'From ' + boot.connectors.email.sender + ' · Unsubscribe link added' : 'Opens your mail app'));
       qs('#msgSubWrap', box).style.display = ch === 'email' ? '' : 'none';
       var need = (ch === 'sms' ? extra().smsConsent : extra().emailConsent) !== 'yes';
       qs('#msgPerm', box).style.display = (!local && need && !blocked) ? 'flex' : 'none';
@@ -181,7 +186,13 @@
       qs('#msgVia', box).style.display = opts.length > 1 && !blocked ? '' : 'none';
       var go = qs('#msgGo', box);
       go.disabled = !!blocked;
-      go.textContent = blocked ? 'Opted out' : (armed ? 'I sent it' : (via === 'native_device' ? (ch === 'sms' ? 'Open Messages' : 'Open Mail') : 'Send'));
+      go.textContent = blocked ? 'Opted out' : (armed ? 'I sent it' : goLabel(ch, via));
+      var alt = qs('#msgAlt', box), other = opts.filter(function (o) { return o[0] !== via; })[0];
+      if (alt) {
+        alt.hidden = !!(blocked || armed || !other);
+        alt.textContent = other ? goLabel(ch, other[0]) : '';
+        alt.setAttribute('data-via', other ? other[0] : '');
+      }
       qsa('.seg button', form).forEach(function (b) {
         var offCh = opted(b.getAttribute('data-ch'));
         b.disabled = offCh;
@@ -192,11 +203,16 @@
       if (he) { he.disabled = opted('email'); he.title = opted('email') ? 'Opted out of email' : 'Email'; }
     }
     qsa('.seg button', form).forEach(function (b) {
-      b.onclick = function () { ch = b.getAttribute('data-ch'); form.setAttribute('data-ch', ch); armed = false; qsa('.seg button', form).forEach(function (x) { x.classList.toggle('on', x === b); }); paint(); };
+      b.onclick = function () { ch = b.getAttribute('data-ch'); form.setAttribute('data-ch', ch); armed = false; via = methods(ch)[0][0]; qsa('.seg button', form).forEach(function (x) { x.classList.toggle('on', x === b); }); paint(); };
     });
     qs('#msgVia', box).onclick = function () {
       var opts = methods(ch), i = opts.findIndex(function (o) { return o[0] === via; });
       via = opts[(i + 1) % opts.length][0]; armed = false; paint();
+    };
+    var altBtn = qs('#msgAlt', box);
+    if (altBtn) altBtn.onclick = function () {
+      var v = altBtn.getAttribute('data-via'); if (!v) return;
+      via = v; armed = false; paint(); qs('#msgGo', box).click();
     };
     qs('#msgBody', box).addEventListener('input', function () { armed = false; paint(); });
     qs('#msgSub', box).addEventListener('input', paint);
@@ -230,18 +246,20 @@
         bubble(box, ch, sub.text, body.text);
         A().api('msgLog', { clientId: c.id, channel: ch, body: qs('#msgBody', box).value, subject: sub.text, confirmed: true }).then(function () {
           rememberLog(c.id, ch, sub.text, body.text);
-          A().toast('Saved.'); qs('#msgBody', box).value = ''; armed = false; var no = qs('#msgNo', box); if (no) no.remove(); paint();
+          A().toast('Saved.'); qs('#msgBody', box).value = ''; armed = false; via = methods(ch)[0][0]; var no = qs('#msgNo', box); if (no) no.remove(); paint();
         }).catch(function (e) { goBtn.disabled = false; err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
         return;
       }
-      goBtn.disabled = true;
+      if (ch === 'email' && !String(c.email || '').trim()) { err.innerHTML = '<div class="err">Add an email address first.</div>'; return; }
+      if (ch === 'email' && !sub.text.trim()) { err.innerHTML = '<div class="err">Add a subject first.</div>'; return; }
+      goBtn.disabled = true; goBtn.textContent = 'Sending…';
       var action = via === 'twilio_byo' ? 'msgSendTwilio' : 'msgSendEmail';
-      noteLine((ch === 'email' ? 'Email' : 'Text') + ' sent\n' + body.text.slice(0, 240));
-      bubble(box, ch, sub.text, body.text);
       A().api(action, { clientId: c.id, body: qs('#msgBody', box).value, subject: qs('#msgSub', box).value, confirmed: true }).then(function () {
-        rememberLog(c.id, ch, sub.text, body.text);
-        A().toast('Sent.'); qs('#msgBody', box).value = ''; goBtn.disabled = false; paint();
-      }).catch(function (e) { goBtn.disabled = false; err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+        noteLine((ch === 'email' ? 'Email sent' + (sub.text ? ': ' + sub.text.slice(0, 80) : '') : 'Text sent') + '\n' + body.text.slice(0, 240));
+        bubble(box, ch, sub.text, body.text, 'Sent');
+        rememberLog(c.id, ch, sub.text, body.text, 'sent');
+        A().toast('Sent.'); qs('#msgBody', box).value = ''; qs('#msgSub', box).value = ''; goBtn.disabled = false; paint();
+      }).catch(function (e) { goBtn.disabled = false; paint(); err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
     };
     var tplSel = qs('#msgTpl', box);
     if (tplSel) tplSel.onchange = function () {
@@ -259,8 +277,8 @@
     if (extra && extra.emailOptOut) bits.push('<div class="msg-sys">Opted out of email</div>');
     if (!logs.length && !bits.length) return '<div class="uempty msg-empty">No messages yet.</div>';
     logs.forEach(function (n) {
-      var fail = n.status === 'failed';
-      bits.push('<div class="msg-row"><div class="msg-bub' + (fail ? ' msg-fail' : '') + '">' + (n.subject ? '<b>' + h(n.subject) + '</b>' : '') + '<p>' + h(n.body) + '</p></div></div><div class="msg-meta">' + h(n.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(statusWord(n.status)) + ' · ' + h(A().fmtTs(n.sentAt || n.createdAt)) + (n.error ? ' · ' + h(n.error) : '') + '</div>');
+      var fail = n.status === 'failed', inb = n.status === 'received';
+      bits.push('<div class="msg-row' + (inb ? ' msg-in' : '') + '"><div class="msg-bub' + (fail ? ' msg-fail' : '') + '">' + (n.subject ? '<b>' + h(n.subject) + '</b>' : '') + '<p>' + h(n.body) + '</p></div></div><div class="msg-meta' + (inb ? ' msg-in' : '') + '">' + h(n.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(statusWord(n.status)) + ' · ' + h(A().fmtTs(n.sentAt || n.createdAt)) + (n.error ? ' · ' + h(n.error) : '') + '</div>');
     });
     return '<div class="msg-thread">' + bits.join('') + '</div>';
   }
@@ -316,6 +334,7 @@
     }).catch(function (e) { A().failView('crm', e); });
   }
   function campaigns() {
+    if (!boot && !off) return reboot().then(campaigns).catch(function (e) { A().failView('crm', e); });
     if (!boot) return shell('', '<div class="card gb"><div class="uempty">Open a client and use Text or Email. Campaigns appear here after the script update.</div></div>');
     var rows = (boot.campaigns || []).slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
     shell('', (phase('bulk') ? '<div class="cact"><a class="btn" href="#/crm/messages/new">New campaign</a></div>' : '') +
@@ -362,12 +381,21 @@
     qsa('[data-del]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-del'); A().api('msgDeleteTemplate', { id: id }).then(function () { boot.templates = (boot.templates || []).filter(function (t) { return t.id !== id; }); templates(); }); }; });
   }
   function connections() {
-    if (!boot) return campaigns();
+    if (!boot) return (off ? campaigns() : reboot().then(function () { return boot ? connections() : campaigns(); }).catch(function (e) { A().failView('crm', e); }));
     var tw = boot.connectors.twilio || {}, em = boot.connectors.email || {};
+    var emState = !boot.relayConfigured ? 'Not set up — agents use Open Mail' : (em.enabled ? 'On · ' + (em.sender || '') + (em.verifiedAt ? ' · Tested' : '') : (em.id ? 'Off' : 'Not connected'));
     var prov = Object.keys(boot.providers || L().PROVIDERS);
     shell('connections', '<div class="msg-grid2">' +
-      (phase('twilio') ? '<form class="card gb msg-sec" id="twF"><h2>Twilio ' + info('Twilio', 'Optional. Uses your own Twilio account and stays off until you turn it on. ENESMA is not billed.') + '</h2><p class="msg-metrics">' + ((tw && tw.enabled) ? 'On' : 'Off') + '</p><div id="twe"></div><label class="msg-perm"><input type="checkbox" id="twOn"' + (tw.enabled ? ' checked' : '') + '> On</label><div class="f"><label for="twSid">Account SID</label><input id="twSid" value="' + h((tw.config && tw.config.accountSid) || '') + '" autocapitalize="none"></div><div class="f"><label for="twTok">Auth token</label><input id="twTok" type="password" autocomplete="new-password" placeholder="' + (tw.id ? 'Saved' : '') + '"></div><div class="f"><label for="twFrom">From number</label><input id="twFrom" value="' + h(tw.sender || '') + '" placeholder="951-555-0100"></div><div class="f"><label for="twSvc">Messaging Service</label><input id="twSvc" value="' + h((tw.config && tw.config.serviceSid) || '') + '"></div><label class="msg-perm"><input type="checkbox" id="twA2p"' + (tw.config && tw.config.a2p ? ' checked' : '') + '> Registered ' + info('Registration', 'US business texting needs your own A2P registration inside Twilio before a bulk text will send.') + '</label><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="twTest">Send test</button></div></form>' : '') +
-      (phase('email') ? '<form class="card gb msg-sec" id="emF"><h2>Mailbox ' + info('Mailbox', 'Sends as the mailbox you enter, using that provider’s app password. Your password is saved encrypted and is not shown again.') + '</h2><p class="msg-metrics">' + (boot.relayConfigured ? 'Ready' : 'Not set up — agents use Open Mail') + '</p><div id="eme"></div><label class="msg-perm"><input type="checkbox" id="emOn"' + (em.enabled ? ' checked' : '') + '> On</label><div class="f"><label for="emP">Provider</label><select id="emP">' + prov.map(function (k) { var p = boot.providers[k]; return '<option value="' + k + '"' + ((em.config && em.config.provider) === k ? ' selected' : '') + '>' + h(p.label) + '</option>'; }).join('') + '</select></div><div class="f"><label for="emFrom">Email</label><input id="emFrom" type="email" value="' + h(em.sender || '') + '"></div><div class="f"><label for="emName">From name</label><input id="emName" value="' + h((em.config && em.config.fromName) || '') + '"></div><div class="f" id="emHostW"><label for="emHost">Host</label><input id="emHost" value="' + h((em.config && em.config.host) || '') + '"></div><div class="f"><label for="emPw">App password</label><input id="emPw" type="password" autocomplete="new-password" placeholder="' + (em.id ? 'Saved' : '') + '"></div><div class="f"><label for="emCap">Daily cap</label><input id="emCap" inputmode="numeric" value="' + h((em.config && em.config.dailyCap) || 100) + '"></div><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="emTest">Send test</button></div></form>' : '') +
+      (phase('twilio') ? '<form class="card gb msg-sec" id="twF"><h2>Twilio ' + info('Twilio', 'Optional. Uses your own Twilio account and stays off until you turn it on. ENESMA is not billed.') + '</h2><p class="msg-metrics">' + ((tw && tw.enabled) ? 'On' : 'Off') + '</p>' +
+      '<details class="msg-how"><summary>Setup steps</summary><ol>' +
+      '<li><b>Account</b> Create or sign in to your <a href="https://www.twilio.com/try-twilio" target="_blank" rel="noopener">Twilio account</a>.</li>' +
+      '<li><b>Number</b> Buy a local number in Twilio.</li>' +
+      '<li><b>A2P 10DLC</b> Register your brand and campaign in Twilio. Carriers can block texts until it is approved, usually a few days. Twilio charges small fees.</li>' +
+      '<li><b>Connect</b> Paste your Account SID, Auth Token, and number here. Check Registered once approved.</li>' +
+      '<li><b>Replies</b> Save, then copy the Reply link below. In Twilio open your number → Messaging → A message comes in → Webhook, HTTP POST → paste → Save. Replies then show in client history.</li>' +
+      '</ol></details>' +
+      (boot.twilioHook ? '<div class="f"><label for="twHook">Reply link</label><div class="msg-copy"><input id="twHook" readonly value="' + h(boot.twilioHook) + '"><button class="ub" type="button" id="twCopy">Copy</button></div></div>' : '') + '<div id="twe"></div><label class="msg-perm"><input type="checkbox" id="twOn"' + (tw.enabled ? ' checked' : '') + '> On</label><div class="f"><label for="twSid">Account SID</label><input id="twSid" value="' + h((tw.config && tw.config.accountSid) || '') + '" autocapitalize="none"></div><div class="f"><label for="twTok">Auth token</label><input id="twTok" type="password" autocomplete="new-password" placeholder="' + (tw.id ? 'Saved' : '') + '"></div><div class="f"><label for="twFrom">From number</label><input id="twFrom" value="' + h(tw.sender || '') + '" placeholder="951-555-0100"></div><div class="f"><label for="twSvc">Messaging Service</label><input id="twSvc" value="' + h((tw.config && tw.config.serviceSid) || '') + '"></div><label class="msg-perm"><input type="checkbox" id="twA2p"' + (tw.config && tw.config.a2p ? ' checked' : '') + '> Registered ' + info('Registration', 'US business texting needs your own A2P registration inside Twilio before a bulk text will send.') + '</label><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="twTest">Send test</button></div></form>' : '') +
+      (phase('email') ? '<form class="card gb msg-sec" id="emF"><h2>Mailbox ' + info('Mailbox', 'Sends as the mailbox you enter, using that provider’s app password. Your password is saved encrypted and is not shown again.') + '</h2><p class="msg-metrics">' + h(emState) + '</p><div id="eme"></div><label class="msg-perm"><input type="checkbox" id="emOn"' + (em.enabled ? ' checked' : '') + '> On</label><div class="f"><label for="emP">Provider</label><select id="emP">' + prov.map(function (k) { var p = boot.providers[k]; return '<option value="' + k + '"' + ((em.config && em.config.provider) === k ? ' selected' : '') + '>' + h(p.label) + '</option>'; }).join('') + '</select></div><div class="f"><label for="emFrom">Email</label><input id="emFrom" type="email" value="' + h(em.sender || '') + '"></div><div class="f"><label for="emName">From name</label><input id="emName" value="' + h((em.config && em.config.fromName) || '') + '"></div><div class="f" id="emHostW"><label for="emHost">Host</label><input id="emHost" value="' + h((em.config && em.config.host) || '') + '"></div><div class="f"><label for="emPw">App password</label><input id="emPw" type="password" autocomplete="new-password" placeholder="' + (em.id ? 'Saved' : '') + '"></div><div class="f"><label for="emCap">Daily cap</label><input id="emCap" inputmode="numeric" value="' + h((em.config && em.config.dailyCap) || 100) + '"></div><div class="f"><label for="emTo">Test to</label><input id="emTo" type="email" autocapitalize="none" placeholder="' + h((A().S.user && A().S.user.email) || 'Your email') + '"></div><div class="actions"><button class="btn" type="submit">Save</button><button class="ub" type="button" id="emTest">Send test</button></div></form>' : '') +
       '</div>' + (A().isAdmin() ? '<form class="card gb msg-sec" id="phF"><h2>Switches ' + info('Switches', 'Turns a piece off for every agent without changing the rest of the CRM.') + '</h2><div class="msg-picks">' +
         [['native', 'Phone'], ['bulk', 'Campaigns'], ['twilio', 'Twilio'], ['email', 'Mailbox']].map(function (x) { return '<label class="msg-perm"><input type="checkbox" data-ph="' + x[0] + '"' + (phase(x[0]) ? ' checked' : '') + '> ' + x[1] + '</label>'; }).join('') +
         '</div><div class="actions"><button class="btn" type="submit">Save switches</button></div></form>' : ''));
@@ -376,19 +404,31 @@
     if (qs('#emP')) qs('#emP').onchange = hostVis; hostVis();
     var twF = qs('#twF'); if (twF) twF.onsubmit = function (e) {
       e.preventDefault();
-      A().api('msgSaveConnector', { channel: 'twilio', enabled: qs('#twOn').checked, sender: qs('#twFrom').value, secret: qs('#twTok').value, config: { accountSid: qs('#twSid').value.trim(), serviceSid: qs('#twSvc').value.trim(), a2p: qs('#twA2p').checked, gapSec: 2 } }).then(function () { boot = null; A().toast('Saved.'); connections(); }).catch(function (err) { qs('#twe').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
+      A().api('msgSaveConnector', { channel: 'twilio', enabled: qs('#twOn').checked, sender: qs('#twFrom').value, secret: qs('#twTok').value, config: { accountSid: qs('#twSid').value.trim(), serviceSid: qs('#twSvc').value.trim(), a2p: qs('#twA2p').checked, gapSec: 2 } }).then(function () { A().toast('Saved.'); return reboot().then(connections); }).catch(function (err) { qs('#twe').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
+    };
+    var twC = qs('#twCopy'); if (twC) twC.onclick = function () {
+      var inp = qs('#twHook'); inp.select();
+      (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject()).then(function () { A().toast('Copied.'); }, function () { try { document.execCommand('copy'); A().toast('Copied.'); } catch (e) { } });
     };
     var twT = qs('#twTest'); if (twT) twT.onclick = function () { A().api('msgTestConnector', { channel: 'twilio', to: qs('#twFrom').value }).then(function () { A().toast('Test sent.'); }, function (err) { qs('#twe').innerHTML = '<div class="err">' + h(err.message) + '</div>'; }); };
     var emF = qs('#emF'); if (emF) emF.onsubmit = function (e) {
       e.preventDefault();
       var p = boot.providers[qs('#emP').value];
-      A().api('msgSaveConnector', { channel: 'email', enabled: qs('#emOn').checked, sender: qs('#emFrom').value, secret: qs('#emPw').value, config: { provider: qs('#emP').value, host: qs('#emP').value === 'other' ? qs('#emHost').value : p.host, port: p.port, secure: p.secure, fromName: qs('#emName').value, dailyCap: Number(qs('#emCap').value) || 100, gapSec: 8 } }).then(function () { boot = null; A().toast('Saved.'); connections(); }).catch(function (err) { qs('#eme').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
+      A().api('msgSaveConnector', { channel: 'email', enabled: qs('#emOn').checked, sender: qs('#emFrom').value, secret: qs('#emPw').value, config: { provider: qs('#emP').value, host: qs('#emP').value === 'other' ? qs('#emHost').value : p.host, port: p.port, secure: p.secure, fromName: qs('#emName').value, dailyCap: Number(qs('#emCap').value) || 100, gapSec: 8 } }).then(function () { A().toast('Saved.'); return reboot().then(connections); }).catch(function (err) { qs('#eme').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
     };
-    var emT = qs('#emTest'); if (emT) emT.onclick = function () { A().api('msgTestConnector', { channel: 'email' }).then(function () { A().toast('Test sent.'); }, function (err) { qs('#eme').innerHTML = '<div class="err">' + h(err.message) + '</div>'; }); };
+    var emT = qs('#emTest'); if (emT) emT.onclick = function () {
+      if (emT.disabled) return;
+      var to = (qs('#emTo') && qs('#emTo').value.trim()) || '';
+      emT.disabled = true; emT.textContent = 'Sending…'; qs('#eme').innerHTML = '';
+      A().api('msgTestConnector', { channel: 'email', to: to }).then(function (r) {
+        A().toast('Test sent to ' + ((r && r.to) || to || 'you') + '.');
+        return reboot().then(connections);
+      }, function (err) { emT.disabled = false; emT.textContent = 'Send test'; qs('#eme').innerHTML = '<div class="err">' + h(err.message) + '</div>'; });
+    };
     var ph = qs('#phF'); if (ph) ph.onsubmit = function (e) {
       e.preventDefault();
       var phases = {}; qsa('[data-ph]').forEach(function (x) { phases[x.getAttribute('data-ph')] = x.checked; });
-      A().api('msgSetPhases', { phases: phases }).then(function () { boot = null; A().toast('Saved.'); connections(); });
+      A().api('msgSetPhases', { phases: phases }).then(function () { A().toast('Saved.'); return reboot().then(connections); }).catch(function (err) { A().toast(err.message, 1); });
     };
   }
 
@@ -422,13 +462,14 @@
     function providers() {
       var ch = c.channel === 'email' ? 'email' : 'sms';
       var opts = [['native_device', ch === 'sms' ? 'Phone' : 'Mail app']];
-      if (ch === 'sms' && phase('twilio') && boot.connectors.twilio && boot.connectors.twilio.enabled) opts.push(['twilio_byo', 'Twilio']);
-      if (ch === 'email' && phase('email') && boot.connectors.email && boot.connectors.email.enabled) opts.push(['email_connector', 'Mailbox']);
+      if (ch === 'sms' && twilioOn()) opts.push(['twilio_byo', 'Twilio']);
+      if (ch === 'email' && mailboxOn()) opts.unshift(['email_connector', 'Mailbox']);
+      if (!opts.some(function (o) { return o[0] === c.provider; })) c.provider = opts[0][0];
       qs('#pvP').innerHTML = '<span class="msg-metrics">Send with</span>' + opts.map(function (o) { return '<button type="button" class="ub' + (c.provider === o[0] ? ' on' : '') + '" data-pv="' + o[0] + '">' + o[1] + '</button>'; }).join('');
       qsa('[data-pv]').forEach(function (b) { b.onclick = function () { c.provider = b.getAttribute('data-pv'); providers(); }; });
       qs('#csw').style.display = ch === 'email' ? '' : 'none';
     }
-    qsa('[data-ch]').forEach(function (b) { b.onclick = function () { c.channel = b.getAttribute('data-ch'); if (c.channel === 'sms' && c.provider === 'email_connector') c.provider = 'native_device'; if (c.channel === 'email' && c.provider === 'twilio_byo') c.provider = 'native_device'; qsa('[data-ch]').forEach(function (x) { x.classList.toggle('on', x === b); }); providers(); paintLocal(); scheduleCount(); }; });
+    qsa('[data-ch]').forEach(function (b) { b.onclick = function () { c.channel = b.getAttribute('data-ch'); if (c.channel === 'sms' && c.provider === 'email_connector') c.provider = 'native_device'; if (c.channel === 'email' && (c.provider === 'twilio_byo' || (c.provider === 'native_device' && mailboxOn()))) c.provider = mailboxOn() ? 'email_connector' : 'native_device'; qsa('[data-ch]').forEach(function (x) { x.classList.toggle('on', x === b); }); providers(); paintLocal(); scheduleCount(); }; });
     qsa('[data-g]').forEach(function (b) {
       var id = b.getAttribute('data-g');
       b.classList.toggle('on', filter.groupIds.indexOf(id) >= 0);
