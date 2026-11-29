@@ -206,8 +206,16 @@ function msgSenderOnly_(ctx, c) {
 MSG_ACTIONS.msgBoot = function (ctx) {
   msgReady_();
   var u = ctx.user.id;
-  return { phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.userId === u && t.deleted !== '1'; }), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
+  var twc = msgConn_(u, 'twilio');
+  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.userId === u && t.deleted !== '1'; }), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
 };
+/* Reply link an agent pastes into Twilio (number → Messaging → A message comes in, POST).
+   Base = MSG_TWILIO_HOOK_BASE, else MSG_RELAY_URL + '/twilio/in'. Path id = the agent's connector id. */
+function msgTwilioHook_(conn) {
+  if (!conn || conn.deleted === '1') return '';
+  var base = props_().getProperty('MSG_TWILIO_HOOK_BASE') || ((props_().getProperty('MSG_RELAY_URL') || '').replace(/\/+$/, '') ? (props_().getProperty('MSG_RELAY_URL') || '').replace(/\/+$/, '') + '/twilio/in' : '');
+  return base ? base.replace(/\/+$/, '') + '/' + conn.id : '';
+}
 function msgSummary_(c) {
   var rs = all_('MsgRecipients').filter(function (r) { return r.campaignId === c.id; });
   return { id: c.id, name: c.name, channel: c.channel, provider: c.provider, status: c.status, approvedAt: c.approvedAt || '', createdAt: c.createdAt, total: rs.length, done: rs.filter(function (r) { return { user_confirmed_sent: 1, sent: 1, delivered: 1, failed: 1, skipped: 1, canceled: 1 }[r.status]; }).length };
@@ -253,6 +261,7 @@ function msgDirect_(ctx, channel) {
   if (!String(body.text).trim()) fail_('Write a message first.');
   var address = channel === 'email' ? msgMail_(c.email) : msgE164_(c.phone);
   if (!address) fail_(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
+  if (msgSuppressed_(ctx.user.id, channel, address)) fail_(channel === 'email' ? 'This person is opted out of email.' : 'This person is opted out of text.');
   return { c: c, body: body, subject: subject, address: address };
 }
 MSG_ACTIONS.msgLog = function (ctx) {
@@ -277,7 +286,9 @@ MSG_ACTIONS.msgSendEmail = function (ctx) {
   var d = msgDirect_(ctx, 'email'), conn = msgConn_(ctx.user.id, 'email');
   if (!conn || !msgOn_(conn.enabled)) fail_('Connect your mailbox first.');
   var cfg = conn.config || {};
-  var res = msgRelaySend_(conn, msgSecret_(conn), { to: d.address, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: d.body.text });
+  if (!String(d.subject.text).trim()) fail_('Add a subject first.');
+  msgCapCheck_(ctx.user.id, cfg);
+  var res = msgRelaySend_(conn, msgSecret_(conn), { to: d.address, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: d.body.text + msgFooter_(msgUnsubUrl_(ctx, d.address)) });
   var row = msgLogRow_({ userId: ctx.user.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: d.body.text, status: 'sent', extId: res.id || '', sentAt: nowIso_() });
   msgActivity_(ctx, d.c, 'email', 'sent', d.subject.text, d.body.text);
   return { log: row };
@@ -450,7 +461,7 @@ function msgWriteSend_(ctx, c, r, status) {
 MSG_ACTIONS.msgCampaignAct = function (ctx) {
   msgReady_();
   var c = msgCamp_(ctx, ctx.body.id), op = ctx.body.op;
-  if (op === 'start') { if (c.status !== 'approved' && c.status !== 'paused') fail_('Approve the campaign first.'); update_('MsgCampaigns', c, { status: 'running' }); }
+  if (op === 'start') { if (c.status !== 'approved' && c.status !== 'paused') fail_('Approve the campaign first.'); update_('MsgCampaigns', c, { status: 'running' }); if (c.provider !== 'native_device') msgPump_(ctx, c, 1); }
   else if (op === 'pause') { if (c.status !== 'running') fail_('The campaign is not running.'); update_('MsgCampaigns', c, { status: 'paused' }); }
   else if (op === 'cancel') {
     update_('MsgCampaigns', c, { status: 'canceled' });
@@ -482,6 +493,7 @@ function msgPump_(ctx, c, limit) {
     if ((c.channel === 'sms' && msgOn_(x.smsOptOut)) || (c.channel === 'email' && msgOn_(x.emailOptOut)) || msgSuppressed_(ctx.user.id, c.channel, r.address)) {
       update_('MsgRecipients', r, { status: 'skipped', error: 'Opted out', updatedAt: nowIso_() }); msgWriteSend_(ctx, c, r, 'skipped'); continue;
     }
+    if (c.provider === 'email_connector') { try { msgCapCheck_(ctx.user.id, cfg); } catch (capErr) { update_('MsgCampaigns', c, { status: 'paused' }); break; } }
     update_('MsgRecipients', r, { status: 'send_initiated', updatedAt: nowIso_() });
     try {
       var res = c.provider === 'twilio_byo' ? msgTwilioSend_(conn, msgSecret_(conn), r.address, r.body) : msgRelaySend_(conn, msgSecret_(conn), { to: r.address, from: conn.sender, fromName: cfg.fromName || '', subject: r.subject, text: r.body });
@@ -526,10 +538,15 @@ MSG_ACTIONS.msgTestConnector = function (ctx) {
   var c = msgConn_(ctx.user.id, channel);
   if (!c) fail_('Save the connection first.');
   var sec = msgSecret_(c);
-  if (channel === 'twilio') msgTwilioSend_(c, sec, msgE164_(ctx.body.to || c.sender), 'ENESMA test');
-  else msgRelaySend_(c, sec, { to: ctx.body.to || ctx.user.email, from: c.sender, fromName: (c.config && c.config.fromName) || '', subject: 'ENESMA test', text: 'Mailbox test from ENESMA.' });
-  update_('MsgConnectors', c, { status: 'saved', verifiedAt: nowIso_() });
-  return { connector: msgPub_(c) };
+  var to = '';
+  if (channel === 'twilio') { to = msgE164_(ctx.body.to || c.sender); msgTwilioSend_(c, sec, to, 'ENESMA test'); }
+  else {
+    to = msgMail_(ctx.body.to || ctx.user.email);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) fail_('Check the test email address.');
+    msgRelaySend_(c, sec, { to: to, from: c.sender, fromName: (c.config && c.config.fromName) || '', subject: 'ENESMA mailbox test', text: 'This is a test from the ENESMA Transaction Center. Your mailbox is connected.' });
+  }
+  update_('MsgConnectors', c, { status: 'tested', verifiedAt: nowIso_() });
+  return { connector: msgPub_(c), to: to };
 };
 MSG_ACTIONS.msgDeleteConnector = function (ctx) {
   msgReady_();
@@ -574,6 +591,14 @@ function msgTwilioSend_(conn, token, to, body) {
   if (res.getResponseCode() >= 300) fail_(json.message || 'Twilio did not accept the message.', 'UPSTREAM');
   return { sid: json.sid || '', status: json.status || 'queued' };
 }
+/* Daily cap per agent mailbox (config.dailyCap, default 100): mailbox sends in the last 24 hours. */
+function msgCapCheck_(userId, cfg) {
+  var cap = Number(cfg && cfg.dailyCap) || 100, since = Date.now() - 86400000;
+  var n = all_('MsgLogs').filter(function (l) {
+    return l.userId === userId && l.method === 'email_connector' && l.status === 'sent' && l.sentAt && Date.parse(l.sentAt) >= since;
+  }).length;
+  if (n >= cap) fail_('Daily mailbox limit reached (' + cap + '). Try again tomorrow.');
+}
 function msgRelaySend_(conn, password, mail) {
   var key = props_().getProperty('MSG_RELAY_KEY'), url = props_().getProperty('MSG_RELAY_URL');
   if (!key || !url) fail_('Mailbox sending is not configured. Use Open Mail on the phone.', 'SETUP');
@@ -585,3 +610,44 @@ function msgRelaySend_(conn, password, mail) {
   if (res.getResponseCode() >= 300 || !json.ok) fail_(json.error || 'The mailbox did not accept the message.', 'UPSTREAM');
   return { id: json.id || '' };
 }
+
+/* Inbound text from Twilio, forwarded by the relay Worker. Public action: add msgTwilioInbound to PUBLIC_ACTIONS in Code.gs.
+   Two checks: the relay HMAC (MSG_RELAY_KEY) and Twilio's own X-Twilio-Signature with the agent's auth token. */
+var MSG_STOP_ = { stop: 1, stopall: 1, unsubscribe: 1, cancel: 1, end: 1, quit: 1, optout: 1, revoke: 1 };
+var MSG_START_ = { start: 1, unstop: 1 };
+function msgTwilioSigOk_(url, params, token, sig) {
+  var data = String(url);
+  Object.keys(params).sort().forEach(function (k) { data += k + String(params[k]); });
+  var mac = Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_1, data, String(token), Utilities.Charset.UTF_8);
+  var want = Utilities.base64Encode(mac), got = String(sig || ''), n = want.length === got.length ? 0 : 1, i;
+  for (i = 0; i < want.length && i < got.length; i++) n |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return n === 0;
+}
+MSG_ACTIONS.msgTwilioInbound = function (ctx) {
+  CTX = CTX || { body: {}, user: null, cache: {} };
+  msgReady_();
+  var b = ctx.body || {}, key = props_().getProperty('MSG_RELAY_KEY');
+  if (!key || !b.sig || Math.abs(Date.now() - Number(b.ts)) > 5 * 60 * 1000) fail_('Rejected.', 'AUTH');
+  var canon = [b.ts, b.hook, b.url, b.twSig, b.params].map(function (v) { return v == null ? '' : String(v); }).join('\n');
+  if (msgRelaySig_(canon) !== String(b.sig)) fail_('Rejected.', 'AUTH');
+  var conn = get_('MsgConnectors', String(b.hook || ''));
+  if (!conn || conn.channel !== 'twilio' || conn.deleted === '1') fail_('Rejected.', 'AUTH');
+  var params = {}; try { params = JSON.parse(b.params || '{}'); } catch (e) { fail_('Rejected.', 'AUTH'); }
+  var cfg = conn.config || {};
+  if (cfg.accountSid && params.AccountSid !== cfg.accountSid) fail_('Rejected.', 'AUTH');
+  if (!msgTwilioSigOk_(b.url, params, msgSecret_(conn), b.twSig)) fail_('Rejected.', 'AUTH');
+  var sid = String(params.MessageSid || params.SmsSid || '');
+  if (sid && all_('MsgLogs').some(function (l) { return l.extId === sid; })) return { ok: true, dup: true };
+  var from = msgE164_(params.From), text = String(params.Body || '').slice(0, 2000), userId = conn.userId;
+  var user = get_('Users', userId); if (!user) return { ok: true };
+  var actx = { user: user, role: 'agent', body: {} };
+  var client = all_('CRM_Clients').filter(function (c) { return c.deleted !== '1' && c.ownerId === userId && from && msgE164_(c.phone) === from; })[0] || null;
+  var word = text.trim().toLowerCase().replace(/[^a-z]/g, '');
+  if (client && MSG_STOP_[word]) { var x = msgExtra_(client.id); x.smsOptOut = '1'; msgSaveExtra_(x); msgSuppress_(userId, 'sms', from, 'sms_stop'); }
+  if (client && MSG_START_[word]) { var y = msgExtra_(client.id); y.smsOptOut = ''; msgSaveExtra_(y); msgClearSup_(userId, 'sms', from); }
+  msgLogRow_({ userId: userId, clientId: client ? client.id : '', campaignId: '', channel: 'sms', method: 'twilio_inbound', address: from, subject: '', body: text, status: 'received', extId: sid, sentAt: nowIso_() });
+  if (client && typeof crmAddNoteRow_ === 'function') crmAddNoteRow_(actx, client, 'Text received' + (MSG_STOP_[word] ? ' (opted out)' : '') + '\n' + text.slice(0, 240));
+  if (typeof audit_ === 'function') audit_('msg_received', '', '', { clientId: client ? client.id : '', channel: 'sms' });
+  msgGen_(userId, true);
+  return { ok: true };
+};
