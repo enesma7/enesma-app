@@ -3,7 +3,8 @@
    Opt-in utilities only; this file does not reset page backgrounds or chrome. */
 @font-face {
   font-family: Inter;
-  src: url("https://app.enesmarealty.com/transactions/assets/Inter.ttf") format("truetype");
+  src: url("https://app.enesmarealty.com/transactions/assets/Inter.woff2") format("woff2"),
+       url("https://app.enesmarealty.com/transactions/assets/Inter.ttf") format("truetype");
   font-weight: 100 900;
   font-display: swap;
 }

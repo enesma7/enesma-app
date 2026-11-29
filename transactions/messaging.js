@@ -772,7 +772,7 @@
     var tok = location.hash.split('/unsub/')[1] || '';
     document.body.innerHTML = '<div class="unsub"><div class="box gb" style="padding:24px"><h1>Email</h1><p id="uu">Saving your opt-out…</p></div></div>';
     var demo = /demo=1/.test(location.search) || sessionStorage.getItem('tc_demo') === '1' || !(window.TC_CONFIG && window.TC_CONFIG.API_URL);
-    var api = demo ? window.TC_MOCK.call({ action: 'msgUnsubscribe', token: tok }) : fetch(window.TC_CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'msgUnsubscribe', token: tok }), redirect: 'follow' }).then(function (r) { return r.json(); });
+    var api = demo ? (window.TC_MOCK ? Promise.resolve(window.TC_MOCK) : window.TCLoadMock()).then(function (m) { return m.call({ action: 'msgUnsubscribe', token: tok }); }) : fetch(window.TC_CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'msgUnsubscribe', token: tok }), redirect: 'follow' }).then(function (r) { return r.json(); });
     api.then(function (r) {
       qs('#uu').textContent = r && r.ok ? 'You are opted out of email from this agent.' : ((r && r.error) || 'This link is not valid.');
     }).catch(function () { var n = qs('#uu'); if (n) n.textContent = 'This link is not valid.'; });
