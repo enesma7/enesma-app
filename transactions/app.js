@@ -48,11 +48,109 @@ function api(action, params) {
   if (isDual() && action !== 'ping' && action !== 'login') body.asRole = activeRole();   // the server checks every call against this role
   if (DEMO || !CFG.API_URL) {
     if (!DEMO) return Promise.reject(Object.assign(new Error('The Transaction Center backend is not connected yet.'), { code: 'SETUP' }));
-    return window.TC_MOCK.call(body).then(unwrap);
+    return afterCall(action, loadMock().then(function (m) { return m.call(body); }).then(unwrap));
   }
-  return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', credentials: 'omit', cache: 'no-store' })
+  return afterCall(action, fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', credentials: 'omit', cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error('Server error ' + r.status); return r.json(); }, function () { throw new Error('Could not reach the server. Check your connection and try again.'); })
-    .then(unwrap);
+    .then(unwrap));
+}
+/* Demo data (mock.js) is only downloaded in demo mode. */
+var mockP = null;
+function loadMock() {
+  if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
+  if (!mockP) mockP = new Promise(function (res, rej) {
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=34';
+    sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
+    document.head.appendChild(sc);
+  });
+  return mockP;
+}
+window.TCLoadMock = loadMock;
+/* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
+   whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
+function afterCall(action, p) {
+  if (READ_CALLS[action]) return p;
+  LC.wrote();
+  return p.then(function (d) { LC.wrote(); return d; }, function (e) { LC.wrote(); throw e; });
+}
+
+/* ---------------- fast loading: display-only page cache ----------------
+   A page first draws the copy this browser last saw (same user, same role), greyed out with every button and field
+   inside the page switched off, then ALWAYS asks the server and redraws with the fresh answer. Nothing can be saved
+   from the cached copy. Saves clear the cache (afterCall); sign-out and any expired/disabled session clear it all
+   (signOutLocal). Copies older than 24 h are ignored. Nothing is cached in demo mode. */
+var LC = {
+  P: 'tcc:', V: '1', MAX: 24 * 60 * 60 * 1000, gen: 0,
+  on: function () { try { return !DEMO && !!window.localStorage; } catch (e) { return false; } },
+  key: function (k) { return S.user && S.user.id ? this.P + S.user.id + ':' + this.V + ':' + activeRole() + ':' + k : ''; },
+  get: function (k) {
+    var key = this.on() && this.key(k); if (!key) return null;
+    try { var v = JSON.parse(localStorage.getItem(key) || 'null'); return v && Date.now() - v.t < this.MAX ? v.d : null; } catch (e) { return null; }
+  },
+  set: function (k, d, gen) {
+    if (gen !== undefined && gen !== this.gen) return;   // a save happened while this was loading
+    var key = this.on() && this.key(k); if (!key || d == null) return;
+    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d: d })); } catch (e) { this.clear(this.P + S.user.id + ':'); }
+  },
+  wrote: function () { this.gen++; if (S.user && S.user.id) this.clear(this.P + S.user.id + ':'); },
+  clear: function (prefix) {
+    try {
+      prefix = prefix || this.P; var ks = [], i, k;
+      for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf(prefix) === 0) ks.push(k); }
+      ks.forEach(function (x) { localStorage.removeItem(x); });
+    } catch (e) { /* storage blocked: nothing cached */ }
+  }
+};
+/* Last signed-in user + backend features, tied to this session token (a one-way fingerprint, never the token). */
+function tokFp(t) { var h1 = 0xdeadbeef, h2 = 0x41c6ce57, i, c; t = String(t || ''); for (i = 0; i < t.length; i++) { c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); }
+var BOOT = {
+  K: 'tcc:boot',
+  get: function () {
+    if (!LC.on() || !S.token) return null;
+    try { var v = JSON.parse(localStorage.getItem(this.K) || 'null'); return v && v.fp === tokFp(S.token) && Date.now() - v.t < LC.MAX && v.user && v.feat ? v : null; } catch (e) { return null; }
+  },
+  set: function (user, feat) { if (!LC.on() || !S.token || !user) return; try { localStorage.setItem(this.K, JSON.stringify({ t: Date.now(), fp: tokFp(S.token), user: user, feat: feat || null })); } catch (e) { } }
+};
+/* While a cached copy shows, the page (not the header) is locked: fields and buttons disabled, and clicks, typing and
+   submits inside it are stopped, except plain links to another page. */
+var STALE = {
+  on: false,
+  lock: function () {
+    var m = qs('#app main'); if (!m) return;
+    this.on = true; m.classList.add('tc-stale'); m.setAttribute('aria-busy', 'true');
+    qsa('button, input, select, textarea', m).forEach(function (el) { el.disabled = true; });
+    var b = document.createElement('div'); b.className = 'stalebar'; b.setAttribute('role', 'status'); b.innerHTML = '<span class="spin"></span>Updating…'; m.insertBefore(b, m.firstChild);
+  },
+  off: function () { this.on = false; }
+};
+['click', 'submit', 'change', 'input', 'keydown'].forEach(function (type) {
+  document.addEventListener(type, function (e) {
+    if (!STALE.on) return;
+    var m = qs('#app main'); if (!m || !m.contains(e.target)) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (a && !a.id && /^#\//.test(a.getAttribute('href') || '') && (type === 'click' || type === 'keydown')) return;
+    if (type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+});
+/* Stale-while-revalidate for one page. o: { get() cached or null, put(fresh), fetch() promise, draw(data, stale), active } */
+var NAVSEQ = 0;
+function swr(o) {
+  var my = ++NAVSEQ, gen = LC.gen, cached = null, shown = false;
+  try { cached = o.get ? o.get() : null; } catch (e) { cached = null; }
+  if (cached) {
+    try { o.draw(cached, true); STALE.lock(); shown = true; }
+    catch (e) { STALE.off(); shown = false; }
+  }
+  if (!shown && o.active) loading(o.active);
+  return o.fetch().then(function (d) {
+    if (o.put && gen === LC.gen) o.put(d, gen);
+    if (my !== NAVSEQ) return;
+    STALE.off();
+    if (shown) page.keepScroll = true;
+    o.draw(d, false);
+  }).catch(function (e) { if (my !== NAVSEQ) return; STALE.off(); if ((e && e.code === 'AUTH') || !S.user) return; failView(o.active || 'dash', e); });   // AUTH: already signed out to the sign-in page
 }
 function unwrap(res) {
   if (res && res.ok) return res.data;
@@ -89,9 +187,9 @@ function storeToken(tok) {
 function finishLogin(d) {
   if (!d || !d.token) throw new Error('Sign-in did not complete. Please try again.');
   if (d.deviceToken) setCookie('enesma_dt', d.deviceToken, 30 * 24 * 60 * 60);
-  storeToken(d.token); S.user = d.user; render();
+  storeToken(d.token); S.user = d.user; BOOT.set(d.user, S.pingData); render();
 }
-function signOutLocal() { storeToken(null); S.user = null; S.crm = null; CRM_UI.agentId = null; S.dash = null; S.txn = null; S.asRole = ''; sessionStorage.removeItem('tc_role'); }
+function signOutLocal() { LC.clear(); STALE.off(); storeToken(null); S.user = null; S.crm = null; CRM_UI.agentId = null; S.dash = null; S.txn = null; S.asRole = ''; sessionStorage.removeItem('tc_role'); }
 
 /* ---------------- intake definitions ---------------- */
 var TYPES = [
@@ -366,8 +464,14 @@ function expectedPage() {
   if (/^\/review\/[A-Za-z0-9_-]+$/.test(hs) && isAdmin() && S.batchReview) return 'review';
   return 'dash';
 }
-function page(active, inner, after) { if (S.user && !S.user.mustChange && active !== expectedPage()) return; $app.innerHTML = shell(active, inner); wireShell(); if (!page.keepScroll) window.scrollTo(0, 0); page.keepScroll = false; if (after) after(); }
-function loading(active) { page(active, '<div class="loading"><span class="spin"></span>Loading…</div>'); }
+function page(active, inner, after) { if (S.user && !S.user.mustChange && active !== expectedPage()) return; STALE.off(); $app.innerHTML = shell(active, inner); wireShell(); if (!page.keepScroll) window.scrollTo(0, 0); page.keepScroll = false; if (after) after(); }
+function skeleton(active) {
+  var ln = function (w) { return '<i class="skl" style="width:' + w + '"></i>'; }, rep = function (n, f) { var o = ''; for (var i = 0; i < n; i++) o += f(i); return o; };
+  if (active === 'dash') return '<div class="skh">' + ln('34%') + ln('22%') + '</div><div class="sks">' + rep(6, function () { return '<div class="skb gb"></div>'; }) + '</div><div class="skv gb"></div><div class="skg">' + rep(6, function () { return '<div class="skt gb">' + ln('45%') + ln('80%') + ln('60%') + ln('35%') + '</div>'; }) + '</div>';
+  if (active === 'crm') return '<div class="skh">' + ln('18%') + '</div><div class="skv gb"></div>' + rep(7, function (i) { return '<div class="skr gb">' + ln((40 + (i * 7) % 30) + '%') + ln('22%') + '</div>'; });
+  return '<div class="skh">' + ln('30%') + '</div>' + rep(5, function (i) { return '<div class="skr gb">' + ln((50 + (i * 9) % 35) + '%') + '</div>'; });
+}
+function loading(active) { page(active, '<div class="skel" role="status" aria-live="polite"><span class="sr-only">Loading…</span><div aria-hidden="true">' + skeleton(active) + '</div></div>'); }
 function failView(active, e) { page(active, '<div class="err">' + h(e.message) + '</div><a class="ub" href="#/">Back to transactions</a>'); }
 
 /* ---------------- My E-Books (backend 1.6.1, ping 'my_ebooks'): each agent's own private book. The server scopes every meb* call to the signed-in user. ---------------- */
@@ -1004,9 +1108,10 @@ function tileHtml(t) {
     ((isAdmin() && S.scope === 'company') || isTC() || S.scope === 'team' ? '<p>' + h(agentRole(t)) + ': ' + h(t.agentName) + '</p>' : '') + (t.tcName && !isTC() ? '<p>TC: ' + h(t.tcName) + '</p>' : '') + '<div class="grow"></div><div class="bar"><i style="width:' + pct + '%"></i></div><p>' + (p.approved || 0) + '/' + (p.required || 0) + ' required docs approved</p></a>';
 }
 function dashView() {
-  loading('dash');
   if (S.scope === 'team' && !isLeader()) S.scope = 'personal';
-  api('dashboard', { scope: S.scope, teamId: isAdmin() && S.scope === 'company' && S.teamId ? S.teamId : undefined }).then(function (d) {
+  var teamId = isAdmin() && S.scope === 'company' && S.teamId ? S.teamId : undefined, ck = 'dash:' + S.scope + ':' + (teamId || '');
+  swr({ active: 'dash', get: function () { return LC.get(ck); }, put: function (d, g) { LC.set(ck, d, g); },
+    fetch: function () { return api('dashboard', { scope: S.scope, teamId: teamId }); }, draw: function (d) {
     S.dash = d; if (isAdmin()) S.badges.review = (d.pendingReview || 0) + (d.cancelRequests || 0);
     var c = d.counts, st = d.stats;
     var statDefs = [['type:listing', c.listings, 'Listings'], ['type:purchase', c.purchases, 'Purchases'], ['Active', c.Active, 'Active'], ['In Escrow', c['In Escrow'], 'In Escrow'], ['Closed', c.Closed, 'Closed'], ['Expired Contract', c['Expired Contract'], 'Expired']];
@@ -1028,7 +1133,7 @@ function dashView() {
       qsa('.seg button[data-s]').forEach(function (b) { b.onclick = function () { S.scope = b.getAttribute('data-s'); S.filter = ''; dashView(); }; });
       if (qs('#teamF')) qs('#teamF').onchange = function () { S.teamId = this.value; S.filter = ''; dashView(); };
     });
-  }).catch(function (e) { failView('dash', e); });
+  } });
 }
 function drawTiles() {
   var f = S.filter, list = S.dash.transactions.filter(function (t) {
@@ -1112,14 +1217,24 @@ var PHASE_LABEL = { listing: 'Listing', purchase: 'Purchase', purchase_buyer: 'P
 function phaseLabel(p) { p = String(p || ''); return PHASE_LABEL[p] || p.replace(/_(buyer|seller|landlord|tenant|both)$/, '').split('_').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }).join(' '); }
 function txnView(id, keep) {
   if (!keep) S.tab = 'checklist';
-  if (!S.txn || S.txn.txn.id !== id) loading('dash');
-  api('getTransaction', { id: id }).then(function (d) {
-    page.keepScroll = !!keep; S.txn = d;
-    return api('cdaGet', { txnId: id }).then(function (pack) { if (S.txn && S.txn.txn.id === id) S.txn.cdaPack = pack; }, function (err) {
-      if (S.txn && S.txn.txn.id === id) S.txn.cdaPack = null;
-      if (err && err.code !== 'AUTH' && !/unknown action/i.test(err.message || '')) toast(err.message, 1);
+  var ck = 't:' + id;
+  var fetch2 = function () {   // both calls at once; a CDA error never hides the file
+    var cdaP = api('cdaGet', { txnId: id }).then(function (pack) { return { ok: true, pack: pack }; }, function (err) { return { ok: false, err: err }; });
+    return api('getTransaction', { id: id }).then(function (d) {
+      return cdaP.then(function (r) {
+        if (r.ok) d.cdaPack = r.pack;
+        else { d.cdaPack = null; if (r.err && r.err.code !== 'AUTH' && !/unknown action/i.test(r.err.message || '')) toast(r.err.message, 1); }
+        return d;
+      });
     });
-  }).then(function () { if (S.txn && S.txn.txn.id === id) drawTxn(); }).catch(function (e) { failView('dash', e); });
+  };
+  var draw = function (d) { S.txn = d; drawTxn(); };
+  if (keep || (S.txn && S.txn.txn.id === id)) {   // refresh of the open file (e.g. after a save): fresh data only, no flash
+    var my = ++NAVSEQ, gen = LC.gen;
+    fetch2().then(function (d) { LC.set(ck, d, gen); if (my !== NAVSEQ) return; page.keepScroll = !!keep; draw(d); }).catch(function (e) { if (my !== NAVSEQ || (e && e.code === 'AUTH') || !S.user) return; failView('dash', e); });
+    return;
+  }
+  swr({ active: 'dash', get: function () { return LC.get(ck); }, put: function (d, g) { LC.set(ck, d, g); }, fetch: fetch2, draw: draw });
 }
 function canEdit() { var t = S.txn.txn; if (t.readOnly) return false; return isAdmin() || (t.status !== 'Closed' && t.status !== 'Cancelled'); }
 function canCda() { var t = S.txn && S.txn.txn; return !!(t && !t.readOnly && t.status !== 'Cancelled' && window.TCCda); }
@@ -2088,10 +2203,12 @@ function wireRems(root, rems, clientsById, after) {
   });
 }
 
+function crmBootKey() { return 'crm:' + (isAdmin() ? crmAg() : ''); }
 function crmHome() {
-  loading('crm');
-  api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) {
-    S.crm = d;
+  var ck = crmBootKey();
+  swr({ active: 'crm', get: function () { return LC.get(ck); }, put: function (d, g) { LC.set(ck, d, g); },
+    fetch: function () { return api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}); }, draw: function (d, stale) {
+    if (!stale) S.crm = d;   // only fresh data feeds client pages and pickers
     var byId = {}; d.clients.forEach(function (c) { byId[c.id] = c; c._s = [cName(c), c.phone, String(c.phone || '').replace(/\D/g, ''), c.email, c.address, c.source, (c.tags || []).join(' '), c.ownerName || '', c.lenderName || '', c.lenderCompany || '', c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', String(c.spousePhone || '').replace(/\D/g, ''), c.spouseEmail || ''].join(' ').toLowerCase(); });
     var LO = lendOn(d);
     var gName = {}; d.groups.forEach(function (g) { gName[g.id] = g.name; });
@@ -2191,14 +2308,21 @@ function crmHome() {
       qs('#cGrp').onclick = function () { groupsModal(d); };
 
     });
-  }).catch(function (e) { failView('crm', e); });
+  } });
 }
 
 function clientView(id) {
-  loading('crm');
-  var bootP = S.crm ? Promise.resolve(S.crm) : api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) { S.crm = d; return d; });
+  var bk = crmBootKey(), ck = 'c:' + id;
   if (window.TCMsg && S.msgApi !== false) TCMsg.prefetch(id);
-  Promise.all([api('crmGetClient', { id: id }), bootP]).then(function (res) {
+  swr({ active: 'crm',
+    get: function () { var g = LC.get(ck), d = S.crm || LC.get(bk); return g && d ? [g, d] : null; },
+    put: function (res, gen) { LC.set(ck, res[0], gen); },
+    fetch: function () {
+      var gen = LC.gen;
+      var bootP = S.crm ? Promise.resolve(S.crm) : api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}).then(function (d) { S.crm = d; LC.set(bk, d, gen); return d; });
+      return Promise.all([api('crmGetClient', { id: id }), bootP]);
+    },
+    draw: function (res) {
     var g = res[0], d = res[1], c = g.client;
     var gName = {}; d.groups.forEach(function (x) { gName[x.id] = x.name; });
     var by = {}; by[c.id] = c;
@@ -2257,7 +2381,7 @@ function clientView(id) {
         };
       });
     });
-  }).catch(function (e) { failView('crm', e); });
+  } });
 }
 
 /* 1.4.1: CRM phones are 000-000-0000 (the server normalizes and checks too). A leading 1 / +1 is dropped. */
@@ -2775,6 +2899,7 @@ function teamsSection(users) {
 
 /* ---------------- router ---------------- */
 function route() {
+  NAVSEQ++; STALE.off();
   qsa('.modal').forEach(function (m) { m.remove(); }); document.body.style.overflow = '';
   var hs = location.hash.replace(/^#/, '') || '/';
   var mm = hs.match(/^\/t\/([A-Za-z0-9_-]+)/);
@@ -2800,16 +2925,41 @@ function route() {
   if (hs === '/archive' && isAdmin()) return archiveView();
   return dashView();
 }
+function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); }
+/* Start-up with a session: ping and me go out together (one round trip instead of two). If this browser has the last
+   user + features for this same session, the page draws at once from cached data (locked) while both are confirmed.
+   An expired or disabled account gets AUTH back from the server and is signed out (that also clears the cache). */
+function bootSignedIn(pingP) {
+  var boot = BOOT.get(), meP = api('me');
+  if (boot && !boot.user.mustChange) {
+    applyFeatures(boot.feat); S.user = boot.user;
+    route();
+    Promise.all([pingP, meP]).then(function (r) {
+      var feat = r[0] || boot.feat, u = r[1].user;
+      var changed = JSON.stringify(u) !== JSON.stringify(boot.user) || JSON.stringify(feat) !== JSON.stringify(boot.feat);
+      applyFeatures(feat); S.user = u; BOOT.set(u, feat);
+      if (u.id !== boot.user.id) { LC.clear(); S.dash = null; S.txn = null; S.crm = null; }
+      if (changed || u.mustChange) render();
+    }).catch(function (e) { if (e.code !== 'AUTH') { signOutLocal(); loginView(e.message); } });
+    return;
+  }
+  $app.innerHTML = '<div class="loading"><span class="spin"></span>Loading…</div>';
+  return Promise.all([pingP, meP]).then(function (r) {
+    applyFeatures(r[0]); S.user = r[1].user; BOOT.set(r[1].user, r[0]); render();
+  }).catch(function (e) { if (e.code !== 'AUTH') { signOutLocal(); loginView(e.message); } });
+}
 function render() {
   if (window.TCMsg && TCMsg.publicHash()) return TCMsg.publicRoute();
   if (S.tcApi === undefined) {   // feature detection: TC (1.3.0+) and CRM (1.4.0+) only when the backend says it has them
     S.tcApi = false;
-    return api('ping').then(function (d) { S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); }, function () { }).then(render);
+    var pingP = api('ping').then(function (d) { return d; }, function () { return null; });
+    if (S.token && !S.user) return bootSignedIn(pingP);
+    return pingP.then(function (d) { applyFeatures(d); }).then(render);
   }
   if (!S.token) return loginView();
   if (!S.user) {
     $app.innerHTML = '<div class="loading"><span class="spin"></span>Loading…</div>';
-    return api('me').then(function (d) { S.user = d.user; render(); }).catch(function (e) { if (e.code !== 'AUTH') { signOutLocal(); loginView(e.message); } });
+    return api('me').then(function (d) { S.user = d.user; BOOT.set(d.user, S.pingData); render(); }).catch(function (e) { if (e.code !== 'AUTH') { signOutLocal(); loginView(e.message); } });
   }
   if (S.user.mustChange) return passwordView(true);
   route();
