@@ -1,0 +1,6 @@
+name = "enesma-mail"
+main = "index.mjs"
+compatibility_date = "2026-11-01"
+
+[vars]
+# RELAY_KEY is a secret, not a var. Set it with: npx wrangler secret put RELAY_KEY

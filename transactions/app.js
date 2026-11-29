@@ -2025,7 +2025,7 @@ function crmHome() {
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var inner = '<div class="top"><div><h1>CRM</h1><p class="sub">' + (d.admin ? (CRM_UI.agentId === d.me ? 'Your clients, notes and follow-ups. Use the Agent menu to see another agent’s clients.' : 'Viewing ' + (CRM_UI.agentId ? 'another agent’s' : 'every agent’s') + ' clients.') : 'Your clients, notes and follow-ups. Only you (and the admin) can see them.') + '</p></div>' +
-      '<div class="cact"><button class="btn" id="cAdd">+ Add client</button><button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">' + (d.admin ? 'Lender Rosters' : 'My Lenders') + '</a>' : '') + '<button class="ub" id="cFeed">Calendar Feed</button></div></div>' +
+      '<div class="cact"><a class="btn" href="#/crm/messages">Messaging</a><button class="btn" id="cAdd">+ Add client</button><button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">' + (d.admin ? 'Lender Rosters' : 'My Lenders') + '</a>' : '') + '<button class="ub" id="cFeed">Calendar Feed</button></div></div>' +
       (d.admin ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
       [['overdue', 'Overdue'], ['due', 'Due Today'], ['upcoming', 'Upcoming']].map(function (x) { return '<button type="button" data-rt="' + x[0] + '" class="' + (CRM_UI.remTab === x[0] ? 'on' : '') + '" aria-pressed="' + (CRM_UI.remTab === x[0]) + '">' + x[1] + ' <span class="ucount' + (x[0] === 'overdue' && buckets.overdue.length ? ' red' : '') + '">' + buckets[x[0]].length + '</span></button>'; }).join('') + '</div>' +
@@ -2081,7 +2081,7 @@ function clientView(id) {
     var by = {}; by[c.id] = c;
     var kv = function (l, v) { return '<div><span>' + h(l) + '</span><b>' + (v || '—') + '</b></div>'; };
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + '</h1></div>' +
-      '<div class="cact"><button class="btn" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
+      '<div class="cact">' + (c.ownerId === S.user.id ? '<button class="btn" id="cText">Text</button><button class="ub" id="cEmail">Email</button>' : '') + '<button class="ub" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
       '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', h(c.email)) + kv('Address', h(c.address)) + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
       kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) + kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) +
       (c.ownerName !== undefined ? kv('Agent', h(c.ownerName)) : '') +
@@ -2096,9 +2096,15 @@ function clientView(id) {
         var mine = n.userId && S.user && n.userId === S.user.id;
         var allow = n.canDelete === true || (n.canDelete !== false && n.id && (isAdmin() || mine));
         return '<div class="ev" data-nid="' + h(n.id || '') + '"><small>' + h(fmtTs(n.createdAt)) + (n.by ? ' · ' + h(n.by) : '') + (allow ? ' <button type="button" class="link crmnd" data-nid="' + h(n.id) + '">Delete Note</button>' : '') + '</small><div class="ntext">' + h(n.text) + '</div></div>';
-      }).join('') : '<div class="uempty">No notes yet.</div>') + '</div></div></div>';
+      }).join('') : '<div class="uempty">No notes yet.</div>') + '</div></div></div><div id="msgMount"></div>';
     page('crm', inner, function () {
       var again = function () { page.keepScroll = true; clientView(id); };
+      if (window.TCMsg) {
+        var focus = function (ch) { var el = qs('#msgBody'); if (el) { var btn = qsa('#msgForm .seg button').filter(function (b) { return b.getAttribute('data-ch') === ch; })[0]; if (btn) btn.click(); el.focus(); } };
+        var tbtn = qs('#cText'); if (tbtn) tbtn.onclick = function () { focus('sms'); };
+        var ebtn = qs('#cEmail'); if (ebtn) ebtn.onclick = function () { focus('email'); };
+        TCMsg.mountClient(c);
+      }
       qs('#cEdit').onclick = function () { clientForm(c, d, g.txns, g.lender); };
       qs('#cDel').onclick = function () { if (!confirm('Delete ' + cName(c) + ' from the CRM?')) return; api('crmDeleteClient', { id: c.id }).then(function () { toast('Client deleted.'); S.crm = null; location.hash = '#/crm'; }).catch(function (e) { toast(e.message, 1); }); };
       wireRems(qs('#rl'), g.reminders, by, function () { S.crm = null; again(); });
@@ -2588,6 +2594,7 @@ function route() {
   if (!me) EB.data = null;   // fresh numbers every time the owner opens E-Books
   if ((me || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) { if (!canEbooks()) EB.mode = 'agent'; return ebView(me && me[1] || 'ledger'); }
   if (me || /^\/mybooks\/?$/.test(hs)) { location.hash = '#/'; return; }
+  if (hs.indexOf('/crm/messages') === 0 && canCrm()) return window.TCMsg ? TCMsg.route(hs) : crmHome();
   var mc = hs.match(/^\/crm\/c\/([A-Za-z0-9_-]+)$/);
   if (mc && canCrm()) return clientView(mc[1]);
   if (/^\/crm\/?$/.test(hs) && canCrm()) { CRM_UI.remPick = ''; return crmHome(); }
@@ -2600,6 +2607,7 @@ function route() {
   return dashView();
 }
 function render() {
+  if (window.TCMsg && TCMsg.publicHash()) return TCMsg.publicRoute();
   if (S.tcApi === undefined) {   // feature detection: TC (1.3.0+) and CRM (1.4.0+) only when the backend says it has them
     S.tcApi = false;
     return api('ping').then(function (d) { S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); }, function () { }).then(render);
@@ -2617,6 +2625,6 @@ if (DEMO) sessionStorage.setItem('tc_demo', '1');
 S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
 if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
 try { localStorage.removeItem('tc_t'); } catch (e) { }
-window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, get DEMO() { return DEMO; } };
+window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, cName: cName, fmtTs: fmtTs, canCrm: canCrm, get DEMO() { return DEMO; } };
 render();
 })();
