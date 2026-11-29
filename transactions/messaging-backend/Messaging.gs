@@ -15,7 +15,7 @@ var MSG_TABLES_ = {
   MsgSignatures: ['id', 'userId', 'emailSig', 'textSig', 'imageId', 'imageUrl', 'updatedAt']
 };
 var MSG_ACTIONS = {};
-var MSG_READ_ACTIONS = { msgBoot: true, msgClient: true, msgPreview: true, msgCampaign: true };
+var MSG_READ_ACTIONS = { msgBoot: true, msgClient: true, msgPreview: true, msgCampaign: true, getUserDres: true };
 /* Client fields come from the client row; agent fields from the sender's profile + signature; detail fields from the campaign's fallbacks. */
 var MSG_TOKENS_ = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
 var MSG_OPTIONAL_TOKENS_ = { signature: 1 };
@@ -28,7 +28,7 @@ var MSG_CANON_ = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName'
   if (typeof JSON_COLS !== 'undefined') { JSON_COLS.fallbacks = true; JSON_COLS.filter = true; JSON_COLS.config = true; JSON_COLS.steps = true; JSON_COLS.emailSig = true; }
 })();
 
-function messagingFeatures_() { return ['messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'messaging_company', 'messaging_blueprints', 'messaging_signatures']; }
+function messagingFeatures_() { return ['messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'messaging_company', 'messaging_blueprints', 'messaging_signatures', 'crm_lender_email']; }
 
 function migrate190() {
   CTX = CTX || { body: {}, user: null, cache: {} };
@@ -760,6 +760,48 @@ function msgUserDre_(userId) {
   var ix = msgDreIndex_();
   return ix.byId[String(u.id)] || ix.byEmail[String(u.email || '').trim().toLowerCase()] || ix.byEmail[String(u.username || '').trim().toLowerCase()] || '';
 }
+/* DRE # on the user (onboarding / Users > Edit). Stored in the Users tab's 'dre' column, found by its header (the same
+   column the Agent Hub roster reads). If the tab has none yet, a 'dre' header is added after the last used column, so the
+   Transaction Center's own columns are never touched. Kept as text so the leading zero stays. */
+function msgDreClearCache_() {
+  if (CTX && CTX.cache) { Object.keys(CTX.cache).forEach(function (k) { if (k === 'msg:dre' || k.indexOf('sig:') === 0) delete CTX.cache[k]; }); }
+  try { if (typeof CacheService !== 'undefined') CacheService.getScriptCache().remove('msg:dre:v1'); } catch (e) {}
+}
+function msgWriteUserDre_(u, dre) {
+  var sh = ss_().getSheetByName('Users');
+  if (!sh || !u || !u._row) fail_('User not found.');
+  var last = Math.max(1, sh.getLastColumn()), head = sh.getRange(1, 1, 1, last).getValues()[0], col = -1, c;
+  for (c = 0; c < head.length; c++) if (msgDreHeader_(head[c])) { col = c + 1; break; }
+  if (col < 0) {
+    col = Math.max(last, (TABLES.Users || []).length) + 1;
+    if (sh.getMaxColumns() < col) sh.insertColumnsAfter(sh.getMaxColumns(), col - sh.getMaxColumns());
+    sh.getRange(1, col).setValue('dre');
+  }
+  var cell = sh.getRange(u._row, col);
+  cell.setNumberFormat('@');
+  cell.setValue(dre);
+  msgDreClearCache_();
+}
+/* Admin: set a user's DRE #. Required (8 digits) for agents and admins; a TC-only user may leave it blank. */
+MSG_ACTIONS.setUserDre = function (ctx) {
+  if (!msgCompanyAdmin_(ctx) || ctx.role !== 'admin') fail_('Admins only', 'FORBIDDEN');
+  var u = get_('Users', String(ctx.body.userId || ''));
+  if (!u) fail_('User not found.');
+  if (u.owner === '1' && ctx.user.owner !== '1') fail_('Only Enrique can edit this account.', 'FORBIDDEN');
+  var raw = String(ctx.body.dre == null ? '' : ctx.body.dre).trim(), dre = msgCleanDre_(raw);
+  var licensed = u.role === 'admin' || u.owner === '1' || /agent|admin/.test(String(u.roles || u.role || ''));
+  if (raw && dre.length !== 8) fail_('Enter the 8-digit DRE #.');
+  if (!dre && licensed) fail_('Enter the DRE #.');
+  msgWriteUserDre_(u, dre);
+  audit_('user_dre_set', '', '', { target: u.username });
+  return { userId: u.id, dre: dre };
+};
+/* Admin: every user's DRE # (for the Users screen). Anyone else gets only their own. */
+MSG_ACTIONS.getUserDres = function (ctx) {
+  var out = {}, admin = msgCompanyAdmin_(ctx);
+  all_('Users').forEach(function (u) { if (admin || u.id === ctx.user.id) out[u.id] = msgUserDre_(u.id); });
+  return { dres: out };
+};
 /* Default email signature (used until the agent saves their own): name / phone / email / DRE#. A missing value is left out. */
 function msgDefaultEmailSig_(userId) {
   var u = get_('Users', userId) || {};
@@ -1065,6 +1107,70 @@ function msgSyncCompanyLenders_(force) {
   if (added || updated || removed) audit_('msg_company_lenders_synced', '', '', { added: added, updated: updated, removed: removed, source: src === MSG_COMPANY_LENDERS_ ? 'builtin' : 'partners' });
   return { added: added, updated: updated, removed: removed, lenders: Object.keys(keys).length };
 }
+/* ============================== lender assignment email ==============================
+   When a client is saved with a NEW lender (first assignment or a switch; an unchanged re-save sends nothing), the person
+   who saved it emails that lender once from their own connected mailbox: "A lead has been assigned to you by <agent>",
+   with the client's name, phone, email, type and latest note, and their signature. A separate copy goes to the agent's
+   own email (the mail relay sends to one address per message, so this stands in for a CC). Logged in the client's
+   history and notes. The save itself never fails because of this email: result.lenderEmail says what happened. */
+MSG_ACTIONS.crmSaveClient = function (ctx) {
+  if (typeof CRM_ACTIONS === 'undefined' || typeof CRM_ACTIONS.crmSaveClient !== 'function') fail_('Unknown action', 'BAD_REQUEST');
+  var b = ctx.body || {}, prev = b.id ? get_('CRM_Clients', String(b.id)) : null;
+  var before = prev ? String(prev.lenderId || '') : '';   // copy now: update_ changes the cached row in place
+  var res = CRM_ACTIONS.crmSaveClient(ctx);
+  var c = res && res.id ? get_('CRM_Clients', String(res.id)) : null, after = c ? String(c.lenderId || '') : '';
+  if (c && after && after !== before) {
+    try { res.lenderEmail = msgLenderAssignEmail_(ctx, c, after); }
+    catch (e) { console.error('lender email: ' + (e && e.message)); res.lenderEmail = { sent: false, reason: 'error', message: 'Lender not emailed — ' + String((e && e.message) || 'the email failed.').slice(0, 120) }; }
+  }
+  return res;
+};
+function msgLenderFirst_(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
+function msgLenderNote_(clientId) {
+  var notes = all_('CRM_Notes').filter(function (n) {
+    return n.clientId === clientId && n.deleted !== '1' && !/^(Email sent|Text sent|Phone Text|Text received|Lender emailed)/.test(String(n.text || ''));
+  });
+  notes.sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+  return notes.length ? String(notes[0].text || '').replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+}
+function msgLenderAssignBody_(lenderName, agentName, c, note) {
+  var type = String(c.type || '').trim(); type = type ? type.charAt(0).toUpperCase() + type.slice(1) : '';
+  var who = (String(c.firstName || '') + ' ' + String(c.lastName || '')).trim();
+  var first = msgLenderFirst_(lenderName);
+  var rows = [['Client', who], ['Phone', c.phone ? msgFmtPhone_(c.phone) : ''], ['Email', String(c.email || '').trim()], ['Type', type], ['Notes', note]]
+    .filter(function (r) { return String(r[1] || '').trim(); }).map(function (r) { return r[0] + ': ' + r[1]; });
+  return (first ? 'Hi ' + first + ',' : 'Hi,') + '\n\nA lead has been assigned to you by ' + agentName + '.' + (rows.length ? '\n\n' + rows.join('\n') : '');
+}
+function msgLenderAssignEmail_(ctx, c, lenderId) {
+  var l = get_('CRM_Lenders', lenderId), u = ctx.user, agent = msgUserName_(u.id) || String(u.email || '');
+  if (!l || l.deleted === '1') return { sent: false, reason: 'no_lender', message: 'Lender not emailed — lender not found.' };
+  var to = msgMail_(l.email);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { sent: false, reason: 'no_lender_email', message: 'Lender not emailed — no email on file.' };
+  if (msgBlockedSender_(to)) return { sent: false, reason: 'blocked', message: 'Lender not emailed — that address is blocked.' };
+  if (props_().getProperty('MSG_PHASE_EMAIL') === '0') return { sent: false, reason: 'email_off', message: 'Lender not emailed — email is turned off.' };
+  var conn = msgConn_(u.id, 'email');
+  if (!conn || !msgOn_(conn.enabled) || !conn.sender || msgBlockedSender_(conn.sender)) return { sent: false, reason: 'no_mailbox', message: 'Lender not emailed — connect your mailbox.' };
+  var cfg = conn.config || {};
+  msgCapCheck_(u.id, cfg);
+  var subject = ('New lead assigned by ' + agent).slice(0, 150);
+  var body = msgLenderAssignBody_(l.name, agent, c, msgLenderNote_(c.id));
+  var full = msgWithSig_(u.id, body), secret = msgSecret_(conn);
+  var res = msgRelaySend_(conn, secret, { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: subject, text: full, html: msgHtml_(u.id, full) });
+  var row = msgLogRow_({ userId: u.id, clientId: c.id, campaignId: '', channel: 'email', method: 'email_connector', address: to, subject: subject, body: body, status: 'sent', extId: (res && res.id) || '', sentAt: nowIso_() });
+  msgActivity_(ctx, c, 'email', 'sent', subject, body);
+  var copy = msgMail_(u.email), copied = false;   // the agent's copy ("CC")
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(copy) || msgBlockedSender_(copy)) copy = msgMail_(conn.sender);
+  if (copy && copy !== to && !msgBlockedSender_(copy)) {
+    try {
+      var cfull = 'Copy of the email sent to ' + (l.name || to) + ' <' + to + '>:\n\n' + full;
+      msgRelaySend_(conn, secret, { to: copy, from: conn.sender, fromName: cfg.fromName || '', subject: 'Copy: ' + subject, text: cfull, html: msgHtml_(u.id, cfull) });
+      copied = true;
+    } catch (e) { console.warn('lender email copy: ' + (e && e.message)); }
+  }
+  audit_('msg_lender_emailed', '', '', { clientId: c.id, lenderId: l.id });
+  return { sent: true, to: to, copied: copied, logId: row.id, message: 'Lender emailed.' };
+}
+
 /** Editor check after the "Default signature + DRE" update: re-syncs the company lenders (fills Mike Berrios's NMLS on every
     agent's copy) and logs each active user's default signature lines (name / phone / email / DRE#). Changes no signature. */
 function checkDefaultSignatures() {

@@ -33,6 +33,10 @@ function myRoles() { if (!S.user) return []; if (S.user.role === 'admin') return
 function isDual() { return !!S.tcApi && myRoles().length > 1; }
 function activeRole() { var r = myRoles(); return r.indexOf(S.asRole) >= 0 ? S.asRole : r[0]; }
 function isTC() { return !!S.tcApi && activeRole() === 'tc'; }
+function dreDigits(v) { var d = String(v || '').replace(/\D/g, '').slice(0, 10); return d.length >= 5 && d.length < 8 ? ('00000000' + d).slice(-8) : d; }
+function needsDre(roles) { return !roles || roles.indexOf('agent') >= 0 || roles.indexOf('admin') >= 0; }
+/* DRE # is saved with its own call (setUserDre) after create/update; an older backend without it is skipped. */
+function saveDre(userId, dre) { return api('setUserDre', { userId: userId, dre: dre }).catch(function (e) { if (/unknown action/i.test(e.message || '')) return null; throw e; }); }
 function rolesOf(u) { if (!u) return []; if (u.role === 'admin') return ['admin']; return (u.roles && u.roles.length) ? u.roles : [u.role === 'tc' ? 'tc' : 'agent']; }
 function roleLabel(u) { var r = rolesOf(u); if (r[0] === 'admin') return 'Admin'; return r.map(function (x) { return x === 'tc' ? 'Transaction Coordinator' : 'Agent'; }).join(' · '); }
 function setRole(r) { S.asRole = r; sessionStorage.setItem('tc_role', r); S.scope = 'personal'; S.filter = ''; S.dash = null; S.txn = null; S.crm = null; if (location.hash && location.hash !== '#/') location.hash = '#/'; else route(); }
@@ -1904,6 +1908,7 @@ function usersView() {
       qs('#nu').onclick = function () {
         var m = modal('<h2>' + (S.tcApi ? 'Add User' : 'Add Agent') + '</h2><div id="ae"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="af" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="al" maxlength="50" required></div>' +
           '<div class="f w2"><label>Email (their login) *</label><input type="email" id="am" autocapitalize="none" required></div><div class="f"><label>Phone *</label><input type="tel" id="ap" inputmode="tel" placeholder="000-000-0000" required></div>' +
+          '<div class="f"><label>DRE # *</label><input id="aDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
           '<div class="f"><label>Split % <small>agent share of gross</small></label><input id="aSp" inputmode="decimal" value="90" placeholder="90"></div><div class="f"><label>Annual cap ($)</label><input id="aCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="aCapN" maxlength="240" placeholder="Optional"></div>' +
           '<p class="sub" style="grid-column:1/-1;margin:0">90 means 90% agent / 10% brokerage, the Enrique Esparza example. Leave cap blank when there is no annual cap.</p>' +
           (S.tcApi ? rolePicker(['agent'], !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="ab">Create User</button></div>');
@@ -1916,13 +1921,16 @@ function usersView() {
           if (!ne && phoneDigits(qs('#ap', m).value).length !== 10) ne = 'Enter a 10-digit phone number (000-000-0000).';
           var roles = S.tcApi ? pickedRoles(m) : null;
           if (!ne && roles && !roles.length) ne = 'Choose at least one role.';
+          var dre = dreDigits(qs('#aDre', m).value);
+          if (!ne && needsDre(roles) && dre.length !== 8) ne = 'Enter the 8-digit DRE #.';
+          if (!ne && dre && dre.length !== 8) ne = 'Enter the 8-digit DRE #.';
           var spRaw = qs('#aSp', m).value.trim(), capRaw = qs('#aCap', m).value.trim();
           if (!ne && spRaw !== '' && !(Number(spRaw) >= 0 && Number(spRaw) <= 100)) ne = 'Split % is from 0 to 100.';
           if (!ne && capRaw !== '' && !(Number(String(capRaw).replace(/[$,\s]/g, '')) >= 0)) ne = 'Cap is a dollar amount, or leave it blank.';
           if (ne) { qs('#ae', m).innerHTML = '<div class="err">' + h(ne) + '</div>'; return; }
           var body = { firstName: fn, lastName: ln, name: fn + ' ' + ln /* older backends */, username: em, email: em, phone: qs('#ap', m).value.trim(), splitPct: spRaw, capAmount: capRaw, capNote: qs('#aCapN', m).value.trim() };
           if (roles) body.roles = roles; else body.role = 'agent';
-          api('createUser', body).then(function (r) {
+          api('createUser', body).then(function (r) { return dre ? saveDre(r.user.id, dre).then(function () { return r; }, function (e) { toast('User added, but the DRE # was not saved: ' + e.message, 1); return r; }) : r; }).then(function (r) {
             qs('.box', m).innerHTML = '<h2>' + (S.tcApi ? h(roleLabel(r.user)) + ' added' : 'Agent Added') + '</h2><p>Tell <b>' + h(uName(r.user)) + '</b> to open ' + h(location.origin + location.pathname) + ', tap <b>First Time or Forgot Password?</b> and enter <b>' + h(r.user.username) + '</b>. A code is emailed to them to set their own password.' + (S.tcApi ? ' Their roles are already set and they can’t change them.' : '') + '</p>' +
               (r.tempPassword /* older backend (before v1.2) */ ? '<div class="ok">Temporary password (shown once): <b style="font-family:monospace;font-size:16px">' + h(r.tempPassword) + '</b></div>' : '') + '<div class="actions"><button class="btn" id="dn">Done</button></div>';
             qs('#dn', m).onclick = function () { m.close(); usersView(); };
@@ -1936,10 +1944,13 @@ function usersView() {
         var canRoles = S.tcApi && !u.owner && u.id !== S.user.id && (rolesOf(u)[0] !== 'admin' || S.user.owner);
         var m = modal('<h2>Edit User</h2><p class="sub">' + h(u.email || u.username) + '</p><div id="ee"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="ef" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="el" maxlength="50" required></div>' +
           '<div class="f"><label>Phone *</label><input type="tel" id="ep" inputmode="tel" placeholder="000-000-0000" required></div>' +
+          '<div class="f"><label>DRE #</label><input id="eDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
           '<div class="f"><label>Split %</label><input id="eSp" inputmode="decimal" placeholder="e.g. 90"></div><div class="f"><label>Annual cap ($)</label><input id="eCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="eCapN" maxlength="240"></div>' +
           '<p class="sub" style="grid-column:1/-1;margin:0">Leave split blank to keep what is already saved. 90 / 10 is the Enrique Esparza example.</p>' +
           (canRoles ? rolePicker(rolesOf(u), !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="eb">Save</button></div>');
         qs('#ef', m).value = nm.f; qs('#el', m).value = nm.l; qs('#ep', m).value = u.phone || '';
+        var dre0 = null;   // null = this backend has no DRE yet (field stays optional)
+        api('getUserDres', {}).then(function (r) { dre0 = (r && r.dres && r.dres[u.id]) || ''; if (!qs('#eDre', m).value) qs('#eDre', m).value = dre0; }).catch(function () {});
         if (canRoles) wireRolePicker(m);
         qs('#eb', m).onclick = function () {
           var fn = qs('#ef', m).value.trim(), ln = qs('#el', m).value.trim(), ne = nameErr(fn, ln), roles = canRoles ? pickedRoles(m) : null;
@@ -1948,10 +1959,15 @@ function usersView() {
           var spRaw = qs('#eSp', m).value.trim(), capRaw = qs('#eCap', m).value.trim();
           if (!ne && spRaw !== '' && !(Number(spRaw) >= 0 && Number(spRaw) <= 100)) ne = 'Split % is from 0 to 100.';
           if (!ne && capRaw !== '' && !(Number(String(capRaw).replace(/[$,\s]/g, '')) >= 0)) ne = 'Cap is a dollar amount, or leave it blank.';
+          var dre = dreDigits(qs('#eDre', m).value);
+          if (!ne && dre && dre.length !== 8) ne = 'Enter the 8-digit DRE #.';
+          if (!ne && dre0 !== null && !dre && needsDre(roles || rolesOf(u))) ne = 'Enter the DRE #.';
           if (ne) { qs('#ee', m).innerHTML = '<div class="err">' + h(ne) + '</div>'; return; }
           var body = { userId: u.id, firstName: fn, lastName: ln, phone: qs('#ep', m).value.trim() };
           if (roles && roles.join() !== rolesOf(u).join()) body.roles = roles;
           api('updateUser', body).then(function (r) {
+            return dre0 !== null && dre !== dre0 ? saveDre(u.id, dre).then(function () { return r; }) : r;
+          }).then(function (r) {
             if (spRaw === '') return r;
             return api('setAgentSplit', { userId: u.id, splitPct: spRaw, capAmount: capRaw, capNote: qs('#eCapN', m).value.trim() }).then(function () { return r; }, function (e) {
               if (/unknown action/i.test(e.message || '')) return r;
@@ -2449,7 +2465,7 @@ function clientForm(c, d, linked, curLender) {
     if (isNew) client.note = v('#cfN');
     var b = qs('#cfB', m); b.disabled = true;
     var p = { client: client, allowDuplicate: !!allowDup }; if (!isNew) p.id = c.id; if (qs('#cfO', m)) p.ownerId = qs('#cfO', m).value;
-    api('crmSaveClient', p).then(function (r) { m.close(); toast(isNew ? 'Client added.' : 'Saved.'); S.crm = null; if (isNew) location.hash = '#/crm/c/' + r.id; else { page.keepScroll = true; clientView(c.id); } })
+    api('crmSaveClient', p).then(function (r) { m.close(); var le = r && r.lenderEmail; toast((isNew ? 'Client added.' : 'Saved.') + (le ? ' ' + (le.sent ? 'Lender emailed.' : (le.message || 'Lender not emailed.')) : '')); S.crm = null; if (isNew) location.hash = '#/crm/c/' + r.id; else { page.keepScroll = true; clientView(c.id); } })
       .catch(function (e) {
         b.disabled = false;
         qs('#ce', m).innerHTML = '<div class="err">' + h(e.message) + (e.code === 'DUPLICATE' ? ' <button type="button" class="link" id="cfDup">Save Anyway</button>' : '') + '</div>';
