@@ -52,6 +52,7 @@
   function fieldsFor(c, x, ch) { var f = L().person(c, x), a = agentFields(ch), k; for (k in a) f[k] = a[k]; return f; }
   function sigLines() { var sg = boot && boot.signature, e = (sg && sg.email) || {}; return [e.name, e.title, e.phone, e.email, e.dre ? 'DRE# ' + e.dre : '', e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
   function withSig(text) { var l = sigLines(), t = String(text || '').replace(/\s+$/, ''); return l ? t + (/[,:]$/.test(t) ? '\n' : '\n\n') + l : t; }
+  function smsText(text) { return L().smsBrand ? L().smsBrand(text) : text; }
   function langPref() { try { return localStorage.getItem('tcMsgLang') === 'es' ? 'es' : 'en'; } catch (e) { return 'en'; } }
   function setLang(v) { try { localStorage.setItem('tcMsgLang', v); } catch (e) { } }
   function langSeg(id) { var l = langPref(); return '<div class="seg msg-lang" id="' + id + '" role="group" aria-label="Language"><button type="button" data-lang="en" class="' + (l === 'en' ? 'on' : '') + '">English</button><button type="button" data-lang="es" class="' + (l === 'es' ? 'on' : '') + '">Español</button></div>'; }
@@ -210,9 +211,9 @@
       var body = L().fill(qs('#msgBody', box).value, fields, det);
       var sub = L().fill(qs('#msgSub', box).value, fields, det);
       var blocked = opted(ch);
-      var text = blocked ? ('Opted out of ' + (ch === 'sms' ? 'text' : 'email')) : ((ch === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text ? (ch === 'email' ? withSig(body.text) : body.text) : 'Your message appears here.'));
+      var text = blocked ? ('Opted out of ' + (ch === 'sms' ? 'text' : 'email')) : ((ch === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text ? (ch === 'email' ? withSig(body.text) : smsText(body.text)) : 'Your message appears here.'));
       qs('#msgPrev', box).textContent = text;
-      var g = L().gsm(body.text);
+      var g = L().gsm(ch === 'sms' && body.text ? smsText(body.text) : body.text);
       qs('#msgMet', box).textContent = blocked ? '' : (ch === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : (via === 'email_connector' ? 'From ' + boot.connectors.email.sender + ' · Signature and unsubscribe link added' : 'Connect your business mailbox to send email'));
       qs('#msgSubWrap', box).style.display = ch === 'email' ? '' : 'none';
       var need = (ch === 'sms' ? extra().smsConsent : extra().emailConsent) !== 'yes';
@@ -674,9 +675,9 @@
       var fields = sampleFields();
       var body = L().fill(c.body, fields, c.fallbacks);
       var sub = L().fill(c.subject, fields, c.fallbacks);
-      var shown = (c.channel === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text ? (c.channel === 'email' ? withSig(body.text) : body.text) : '');
+      var shown = (c.channel === 'email' && sub.text ? sub.text + '\n\n' : '') + (body.text ? (c.channel === 'email' ? withSig(body.text) : smsText(body.text)) : '');
       qs('#cPrev').textContent = shown.trim() ? shown : 'Your message appears here.';
-      var g = L().gsm(body.text);
+      var g = L().gsm(c.channel === 'sms' && body.text ? smsText(body.text) : body.text);
       qs('#cMet').textContent = c.channel === 'sms' ? (g.chars + ' characters · ' + g.encoding + ' · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments')) : '';
       qs('#cfw').style.display = body.missing.indexOf('company') >= 0 ? '' : 'none';
       var people = peopleOf();
@@ -916,9 +917,9 @@
         qs('#bkWho', m).textContent = (picked.length ? picked.length + ' checked client' + (picked.length === 1 ? '' : 's') : 'No clients checked') + (groups.length ? ' + ' + groups.length + ' group' + (groups.length === 1 ? '' : 's') : '') + ' · ' + list.length + ' total';
         detailInputs(m, 'bkD', L().detailKeys(sub + '\n' + body), vals, paint);
         var f = L().fill(body, fields(), vals), fs = L().fill(sub, fields(), vals);
-        var shown = ch === 'email' ? (fs.text ? fs.text + '\n\n' : '') + withSig(f.text) : f.text;
+        var shown = ch === 'email' ? (fs.text ? fs.text + '\n\n' : '') + withSig(f.text) : smsText(f.text);
         qs('#bkP', m).textContent = body.trim() ? shown : 'Your message appears here.';
-        if (ch === 'sms') { var g = L().gsm(f.text); qs('#bkM', m).textContent = g.chars + ' characters · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments'); }
+        if (ch === 'sms') { var g = L().gsm(smsText(f.text)); qs('#bkM', m).textContent = g.chars + ' characters · ' + g.segments + (g.segments === 1 ? ' segment' : ' segments'); }
         else qs('#bkM', m).textContent = 'From ' + boot.connectors.email.sender + ' · Unsubscribe link added · daily limit applies';
         qs('#bkGo', m).disabled = !list.length || !body.trim() || (ch === 'email' && !sub.trim()) || !count;
       }

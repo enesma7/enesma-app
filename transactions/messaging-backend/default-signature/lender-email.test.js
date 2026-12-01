@@ -45,9 +45,14 @@ assert.strictEqual(r.lenderEmail.message, 'Lender emailed.');
 assert.strictEqual(sent[0].to, 'berriosteam@ihfloans.com');
 assert.strictEqual(sent[0].from, 'enrique@enesmabroker.com');
 assert.strictEqual(sent[0].subject, 'New lead assigned by Enrique Esparza');
-assert.strictEqual(sent[0].text, 'Hi Mike,\n\nA lead has been assigned to you by Enrique Esparza.\n\nClient: Ana Lopez\nPhone: 909-555-0000\nEmail: ana@example.com\nType: Buyer\nNotes: Pre-approval needed, wants FHA\n\nEnrique Esparza\n909-555-1234\nenrique@enesmabroker.com');
+var lenderBody = 'Hi Mike,\n\nA lead has been assigned to you by Enrique Esparza.\n\nClient: Ana Lopez\nPhone: 909-555-0000\nEmail: ana@example.com\nType: Buyer\nNotes: Pre-approval needed, wants FHA\n\nEnrique Esparza\n909-555-1234\nenrique@enesmabroker.com';
+assert.ok(sent[0].text.indexOf(lenderBody) === 0, sent[0].text);
+assert.ok(/\nENESMA Realty\nUnsubscribe: https:\/\//.test(sent[0].text), sent[0].text);
 assert.ok(!sent.some(function (m) { return /^Copy:/.test(m.subject); }));
-assert.ok(!/Unsubscribe|Haven Ave/.test(sent[0].text));
+assert.ok(!/Haven Ave/.test(sent[0].text));
+assert.ok(sent[0].html && /logo-gold\.png/.test(sent[0].html) && />Unsubscribe<\/a>/.test(sent[0].html), sent[0].html);
+assert.strictEqual(sent[0].html.split('Enrique Esparza').length, 3, 'name in the body and signature only, not a third footer line');
+assert.ok(sent[0].html.indexOf('—') < 0);
 assert.strictEqual(logs.length, 1); assert.strictEqual(logs[0].clientId, 'K1'); assert.strictEqual(logs[0].address, 'berriosteam@ihfloans.com');
 assert.ok(/^Email sent: New lead assigned by Enrique Esparza/.test(notes[notes.length - 1].text));
 // 2. Unchanged re-save (same lender, or lenderId not sent): no email.
