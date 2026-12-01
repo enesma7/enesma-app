@@ -125,13 +125,7 @@
   // does not have to be a public file. Older backends: the static copy.
   function cdaFormBytes(A) {
     var f = (A.S.pingData && A.S.pingData.features) || [];
-    var fromStatic = function () {
-      return fetch('../forms/cda.pdf', { cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error('Could not open the CDA form.');
-        return r.arrayBuffer();
-      });
-    };
-    if (f.indexOf('hub_files') < 0) return fromStatic();
+    if (f.indexOf('hub_files') < 0) return Promise.reject(new Error('Could not open the CDA form. Please refresh the page.'));
     return A.api('hubFile', { key: 'cda' }).then(function (d) {
       var bin = atob(d.base64), bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
