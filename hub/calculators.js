@@ -101,7 +101,7 @@ function build(){const d=gather(),date=new Date().toLocaleDateString("en-US",{ye
 <div><div style="font:700 11px Inter;letter-spacing:.14em;text-transform:uppercase">Results</div><div class="key"><div class="k">${esc(d.key)}</div><div class="v ${d.neg?"neg":""}">${esc(d.val)}</div><div class="n">${esc(d.note)}</div></div>
 <div class="kp">${d.kpis.map(k=>`<div><div class="k">${esc(k[0])}</div><div class="v">${esc(k[1])}</div><div class="s">${esc(k[2])}</div></div>`).join("")}</div>
 <div style="margin-top:10px">${d.rows.map(r=>`<div class="rw ${esc(r[2])}"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("")}</div></div></div></div>
-<div class="ft">ENESMA Realty | DRE# 01926362 | Estimates only, not a guarantee.</div>`;
+<div class="ft">ENESMA Realty | DRE# 02452262 | Estimates only, not a guarantee.</div>`;
  document.body.appendChild(el);
  const bd=el.querySelector("#er-bd");let s=1;el.style.setProperty("--s",s);
  while(bd.scrollHeight>1056-84-40-14&&s>.6){s-=.03;el.style.setProperty("--s",s)}
@@ -226,7 +226,7 @@ function build(){const d=gather(),date=new Date().toLocaleDateString("en-US",{ye
 <div><div style="font:700 11px Inter;letter-spacing:.14em;text-transform:uppercase">Results</div><div class="key"><div class="k">${esc(d.key)}</div><div class="v ${d.neg?"neg":""}">${esc(d.val)}</div><div class="n">${esc(d.note)}</div></div>
 <div class="kp">${d.kpis.map(k=>`<div><div class="k">${esc(k[0])}</div><div class="v">${esc(k[1])}</div><div class="s">${esc(k[2])}</div></div>`).join("")}</div>
 <div style="margin-top:10px">${d.rows.map(r=>`<div class="rw ${esc(r[2])}"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("")}</div></div></div></div>
-<div class="ft">ENESMA Realty | DRE# 01926362 | Estimates only, not a guarantee.</div>`;
+<div class="ft">ENESMA Realty | DRE# 02452262 | Estimates only, not a guarantee.</div>`;
  document.body.appendChild(el);
  const bd=el.querySelector("#er-bd");let s=1;el.style.setProperty("--s",s);
  while(bd.scrollHeight>1056-84-40-14&&s>.6){s-=.03;el.style.setProperty("--s",s)}
@@ -339,7 +339,7 @@ function build(){const d=gather(),date=new Date().toLocaleDateString("en-US",{ye
 <div><div style="font:700 11px Inter;letter-spacing:.14em;text-transform:uppercase">Results</div><div class="key"><div class="k">${esc(d.key)}</div><div class="v ${d.neg?"neg":""}">${esc(d.val)}</div><div class="n">${esc(d.note)}</div></div>
 <div class="kp">${d.kpis.map(k=>`<div><div class="k">${esc(k[0])}</div><div class="v">${esc(k[1])}</div><div class="s">${esc(k[2])}</div></div>`).join("")}</div>
 <div style="margin-top:10px">${d.rows.map(r=>`<div class="rw ${esc(r[2])}"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("")}</div></div></div></div>
-<div class="ft">ENESMA Realty | DRE# 01926362 | Estimates only, not a guarantee.</div>`;
+<div class="ft">ENESMA Realty | DRE# 02452262 | Estimates only, not a guarantee.</div>`;
  document.body.appendChild(el);
  const bd=el.querySelector("#er-bd");let s=1;el.style.setProperty("--s",s);
  while(bd.scrollHeight>1056-84-40-14&&s>.6){s-=.03;el.style.setProperty("--s",s)}
@@ -456,7 +456,7 @@ function build(){const d=gather(),date=new Date().toLocaleDateString("en-US",{ye
 <div><div style="font:700 11px Inter;letter-spacing:.14em;text-transform:uppercase">Results</div><div class="key"><div class="k">${esc(d.key)}</div><div class="v ${d.neg?"neg":""}">${esc(d.val)}</div><div class="n">${esc(d.note)}</div></div>
 <div class="kp">${d.kpis.map(k=>`<div><div class="k">${esc(k[0])}</div><div class="v">${esc(k[1])}</div><div class="s">${esc(k[2])}</div></div>`).join("")}</div>
 <div style="margin-top:10px">${d.rows.map(r=>`<div class="rw ${esc(r[2])}"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("")}</div></div></div></div>
-<div class="ft">ENESMA Realty | DRE# 01926362 | Estimates only, not a guarantee.</div>`;
+<div class="ft">ENESMA Realty | DRE# 02452262 | Estimates only, not a guarantee.</div>`;
  document.body.appendChild(el);
  const bd=el.querySelector("#er-bd");let s=1;el.style.setProperty("--s",s);
  while(bd.scrollHeight>1056-84-40-14&&s>.6){s-=.03;el.style.setProperty("--s",s)}
