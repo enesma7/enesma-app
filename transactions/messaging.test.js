@@ -55,7 +55,8 @@ assert.strictEqual(L.fill('Hi {{first_name}} {{signature}}', { first_name: 'Sam'
 assert.strictEqual(L.fill('Hi {{first_name}} {{signature}}', { first_name: 'Sam', signature: '' }, {}).ok, true);
 assert.deepStrictEqual(Array.from(L.fill('See {{property_address}}', {}, {}).missing), ['property_address']);
 assert.deepStrictEqual(Array.from(L.detailKeys('{{property_address}} {{first_name}} {{open_house_time}} {{property_address}}')), ['property_address', 'open_house_time']);
-assert.ok(L.footer('u', 'Alex Agent').indexOf('Alex Agent\nENESMA Realty\n8311 Haven Ave') > 0);   // brokerage name, no DRE #
+assert.ok(L.footer('u', 'Alex Agent').indexOf('Alex Agent\nENESMA Realty\nUnsubscribe: u') > 0);   // brokerage name, no DRE #
+assert.ok(!/Haven Ave|Rancho Cucamonga/.test(L.footer('u', 'Alex Agent')));   // no office address
 assert.ok(ui.indexOf('Opt out') >= 0);
 assert.ok(app.indexOf('TCMsg.prefetch(id)') >= 0);
 assert.ok(ui.indexOf('Counting…') >= 0);

@@ -219,7 +219,7 @@
     return { encoding: uni ? 'Unicode' : 'GSM-7', chars: units, segments: seg };
   }
   function footer(unsub, agentName) {
-    return '\n\n—\n' + (agentName ? agentName + '\n' : '') + OFFICE.name + '\n' + OFFICE.address + '\nUnsubscribe: ' + (unsub || '');
+    return '\n\n—\n' + (agentName ? agentName + '\n' : '') + OFFICE.name + '\nUnsubscribe: ' + (unsub || '');
   }
   function hasTag(c, tag) {
     var want = String(tag || '').toLowerCase();
