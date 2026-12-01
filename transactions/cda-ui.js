@@ -121,13 +121,28 @@
     });
   }
 
+  // The blank CDA form comes from the TC API (hubFile, signed-in only) when the backend offers it, so the form
+  // does not have to be a public file. Older backends: the static copy.
+  function cdaFormBytes(A) {
+    var f = (A.S.pingData && A.S.pingData.features) || [];
+    var fromStatic = function () {
+      return fetch('../forms/cda.pdf', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('Could not open the CDA form.');
+        return r.arrayBuffer();
+      });
+    };
+    if (f.indexOf('hub_files') < 0) return fromStatic();
+    return A.api('hubFile', { key: 'cda' }).then(function (d) {
+      var bin = atob(d.base64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }, function () { throw new Error('Could not open the CDA form.'); });
+  }
+
   function fillPdf(header, lines) {
     var A = app();
     var fields = M.pdfFields(header, lines);
-    return fetch('../forms/cda.pdf', { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) throw new Error('Could not open the CDA form.');
-      return r.arrayBuffer();
-    }).then(function (buf) {
+    return cdaFormBytes(A).then(function (buf) {
       return A.loadPdfLib().then(function (Lib) { return Lib.PDFDocument.load(buf); });
     }).then(function (doc) {
       var form = doc.getForm();
