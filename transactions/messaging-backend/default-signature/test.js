@@ -39,7 +39,7 @@ function lines(id) { return g.msgSigLines_(g.msgSignature_(id)); }
 // 1. Full data: name / phone / email / DRE# (leading zero restored), no ENESMA name, no office address.
 assert.strictEqual(lines('U1'), 'Enrique Esparza\n909-555-1234\nenrique@enesmabroker.com\nDRE# 01926362');
 assert.ok(!/ENESMA Realty|Haven Ave/.test(lines('U1')));
-assert.strictEqual(g.msgSignature_('U1').text, '- Enrique Esparza');
+assert.strictEqual(g.msgSignature_('U1').text, '- Enrique Esparza, ENESMA Realty');   // brokerage name, no DRE #
 assert.strictEqual(g.msgSigPub_('U1').saved, false);
 assert.strictEqual(g.msgSigPub_('U1').defaults.email.dre, '01926362');   // Signatures page prefill
 var sample1 = lines('U1'), sample3 = lines('U3');
