@@ -17,13 +17,13 @@ assert.ok(uiSrc.indexOf('Standard per-transaction admin fee') < 0);
 assert.ok(uiSrc.indexOf('M.adminFeeNote(l.note)') >= 0, 'admin fee mail-to uses the office-address note');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 assert.ok(html.indexOf('cda-math.js?v=11') >= 0);
-assert.ok(html.indexOf('cda-ui.js?v=17') >= 0);
+assert.ok(html.indexOf('cda-ui.js?v=18') >= 0);
 assert.ok(html.indexOf('mock.js') < 0, 'demo data is lazy-loaded, not in index.html');
 assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=34'") >= 0, 'app.js loads mock.js v34 in demo mode');
 assert.ok(html.indexOf('app.js?v=66') >= 0);
 assert.ok(html.indexOf('app.css?v=55') >= 0);
 assert.ok(html.indexOf('cda-math.js?v=10') < 0);
-assert.ok(html.indexOf('cda-ui.js?v=16') < 0);
+assert.ok(html.indexOf('cda-ui.js?v=17') < 0);
 assert.ok(html.indexOf('mock.js?v=32') < 0);
 assert.ok(html.indexOf('app.js?v=57') < 0);
 assert.ok(html.indexOf('app.css?v=52') < 0);
@@ -375,3 +375,6 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     });
   });
 }).catch(function (e) { console.error(e); process.exit(1); });
+// The blank CDA form is fetched through the signed-in TC API (hubFile) when the backend offers 'hub_files'.
+assert.ok(uiSrc.indexOf("A.api('hubFile', { key: 'cda' })") >= 0, 'CDA form comes from hubFile');
+assert.ok(uiSrc.indexOf("indexOf('hub_files')") >= 0, 'hubFile only when the backend pings hub_files');
