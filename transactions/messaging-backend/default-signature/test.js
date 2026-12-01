@@ -91,15 +91,19 @@ assert.strictEqual(bare[0][8], 'dre'); assert.strictEqual(bare[1][8], '01234567'
 assert.strictEqual(JSON.parse(JSON.stringify(g.MSG_ACTIONS.getUserDres({ user: users[0], role: 'admin', body: {} }))).dres.U3, '01234567');
 console.log('default-signature tests: all passed');
 console.log('U1 default:\n' + sample1 + '\n\nU2 (no DRE, before saving):\n' + 'Lilia Amador\n909-555-2222\nlilia@example.com' + '\n\nU3 (no phone):\n' + sample3);
-// 10. Client footer: agent name, brokerage name (logo in HTML), unsubscribe (masked link in HTML); no office address or DRE #.
+// 10. Client footer: no repeated name or dash line; logo sits under the DRE# inside the signature, then masked Unsubscribe.
 (function () {
   var ft = g.msgFooter_('https://x.test/u', 'U1');
-  assert.ok(/\n—\nEnrique Esparza\nENESMA Realty\nUnsubscribe: https:\/\/x\.test\/u$/.test(ft), ft);
-  assert.ok(!/Haven Ave|Rancho|DRE/.test(ft));
+  assert.strictEqual(ft, '\nENESMA Realty\nUnsubscribe: https://x.test/u');
+  assert.ok(!/Haven Ave|Rancho|DRE|—|Enrique/.test(ft));
   var html = g.msgHtml_('U1', g.msgWithSig_('U1', 'Hi') + ft);
-  assert.ok(/<img src="https:\/\/app\.enesmarealty\.com\/hub\/assets\/logo-gold\.png"[^>]*alt="ENESMA Realty"[^>]*><a href="https:\/\/x\.test\/u"[^>]*>Unsubscribe<\/a><\/div>$/.test(html), html);
+  assert.ok(/<div style="border-left:3px solid #D5BE87[^"]*">[\s\S]*<img src="https:\/\/app\.enesmarealty\.com\/hub\/assets\/logo-gold\.png"[^>]*alt="ENESMA Realty"[^>]*margin:8px 0 6px 0"><a href="https:\/\/x\.test\/u"[^>]*>Unsubscribe<\/a><\/div><\/div>$/.test(html), html);
+  assert.ok(html.indexOf('</div><img') < 0, 'logo is inside the signature box, not after it');
+  assert.ok(html.indexOf('—') < 0 && html.split('Enrique Esparza').length === 2, 'agent name appears once, no dash line');
   assert.ok(!/Haven Ave|Rancho|Unsubscribe:|>https:\/\/x\.test/.test(html));
   assert.ok(typeof g.MSG_ACTIONS.msgUnsubscribe === 'function');   // old links keep working
   assert.ok(!/Haven Ave|Rancho/.test(g.msgSignature_('U2').text));
+  assert.strictEqual(g.msgSmsBrand_('Hi Maria'), 'Hi Maria\nENESMA Realty');
+  assert.strictEqual(g.msgSmsBrand_('- Enrique Esparza, ENESMA Realty'), '- Enrique Esparza, ENESMA Realty');
 })();
 console.log('footer ok');

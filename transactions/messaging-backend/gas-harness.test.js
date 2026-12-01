@@ -224,7 +224,7 @@ call(agentTok, { action: 'msgSaveClient', clientId: 'C2', extra: { smsOptOut: fa
 
 var logged = call(agentTok, { action: 'msgLog', clientId: 'C2', channel: 'sms', body: 'Hi {{first_name}}', confirmed: true });
 assert.strictEqual(logged.ok, true, logged.error);
-assert.strictEqual(logged.data.log.body, 'Hi Riley');
+assert.strictEqual(logged.data.log.body, 'Hi Riley\nENESMA Realty');
 assert.ok(sandbox.all_('CRM_Notes').some(function (n) { return n.clientId === 'C2' && /^Phone Text\n/.test(n.text); }));
 
 var unconfirmed = failCall(agentTok, { action: 'msgLog', clientId: 'C2', channel: 'sms', body: 'Hi', confirmed: false });
@@ -308,7 +308,7 @@ assert.strictEqual(grouped.data.rows[0].id, 'CQ');
 assert.strictEqual(grouped.data.excludedCount, 0);
 var named = call(adminTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'Hi {{firstName}}', groupIds: ['QA Group'] });
 assert.strictEqual(named.data.rows.length, 1);
-assert.strictEqual(named.data.rows[0].body, 'Hi Only');
+assert.strictEqual(named.data.rows[0].body, 'Hi Only\nENESMA Realty');
 var counted = call(adminTok, { action: 'msgPreview', channel: 'sms', bulk: true, countsOnly: true, body: 'Hi {{first_name}}', groupIds: ['GQ'] });
 assert.strictEqual(counted.ok, true, counted.error);
 assert.strictEqual(counted.data.count, 1);
@@ -407,18 +407,20 @@ sandbox.update_('Users', sandbox.get_('Users', 'U2'), { phone: '(951) 555-0100' 
 sandbox.CTX.cache = {};
 var sms = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: false, body: 'Hi {{first_name}}, this is {{agent_name}} at {{agent_phone}}. {{signature}}', includeIds: ['C2'], groupIds: ['G1'] });
 assert.strictEqual(sms.ok, true, sms.error);
-assert.ok(/this is .+ at 951-555-0100\. - U2$/.test(sms.data.rows[0].body), sms.data.rows[0].body);   // default text sign-off = name only (V28)
+assert.ok(/this is .+ at 951-555-0100\. - U2, ENESMA Realty$/.test(sms.data.rows[0].body), sms.data.rows[0].body);   // default text sign-off includes typed brokerage name
 var em = call(agentTok, { action: 'msgPreview', channel: 'email', bulk: true, subject: 'Hi', body: 'Hello {{first_name}},\n\nBest regards,', groupIds: ['G1'] });
 assert.strictEqual(em.ok, true, em.error);
 var eb = em.data.rows[0].body;
 assert.ok(eb.indexOf('Best regards,\n' + sandbox.msgUserName_('U2') + '\n951-555-0100\nagent@enesmarealty.com') >= 0, eb);
 assert.ok(eb.indexOf('agent@enesmarealty.com') < eb.indexOf('Unsubscribe:'), 'signature sits above the unsubscribe footer');
-assert.ok(eb.indexOf('ENESMA Realty') < 0, 'no brokerage name in client email');
-assert.ok(eb.indexOf('—\n' + sandbox.msgUserName_('U2') + '\nENESMA Realty\nUnsubscribe: ') > 0, eb);
+assert.ok(eb.indexOf('\nENESMA Realty\nUnsubscribe: ') > 0, eb);
+assert.ok(eb.indexOf('—\n') < 0, 'no dash + name footer line');
+var afterMail = eb.slice(eb.indexOf('agent@enesmarealty.com') + 'agent@enesmarealty.com'.length);
+assert.ok(afterMail.indexOf(sandbox.msgUserName_('U2')) < 0, 'footer does not repeat the agent name: ' + eb);
 var missingDetail = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'See {{property_address}}', groupIds: ['G1'] });
 assert.deepStrictEqual(Array.from(missingDetail.data.rows[0].missing), ['property_address']);
 var withDetail = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'See {{property_address}}', fallbacks: { property_address: '12 Oak St' }, groupIds: ['G1'] });
-assert.strictEqual(withDetail.data.rows[0].body, 'See 12 Oak St');
+assert.strictEqual(withDetail.data.rows[0].body, 'See 12 Oak St\nENESMA Realty');
 
 // Signature save: limits, image checks, Drive link, HTML email
 assert.ok(/60 characters/.test(failCall(agentTok, { action: 'msgSaveSignature', email: {}, text: 'x'.repeat(61) }).message));
@@ -433,13 +435,13 @@ assert.ok(/^https:\/\/lh3\.googleusercontent\.com\/d\/FILE1$/.test(sigSave.data.
 assert.strictEqual(driveFiles.FILE1.shared, true);
 assert.strictEqual(sigSave.data.signature.text, '- Alex Agent, 951-555-0100');
 var sms2 = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'Hi {{first_name}} {{signature}}', groupIds: ['G1'] });
-assert.strictEqual(sms2.data.rows[0].body, 'Hi Riley - Alex Agent, 951-555-0100');
+assert.strictEqual(sms2.data.rows[0].body, 'Hi Riley - Alex Agent, 951-555-0100\nENESMA Realty');
 var sigSave2 = call(agentTok, { action: 'msgSaveSignature', email: { name: 'Alex Agent' }, text: '', image: { mime: 'image/png', data: png.toString('base64') } });
 assert.strictEqual(driveFiles.FILE1.trashed, true, 'old image goes to Drive trash (soft)');
 var sms3 = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'Hi {{first_name}} {{signature}}', groupIds: ['G1'] });
-assert.strictEqual(sms3.data.rows[0].body, 'Hi Riley', 'empty text signature leaves no trailing space');
+assert.strictEqual(sms3.data.rows[0].body, 'Hi Riley\nENESMA Realty', 'empty text signature still gets the typed brokerage name');
 call(agentTok, { action: 'msgSaveSignature', email: { name: 'Alex Agent', phone: '951-555-0100', email: 'agent@enesmarealty.com' }, text: '- Alex Agent, 951-555-0100' });
-var html = sandbox.msgHtml_('U2', 'Hello <b>,\n\nBest regards,\nAlex Agent\n951-555-0100\nagent@enesmarealty.com\n\n—\nUnsubscribe: https://x.test/#/unsub/abc');
+var html = sandbox.msgHtml_('U2', 'Hello <b>,\n\nBest regards,\nAlex Agent\n951-555-0100\nagent@enesmarealty.com' + sandbox.msgFooter_('https://x.test/#/unsub/abc', 'U2'));
 assert.ok(html.indexOf('&lt;b&gt;') >= 0 && html.indexOf('<img src="https://lh3.googleusercontent.com/d/FILE2"') >= 0 && html.indexOf('<a href="https://x.test/#/unsub/abc"') >= 0, html);
 props.MSG_RELAY_HTML = '1';
 fetches.length = 0;

@@ -123,6 +123,7 @@
       var subject = L.fill(b.subject || '', fields, b.fallbacks || {});
       if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
       if (!body.text.trim()) fail('Write a message first.');
+      if (channel === 'sms') body.text = L.smsBrand(body.text);
       var address = channel === 'email' ? L.normEmail(c.email) : L.e164(c.phone);
       if (!address) fail(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
       return { c: c, x: x, body: body, subject: subject, address: address };
@@ -159,6 +160,7 @@
       var subject = L.fill(b.subject || '', fields, b.fallbacks || {});
       if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
       if (!body.text.trim()) fail('Write a message first.');
+      if (channel === 'sms') body.text = L.smsBrand(body.text);
       var address = channel === 'email' ? L.normEmail(c.email) : L.e164(c.phone);
       if (!address) fail(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
       var row = log({ userId: u.id, clientId: c.id, campaignId: '', channel: channel, method: 'native_device', address: address, subject: subject.text, body: body.text, status: 'user_confirmed_sent', sentAt: deps.now() });
@@ -202,7 +204,7 @@
         var fields = fieldsFor(u, p.client, p.extra, body.channel === 'email' ? 'email' : 'sms');
         var msg = L.fill(body.body || '', fields, fb);
         var sub = L.fill(body.subject || '', fields, fb);
-        var text = (body.channel === 'email' ? withSig(u, msg.text) : msg.text) + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address), agentName(u)) : '');
+        var text = (body.channel === 'email' ? withSig(u, msg.text) : L.smsBrand(msg.text)) + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address), agentName(u)) : '');
         return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(body.channel === 'email' ? sub.missing : []), ok: msg.ok && (body.channel !== 'email' || !body.subject || sub.ok) };
       });
       return { rows: rows, excluded: pack.excluded.slice(0, 20), excludedCount: pack.excluded.length, gsm: L.gsm((rows[0] && rows[0].body) || body.body || '') };
