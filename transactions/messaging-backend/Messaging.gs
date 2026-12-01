@@ -172,8 +172,8 @@ function msgFill_(text, fields, fb) {
   out = out.replace(/[ \t]+$/, '');
   return { text: out, missing: missing, ok: !missing.length && out.indexOf('{{') < 0 };
 }
-/* Client-facing footer: the sending agent's CRM name, the brokerage name (no DRE #), office address, unsubscribe. */
-function msgFooter_(url, userId) { var who = userId ? msgUserName_(userId) : ''; return '\n\n—\n' + (who ? who + '\n' : '') + MSG_OFFICE_.name + '\n' + MSG_OFFICE_.address + '\nUnsubscribe: ' + (url || ''); }
+/* Client-facing footer: the sending agent's CRM name, the brokerage name (no DRE #, no office address), unsubscribe link. */
+function msgFooter_(url, userId) { var who = userId ? msgUserName_(userId) : ''; return '\n\n—\n' + (who ? who + '\n' : '') + MSG_OFFICE_.name + '\nUnsubscribe: ' + (url || ''); }
 function msgGsm_(text) {
   var s = String(text || ''), uni = /[^\n\r\t\x20-\x7e]/.test(s), n = s.length;
   var seg = uni ? (n <= 70 ? (n ? 1 : 0) : Math.ceil(n / 67)) : (n <= 160 ? (n ? 1 : 0) : Math.ceil(n / 153));
@@ -878,8 +878,8 @@ function msgHtml_(userId, text) {
   var sig = msgSignature_(userId), lines = msgSigLines_(sig), i = lines ? text.lastIndexOf(lines) : -1;
   function br(x) { return msgEsc_(x).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#555">$1</a>'); }
   var html = i >= 0 ? br(text.slice(0, i)) + msgSigHtml_(sig) + br(text.slice(i + lines.length)) : br(text);
-  var brand = msgEsc_(MSG_OFFICE_.name) + '<br>' + msgEsc_(MSG_OFFICE_.address), k = html.lastIndexOf(brand);   // footer: logo in place of the brokerage name
-  if (k >= 0) html = html.slice(0, k) + '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:6px 0 6px -3px">' + msgEsc_(MSG_OFFICE_.address) + html.slice(k + brand.length);
+  var brand = '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>Unsubscribe: <a href="', k = html.lastIndexOf(brand), m = k >= 0 ? /^(https:\/\/[^"<\s]+)" style="color:#555">[^<]*<\/a>$/.exec(html.slice(k + brand.length)) : null;   // footer: logo + masked unsubscribe link
+  if (m) html = html.slice(0, k) + '<br>' + '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:6px 0 6px -3px">' + '<a href="' + m[1] + '" style="font-size:12px;color:#888888;text-decoration:underline">Unsubscribe</a>';
   return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + html + '</div>';
 }
 

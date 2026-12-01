@@ -91,3 +91,15 @@ assert.strictEqual(bare[0][8], 'dre'); assert.strictEqual(bare[1][8], '01234567'
 assert.strictEqual(JSON.parse(JSON.stringify(g.MSG_ACTIONS.getUserDres({ user: users[0], role: 'admin', body: {} }))).dres.U3, '01234567');
 console.log('default-signature tests: all passed');
 console.log('U1 default:\n' + sample1 + '\n\nU2 (no DRE, before saving):\n' + 'Lilia Amador\n909-555-2222\nlilia@example.com' + '\n\nU3 (no phone):\n' + sample3);
+// 10. Client footer: agent name, brokerage name (logo in HTML), unsubscribe (masked link in HTML); no office address or DRE #.
+(function () {
+  var ft = g.msgFooter_('https://x.test/u', 'U1');
+  assert.ok(/\n—\nEnrique Esparza\nENESMA Realty\nUnsubscribe: https:\/\/x\.test\/u$/.test(ft), ft);
+  assert.ok(!/Haven Ave|Rancho|DRE/.test(ft));
+  var html = g.msgHtml_('U1', g.msgWithSig_('U1', 'Hi') + ft);
+  assert.ok(/<img src="https:\/\/app\.enesmarealty\.com\/hub\/assets\/logo-gold\.png"[^>]*alt="ENESMA Realty"[^>]*><a href="https:\/\/x\.test\/u"[^>]*>Unsubscribe<\/a><\/div>$/.test(html), html);
+  assert.ok(!/Haven Ave|Rancho|Unsubscribe:|>https:\/\/x\.test/.test(html));
+  assert.ok(typeof g.MSG_ACTIONS.msgUnsubscribe === 'function');   // old links keep working
+  assert.ok(!/Haven Ave|Rancho/.test(g.msgSignature_('U2').text));
+})();
+console.log('footer ok');

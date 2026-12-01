@@ -414,7 +414,7 @@ var eb = em.data.rows[0].body;
 assert.ok(eb.indexOf('Best regards,\n' + sandbox.msgUserName_('U2') + '\n951-555-0100\nagent@enesmarealty.com') >= 0, eb);
 assert.ok(eb.indexOf('agent@enesmarealty.com') < eb.indexOf('Unsubscribe:'), 'signature sits above the unsubscribe footer');
 assert.ok(eb.indexOf('ENESMA Realty') < 0, 'no brokerage name in client email');
-assert.ok(eb.indexOf('—\n' + sandbox.msgUserName_('U2') + '\nENESMA Realty\n8311 Haven Ave #150, Rancho Cucamonga, CA 91730\nUnsubscribe: ') > 0, eb);
+assert.ok(eb.indexOf('—\n' + sandbox.msgUserName_('U2') + '\nENESMA Realty\nUnsubscribe: ') > 0, eb);
 var missingDetail = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'See {{property_address}}', groupIds: ['G1'] });
 assert.deepStrictEqual(Array.from(missingDetail.data.rows[0].missing), ['property_address']);
 var withDetail = call(agentTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'See {{property_address}}', fallbacks: { property_address: '12 Oak St' }, groupIds: ['G1'] });
