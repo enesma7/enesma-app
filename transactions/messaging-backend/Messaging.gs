@@ -172,8 +172,15 @@ function msgFill_(text, fields, fb) {
   out = out.replace(/[ \t]+$/, '');
   return { text: out, missing: missing, ok: !missing.length && out.indexOf('{{') < 0 };
 }
-/* Client-facing footer: the sending agent's CRM name, the brokerage name (no DRE #, no office address), unsubscribe link. */
-function msgFooter_(url, userId) { var who = userId ? msgUserName_(userId) : ''; return '\n\n—\n' + (who ? who + '\n' : '') + MSG_OFFICE_.name + '\nUnsubscribe: ' + (url || ''); }
+/* Client-facing footer: the brokerage name (no agent name — that comes from the signature; no DRE #, no office address) and the unsubscribe link. Unused 2nd argument kept for older callers. */
+function msgFooter_(url, userId) { return '\n' + MSG_OFFICE_.name + '\nUnsubscribe: ' + (url || ''); }
+/* SMS sign-off: typed "ENESMA Realty" only (no image). Added once when the body does not already end with it. */
+function msgSmsBrand_(text) {
+  var t = String(text == null ? '' : text).replace(/\s+$/, ''), brand = MSG_OFFICE_.name;
+  if (!t) return t;
+  var re = new RegExp('(?:^|[\\s,])' + brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+  return re.test(t) ? t : t + '\n' + brand;
+}
 function msgGsm_(text) {
   var s = String(text || ''), uni = /[^\n\r\t\x20-\x7e]/.test(s), n = s.length;
   var seg = uni ? (n <= 70 ? (n ? 1 : 0) : Math.ceil(n / 67)) : (n <= 160 ? (n ? 1 : 0) : Math.ceil(n / 153));
@@ -273,6 +280,7 @@ function msgDirect_(ctx, channel) {
   var subject = msgFill_(b.subject || '', fields, b.fallbacks || {});
   if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail_('Fill in every blank before sending.');
   if (!String(body.text).trim()) fail_('Write a message first.');
+  if (channel === 'sms') body.text = msgSmsBrand_(body.text);
   var address = channel === 'email' ? msgMail_(c.email) : msgE164_(c.phone);
   if (!address) fail_(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
   if (msgSuppressed_(ctx.user.id, channel, address)) fail_(channel === 'email' ? 'This person is opted out of email.' : 'This person is opted out of text.');
@@ -415,7 +423,7 @@ MSG_ACTIONS.msgPreview = function (ctx) {
     var fields = msgFields_(ctx.user.id, p.client, p.extra, b.channel === 'email' ? 'email' : 'sms');
     var msg = msgFill_(b.body || '', fields, fb);
     var sub = msgFill_(b.subject || '', fields, fb);
-    var text = (b.channel === 'email' ? msgWithSig_(ctx.user.id, msg.text) : msg.text) + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address), ctx.user.id) : '');
+    var text = (b.channel === 'email' ? msgWithSig_(ctx.user.id, msg.text) : msgSmsBrand_(msg.text)) + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address), ctx.user.id) : '');
     return { id: p.id, name: p.name, address: p.address, subject: sub.text, body: text, missing: msg.missing.concat(b.channel === 'email' ? sub.missing : []), ok: msg.ok && (b.channel !== 'email' || !b.subject || sub.ok) };
   });
   return { rows: rows, excluded: pack.excluded.slice(0, 20), excludedCount: pack.excluded.length, gsm: msgGsm_((rows[0] && rows[0].body) || b.body || '') };
@@ -569,6 +577,7 @@ MSG_ACTIONS.msgTestConnector = function (ctx) {
     to = msgMail_(ctx.body.to || ctx.user.email);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) fail_('Check the test email address.');
     var testText = msgWithSig_(ctx.user.id, 'This is a test from the ENESMA Transaction Center. Your mailbox is connected, and this is how your signature looks.');
+    try { testText += msgFooter_(msgUnsubUrl_(ctx, to), ctx.user.id); } catch (e1) { testText += msgFooter_('https://app.enesmarealty.com/transactions/#/unsub/', ctx.user.id); }
     msgRelaySend_(c, sec, { to: to, from: c.sender, fromName: (c.config && c.config.fromName) || '', subject: 'ENESMA mailbox test', text: testText, html: msgHtml_(ctx.user.id, testText) });
   }
   update_('MsgConnectors', c, { status: 'tested', verifiedAt: nowIso_() });
@@ -878,8 +887,13 @@ function msgHtml_(userId, text) {
   var sig = msgSignature_(userId), lines = msgSigLines_(sig), i = lines ? text.lastIndexOf(lines) : -1;
   function br(x) { return msgEsc_(x).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#555">$1</a>'); }
   var html = i >= 0 ? br(text.slice(0, i)) + msgSigHtml_(sig) + br(text.slice(i + lines.length)) : br(text);
-  var brand = '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>Unsubscribe: <a href="', k = html.lastIndexOf(brand), m = k >= 0 ? /^(https:\/\/[^"<\s]+)" style="color:#555">[^<]*<\/a>$/.exec(html.slice(k + brand.length)) : null;   // footer: logo + masked unsubscribe link
-  if (m) html = html.slice(0, k) + '<br>' + '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:6px 0 6px -3px">' + '<a href="' + m[1] + '" style="font-size:12px;color:#888888;text-decoration:underline">Unsubscribe</a>';
+  var brand = '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>Unsubscribe: <a href="', k = html.lastIndexOf(brand), m = k >= 0 ? /^(https:\/\/[^"<\s]+)" style="color:#555">[^<]*<\/a>$/.exec(html.slice(k + brand.length)) : null;   // footer: logo under the DRE# / signature, then masked Unsubscribe
+  if (m) {
+    var logo = '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:8px 0 6px 0">';
+    var unsub = '<a href="' + m[1] + '" style="font-size:12px;color:#888888;text-decoration:underline">Unsubscribe</a>';
+    var before = html.slice(0, k);
+    html = before.slice(-6) === '</div>' ? before.slice(0, -6) + logo + unsub + '</div>' : before + logo + unsub;
+  }
   return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + html + '</div>';
 }
 
@@ -1278,7 +1292,10 @@ function msgLenderAssignEmail_(ctx, c, lenderId) {
   msgCapCheck_(u.id, cfg);
   var subject = ('New lead assigned by ' + agent).slice(0, 150);
   var body = msgLenderAssignBody_(l.name, agent, c, msgLenderNote_(c.id));
-  var full = msgWithSig_(u.id, body), secret = msgSecret_(conn);
+  var unsub = '';
+  try { unsub = msgUnsubUrl_(ctx, to); } catch (e1) { unsub = ''; }
+  if (!unsub) unsub = 'https://app.enesmarealty.com/transactions/#/unsub/';
+  var full = msgWithSig_(u.id, body) + msgFooter_(unsub, u.id), secret = msgSecret_(conn);
   var cc = msgMail_(u.email);   // the agent, CC'd on the same email
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cc) || msgBlockedSender_(cc)) cc = msgMail_(conn.sender);
   if (!cc || cc === to || msgBlockedSender_(cc)) cc = '';

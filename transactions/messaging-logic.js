@@ -219,7 +219,14 @@
     return { encoding: uni ? 'Unicode' : 'GSM-7', chars: units, segments: seg };
   }
   function footer(unsub, agentName) {
-    return '\n\n—\n' + (agentName ? agentName + '\n' : '') + OFFICE.name + '\nUnsubscribe: ' + (unsub || '');
+    return '\n' + OFFICE.name + '\nUnsubscribe: ' + (unsub || '');
+  }
+  /* SMS sign-off: typed "ENESMA Realty" only (no image). Added once when the body does not already end with it. */
+  function smsBrand(text) {
+    var t = String(text == null ? '' : text).replace(/\s+$/, ''), brand = OFFICE.name;
+    if (!t) return t;
+    var re = new RegExp('(?:^|[\\s,])' + brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+    return re.test(t) ? t : t + '\n' + brand;
   }
   function hasTag(c, tag) {
     var want = String(tag || '').toLowerCase();
@@ -273,6 +280,6 @@
     OFFICE: OFFICE, PROVIDERS: PROVIDERS, sha256: sha256, hex: hex, hmac: hmac, b64url: b64url,
     seal: seal, openSeal: openSeal, signToken: signToken, readToken: readToken,
     digits: digits, e164: e164, normEmail: normEmail, smsLink: smsLink, mailLink: mailLink,
-    person: person, fill: fill, DETAILS: DETAILS, detailKeys: detailKeys, gsm: gsm, footer: footer, eligible: eligible
+    person: person, fill: fill, DETAILS: DETAILS, detailKeys: detailKeys, gsm: gsm, footer: footer, smsBrand: smsBrand, eligible: eligible
   };
 })(typeof window !== 'undefined' ? window : globalThis);
