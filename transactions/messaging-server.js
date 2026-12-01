@@ -63,7 +63,7 @@
     function fmtPhone(p) { var d = String(p || '').replace(/\D/g, ''); if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1); return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : String(p || ''); }
     function sigOf(u) {
       var def = { name: agentName(u), title: '', phone: fmtPhone(u.phone), email: deps.userEmail ? deps.userEmail(u) : (u.email || ''), dre: String(u.dre || '').replace(/\D/g, ''), website: '' };
-      var dt = def.name ? ('- ' + def.name).slice(0, 60) : '';
+      var dt = def.name ? ('- ' + def.name + ', ENESMA Realty').slice(0, 60) : '';
       var row = (store.signatures || {})[u.id];
       return { email: row ? row.email : def, text: row ? row.text : dt, imageUrl: row ? (row.imageUrl || '') : '', saved: !!row, defaults: { email: def, text: dt } };
     }

@@ -20,6 +20,8 @@ var MSG_READ_ACTIONS = { msgBoot: true, msgClient: true, msgPreview: true, msgCa
 var MSG_TOKENS_ = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
 var MSG_OPTIONAL_TOKENS_ = { signature: 1 };
 var MSG_OFFICE_ = { name: 'ENESMA Realty', address: '8311 Haven Ave #150, Rancho Cucamonga, CA 91730' };
+/* Footer logo for the HTML part (gold reads on light and dark mode); the plain-text part and SMS keep the words "ENESMA Realty". */
+var MSG_LOGO_URL_ = 'https://app.enesmarealty.com/hub/assets/logo-gold.png';
 var MSG_CANON_ = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName', 'to', 'subject', 'text', 'password'];
 
 (function msgBootTables_() {
@@ -170,8 +172,8 @@ function msgFill_(text, fields, fb) {
   out = out.replace(/[ \t]+$/, '');
   return { text: out, missing: missing, ok: !missing.length && out.indexOf('{{') < 0 };
 }
-/* Client-facing footer: the sending agent's CRM name (no brokerage name until the DRE license is issued), office address, unsubscribe. */
-function msgFooter_(url, userId) { var who = userId ? msgUserName_(userId) : ''; return '\n\n—\n' + (who ? who + '\n' : '') + MSG_OFFICE_.address + '\nUnsubscribe: ' + (url || ''); }
+/* Client-facing footer: the sending agent's CRM name, the brokerage name (no DRE #), office address, unsubscribe. */
+function msgFooter_(url, userId) { var who = userId ? msgUserName_(userId) : ''; return '\n\n—\n' + (who ? who + '\n' : '') + MSG_OFFICE_.name + '\n' + MSG_OFFICE_.address + '\nUnsubscribe: ' + (url || ''); }
 function msgGsm_(text) {
   var s = String(text || ''), uni = /[^\n\r\t\x20-\x7e]/.test(s), n = s.length;
   var seg = uni ? (n <= 70 ? (n ? 1 : 0) : Math.ceil(n / 67)) : (n <= 160 ? (n ? 1 : 0) : Math.ceil(n / 153));
@@ -724,10 +726,10 @@ function msgFmtPhone_(p) {
   return d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : crmLine_(p).slice(0, 40);
 }
 function msgUnq_(v) { var s = String(v == null ? '' : v); return /^'[=+\-@]/.test(s) ? s.slice(1) : s; }
-/* Default text sign-off: the agent's name only (texts stay short). Unused 2nd argument kept for older callers. */
+/* Default text sign-off: the agent's name and the brokerage name, no DRE # (texts stay short). Unused 2nd argument kept for older callers. */
 function msgDefaultTextSig_(name) {
   name = String(name || '').trim();
-  return name ? ('- ' + name).slice(0, 60) : '';
+  return name ? ('- ' + name + ', ' + MSG_OFFICE_.name).slice(0, 60) : '';
 }
 /* California DRE license: digits only. Sheets can drop the leading zero (01926362 -> 1926362), so 5-7 digits are padded to 8. */
 function msgCleanDre_(v) {
@@ -876,6 +878,8 @@ function msgHtml_(userId, text) {
   var sig = msgSignature_(userId), lines = msgSigLines_(sig), i = lines ? text.lastIndexOf(lines) : -1;
   function br(x) { return msgEsc_(x).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#555">$1</a>'); }
   var html = i >= 0 ? br(text.slice(0, i)) + msgSigHtml_(sig) + br(text.slice(i + lines.length)) : br(text);
+  var brand = msgEsc_(MSG_OFFICE_.name) + '<br>' + msgEsc_(MSG_OFFICE_.address), k = html.lastIndexOf(brand);   // footer: logo in place of the brokerage name
+  if (k >= 0) html = html.slice(0, k) + '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:6px 0 6px -3px">' + msgEsc_(MSG_OFFICE_.address) + html.slice(k + brand.length);
   return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + html + '</div>';
 }
 
