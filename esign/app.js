@@ -201,7 +201,7 @@
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
     if (r.name === 'new' && S.gmail && !S.gmail.connected) { S.section = 'envelopes'; S.afterConnect = location.hash; chrome(); return ROUTES.connect({ q: { blocked: '1' } }); }
     var fn = ROUTES[r.name || 'envelopes'] || ROUTES.envelopes;
-    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', documents: 'documents' }[r.name] || 'envelopes';
+    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
     chrome(); fn(r);
   }
   function loading(msg) { clear($app).appendChild(h('div', { class: 'loading' }, msg || 'Loading…')); }
@@ -223,7 +223,7 @@
     S.gmail = d.gmail || { connected: true, legacy: true };
     var to = S.afterLogin && !/login/.test(S.afterLogin) ? S.afterLogin : '#/';
     S.afterLogin = '';
-    if (S.gmail && !S.gmail.connected) { S.afterConnect = to; to = '#/connect'; }
+    if (S.gmail && !S.gmail.connected && !/^#\/intake/.test(to)) { S.afterConnect = to; to = '#/connect'; }
     go(to);
   }
   ROUTES.login = function () {
@@ -734,221 +734,8 @@
     }).catch(function (e) { fatal(e, ROUTES.templates); });
   };
 
-  /* ---------- onboarding tracker (admin) ---------- */
-  function inviteName(r) {
-    if (!r) return '';
-    var parts = [r.firstName || r.first, r.middleName || r.middle, r.lastName || r.last, r.suffix].filter(Boolean);
-    return parts.length ? parts.join(' ') : (r.name || '');
-  }
-  function onboardingLabel(e, hire, owner) {
-    var known = { invited: 'Invited', in_progress: 'In progress', owner_signed: 'Owner signed', completed: 'Completed', declined: 'Declined', pending_templates: 'Pending templates', awaiting_packet: 'Invited — awaiting packet' };
-    var given = e.onboardingStatus || e.inviteStatus || '';
-    if (!given && e.status && (known[e.status] || /pending templates|awaiting packet/i.test(String(e.status)))) given = e.status;
-    if (given && known[given]) return known[given];
-    if (given && /pending templates|awaiting packet|invited|in progress|owner signed|completed|declined/i.test(given)) return given;
-    var rs = e.recipients || [];
-    if (e.status === 'declined' || e.status === 'voided' || rs.some(function (r) { return r.status === 'declined'; })) return 'Declined';
-    if (e.status === 'completed') return 'Completed';
-    var ownerSigned = owner && (owner.status === 'signed' || owner.state === 'signed');
-    if (ownerSigned) return 'Owner signed';
-    var moved = rs.some(function (r) { return r.status === 'viewed' || r.status === 'signed' || r.viewedAt || r.signedAt; });
-    if (moved || e.status === 'finalizing') return 'In progress';
-    return 'Invited';
-  }
-  function fromEnvelope(e) {
-    var rs = (e.recipients || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
-    var owner = rs[0] || null;
-    var hire = rs.length > 1 ? rs[rs.length - 1] : owner;
-    var updated = e.updatedAt || e.completedAt || (hire && (hire.signedAt || hire.viewedAt || hire.declinedAt)) || e.sentAt || '';
-    return { id: e.id, name: inviteName(hire), email: (hire && hire.email) || '', status: onboardingLabel(e, hire, owner), invitedAt: e.invitedAt || e.sentAt || e.createdAt || '', updatedAt: updated };
-  }
-  function isOnboardingEnv(e) {
-    return /onboarding/i.test((e.name || '') + ' ' + (e.subject || '') + ' ' + (e.category || ''));
-  }
-  function normEmail(e) { return String(e || '').trim().toLowerCase(); }
-  function cleanPart(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
-  function unknownAction(err) { return !!(err && /unknown action/i.test(err.message || '')); }
-  function pendingKey() {
-    var u = S.user || {};
-    return 'es_onb_pending:' + (u.id || u.email || 'admin');
-  }
-  function readPending() {
-    try {
-      var rows = JSON.parse(localStorage.getItem(pendingKey()) || '[]');
-      return Array.isArray(rows) ? rows.filter(function (r) { return r && r.email && (r.name || r.firstName); }) : [];
-    } catch (e) { return []; }
-  }
-  function writePending(rows) {
-    try { localStorage.setItem(pendingKey(), JSON.stringify(rows)); } catch (e) { }
-  }
-  function forgetPending(email) {
-    writePending(readPending().filter(function (r) { return normEmail(r.email) !== normEmail(email); }));
-  }
-  /* Server list wins. Pending rows fill the gap when listOnboarding / envelopes do not have the invite yet. */
-  function mergeInvites(serverRows) {
-    var pending = readPending();
-    var keep = pending.filter(function (p) { return !serverRows.some(function (s) { return normEmail(s.email) === normEmail(p.email); }); });
-    if (keep.length !== pending.length) writePending(keep);
-    return keep.concat(serverRows);
-  }
-  function mapOnboardingList(d) {
-    var raw = (d && (d.invites || d.agents || d.rows)) || [];
-    return raw.map(function (r) {
-      return { id: r.envelopeId || r.id || '', name: inviteName(r), email: r.email || '', status: onboardingLabel(r, r, null), invitedAt: r.invitedAt || r.sentAt || r.createdAt || '', updatedAt: r.updatedAt || r.completedAt || '', firstName: r.firstName || r.first || '', middleName: r.middleName || r.middle || '', lastName: r.lastName || r.last || '', suffix: r.suffix || '', splitPct: r.splitPct == null ? '' : r.splitPct, capAmount: r.capAmount == null ? '' : r.capAmount };
-    });
-  }
-  function fetchServerRows() {
-    return api('listOnboarding').then(mapOnboardingList, function (e) {
-      if (e.code === 'AUTH') throw e;
-      return api('listEnvelopes', { scope: 'all' }).then(function (d) {
-        return (d.envelopes || []).filter(isOnboardingEnv).map(fromEnvelope);
-      });
-    });
-  }
-  function rememberInvite(person, status) {
-    var now = new Date().toISOString();
-    var row = { id: '', local: true, firstName: person.firstName, middleName: person.middleName, lastName: person.lastName, suffix: person.suffix, name: inviteName(person), email: person.email, status: status, inviteStatus: status === 'Pending templates' ? 'pending_templates' : 'awaiting_packet', invitedAt: now, updatedAt: now, splitPct: person.splitPct, capAmount: person.capAmount };
-    var rows = readPending().filter(function (r) { return normEmail(r.email) !== normEmail(person.email); });
-    rows.unshift(row);
-    writePending(rows);
-    return row;
-  }
-  function rowFromApi(data, person) {
-    data = data || {};
-    if (data.envelope) return fromEnvelope(data.envelope);
-    var raw = data.invite || data.agent || data.row || data.onboarding || null;
-    if (raw && (raw.email || raw.firstName || raw.name || raw.lastName)) {
-      return { id: raw.envelopeId || raw.id || '', name: inviteName(raw) || inviteName(person), email: raw.email || person.email, status: onboardingLabel(raw, raw, null), invitedAt: raw.invitedAt || raw.sentAt || raw.createdAt || new Date().toISOString(), updatedAt: raw.updatedAt || raw.completedAt || raw.createdAt || new Date().toISOString(), firstName: raw.firstName || person.firstName, middleName: raw.middleName || person.middleName, lastName: raw.lastName || person.lastName, suffix: raw.suffix || person.suffix, splitPct: raw.splitPct == null ? person.splitPct : raw.splitPct, capAmount: raw.capAmount == null ? person.capAmount : raw.capAmount };
-    }
-    return { id: '', name: inviteName(person), email: person.email, status: 'Invited', invitedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-  }
-  function inviteToast(status, sentPacket) {
-    if (sentPacket) return 'Onboarding invite sent.';
-    if (status === 'Pending templates') return 'Invite saved. The packet waits until onboarding templates are ready.';
-    if (status === 'Invited — awaiting packet') return 'Invite saved. The onboarding packet has not been sent yet.';
-    return 'Invite saved.';
-  }
-  ROUTES.onboarding = function () {
-    if (!isAdmin()) { go('#/'); return; }
-    var state = { serverRows: [], rows: [], templates: [], loadError: '', noApi: false };
-    function packetStatus() { return state.templates.length ? 'Invited — awaiting packet' : 'Pending templates'; }
-    function hintText() {
-      var base = state.templates.length
-        ? 'This saves the agent on the list. The signing packet is not sent from this form yet.'
-        : 'Corporation onboarding templates are not ready yet. Invite agent still saves the name and email. No signing email is sent until the packet exists.';
-      if (state.noApi) base += ' Until the server can store invites, they stay on this device.';
-      return base;
-    }
-    function show(serverRows, opts) {
-      state.serverRows = serverRows || [];
-      state.rows = mergeInvites(state.serverRows);
-      paint();
-      if (opts && opts.scroll) {
-        var list = document.getElementById('ob-list');
-        if (list && list.scrollIntoView) list.scrollIntoView({ block: 'nearest' });
-      }
-    }
-    function paint() {
-      clear($app);
-      var rows = state.rows;
-      var first = h('input', { id: 'ob-first', type: 'text', autocomplete: 'off', maxlength: '80', required: true, 'aria-required': 'true' });
-      var middle = h('input', { id: 'ob-middle', type: 'text', autocomplete: 'off', maxlength: '80' });
-      var last = h('input', { id: 'ob-last', type: 'text', autocomplete: 'off', maxlength: '80', required: true, 'aria-required': 'true' });
-      var suffix = h('input', { id: 'ob-suffix', type: 'text', autocomplete: 'off', maxlength: '20', placeholder: 'Jr., Sr., III' });
-      var email = h('input', { id: 'ob-email', type: 'email', inputmode: 'email', autocomplete: 'off', maxlength: '120', required: true, 'aria-required': 'true', spellcheck: 'false' });
-      var split = h('input', { id: 'ob-split', type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '6', value: '90', 'aria-describedby': 'ob-split-hint' });
-      var cap = h('input', { id: 'ob-cap', type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '12', placeholder: 'Optional' });
-      var msg = h('div');
-      var btn = h('button', { id: 'ob-invite-btn', class: 'btn', type: 'submit' }, 'Invite Agent');
-      var form = h('form', { id: 'ob-form', novalidate: true, onsubmit: function (ev) { submitInvite(ev, { first: first, middle: middle, last: last, suffix: suffix, email: email, split: split, cap: cap, msg: msg, btn: btn }); } },
-        h('div', { class: 'ob-grid' },
-          h('div', { class: 'f' }, h('label', { for: 'ob-first' }, 'First name'), first),
-          h('div', { class: 'f' }, h('label', { for: 'ob-middle' }, 'Middle name (optional)'), middle),
-          h('div', { class: 'f' }, h('label', { for: 'ob-last' }, 'Last name'), last),
-          h('div', { class: 'f' }, h('label', { for: 'ob-suffix' }, 'Suffix (optional)'), suffix),
-          h('div', { class: 'f span2' }, h('label', { for: 'ob-email' }, 'Email'), email),
-          h('div', { class: 'f' }, h('label', { for: 'ob-split' }, 'Split %'), split, h('small', { id: 'ob-split-hint' }, 'Agent share of gross. 90 means 90% agent / 10% brokerage (Enrique Esparza).')),
-          h('div', { class: 'f' }, h('label', { for: 'ob-cap' }, 'Cap'), cap, h('small', null, 'Optional annual dollar cap. Leave blank when there is none.'))),
-        msg, h('div', { class: 'actions' }, btn));
-      var list = !rows.length
-        ? h('div', { id: 'ob-list', class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No One Invited Yet'), 'Enter a first name, last name, and email above, then choose Invite Agent.'))
-        : h('div', { id: 'ob-list', class: 'ob-wrap' }, h('table', { class: 'ob-table' }, h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Email'), h('th', null, 'Split'), h('th', null, 'Status'), h('th', null, 'Invited'), h('th', null, 'Last update'))), h('tbody', null, rows.map(function (r) {
-          var who = r.id ? h('a', { href: '#/envelope/' + encodeURIComponent(r.id) }, r.name || '—') : (r.name || '—');
-          var splitTxt = r.splitPct === '' || r.splitPct == null ? '—' : String(r.splitPct) + '%';
-          if (r.capAmount !== '' && r.capAmount != null) splitTxt += ' · cap $' + r.capAmount;
-          return h('tr', null, h('td', null, who), h('td', null, r.email || '—'), h('td', null, splitTxt), h('td', null, r.status || 'Invited'), h('td', null, fmt(r.invitedAt, false) || '—'), h('td', null, fmt(r.updatedAt, false) || '—'));
-        }))));
-      add($app, [h('span', { class: 'rule' }), h('h1', null, 'Onboarding'), h('p', { class: 'sub' }, 'Invite an agent, then track where each packet stands.'), testBar(), state.loadError ? errBox(state.loadError) : null,
-        h('div', { class: 'card ob-invite' }, h('h2', null, 'Invite an Agent'), h('p', { class: 'hint', style: { marginTop: '0' } }, hintText()), form),
-        h('h2', { id: 'ob-list-title', style: { marginTop: '22px' } }, 'Invited Agents'), list]);
-    }
-    async function postInvite(person) {
-      if (state.noApi) { var skip = new Error('no-invite-api'); skip.code = 'NO_API'; throw skip; }
-      var payload = { firstName: person.firstName, middleName: person.middleName, lastName: person.lastName, suffix: person.suffix, email: person.email, name: inviteName(person), splitPct: person.splitPct, capAmount: person.capAmount, capNote: '' };
-      var actions = ['inviteOnboarding', 'createOnboarding'];
-      var unknown = 0;
-      for (var i = 0; i < actions.length; i++) {
-        try { return await api(actions[i], payload); }
-        catch (err) {
-          if (err.code === 'AUTH') throw err;
-          if (unknownAction(err)) { unknown++; continue; }
-          if (/template/i.test(err.message || '')) { err.code = 'NO_TEMPLATE'; throw err; }
-          throw err;
-        }
-      }
-      if (unknown === actions.length) state.noApi = true;
-      var miss = new Error('no-invite-api'); miss.code = 'NO_API'; throw miss;
-    }
-    async function submitInvite(ev, f) {
-      ev.preventDefault(); clear(f.msg);
-      var splitRaw = cleanPart(f.split.value), capRaw = cleanPart(f.cap.value).replace(/[$,\s]/g, '');
-      var person = { firstName: cleanPart(f.first.value), middleName: cleanPart(f.middle.value), lastName: cleanPart(f.last.value), suffix: cleanPart(f.suffix.value), email: cleanPart(f.email.value), splitPct: splitRaw, capAmount: capRaw };
-      if (!person.firstName) { f.msg.appendChild(errBox('Enter a first name.')); f.first.focus(); return; }
-      if (!person.lastName) { f.msg.appendChild(errBox('Enter a last name.')); f.last.focus(); return; }
-      if (!emailOk(person.email)) { f.msg.appendChild(errBox('Enter a valid email.')); f.email.focus(); return; }
-      var splitN = Number(splitRaw);
-      if (splitRaw === '' || !isFinite(splitN) || splitN < 0 || splitN > 100) { f.msg.appendChild(errBox('Split % is the agent’s share of gross, from 0 to 100. 90 is 90% agent / 10% brokerage.')); f.split.focus(); return; }
-      if (capRaw !== '' && !(Number(capRaw) >= 0)) { f.msg.appendChild(errBox('Cap is an annual dollar amount, or leave it blank.')); f.cap.focus(); return; }
-      if (state.rows.some(function (r) { return normEmail(r.email) === normEmail(person.email); })) { f.msg.appendChild(errBox('That email is already on the invited list.')); f.email.focus(); return; }
-      busy(f.btn, true, 'Saving…');
-      try {
-        var data = null, mode = 'api';
-        try { data = await postInvite(person); }
-        catch (err) {
-          if (err.code !== 'NO_API' && err.code !== 'NO_TEMPLATE') throw err;
-          mode = 'local';
-        }
-        if (mode === 'local') {
-          var status = packetStatus();
-          rememberInvite(person, status);
-          show(state.serverRows, { scroll: true });
-          toast(inviteToast(status, false));
-          return;
-        }
-        var created = rowFromApi(data, person);
-        var serverRows = state.serverRows.slice();
-        try { serverRows = await fetchServerRows(); }
-        catch (e) { if (e.code === 'AUTH') throw e; }
-        var onServer = serverRows.some(function (r) { return normEmail(r.email) === normEmail(person.email); });
-        if (!onServer) {
-          if ((!created.status || created.status === 'Invited') && !created.id) created.status = packetStatus();
-          rememberInvite(person, created.status || packetStatus());
-        } else forgetPending(person.email);
-        show(serverRows, { scroll: true });
-        var shown = state.rows.filter(function (r) { return normEmail(r.email) === normEmail(person.email); })[0] || created;
-        toast(inviteToast(shown.status, !!(created.id) && !/pending templates|awaiting packet/i.test(shown.status || '')));
-      } catch (err) {
-        if (err.code === 'AUTH') return;
-        busy(f.btn, false);
-        f.msg.appendChild(errBox(err.message || 'Could not save the invite.'));
-      }
-    }
-    loading('Loading onboarding…');
-    Promise.all([
-      fetchServerRows().catch(function (e) { if (e.code === 'AUTH') throw e; state.loadError = e.message || 'Could not load invites.'; return []; }),
-      api('listTemplates').then(function (d) { return (d.templates || []).filter(function (t) { return t.category === 'onboarding'; }); }).catch(function (e) { if (e.code === 'AUTH') throw e; return []; })
-    ]).then(function (pair) { state.templates = pair[1]; show(pair[0]); }).catch(function (e) { fatal(e, ROUTES.onboarding); });
-  };
+  /* ---------- onboarding: see onboarding.js (window.ES_ONB) ---------- */
+  ROUTES.onboarding = function () { fatal(new Error('Onboarding did not load. Refresh the page.')); };
 
   /* ---------- documents ---------- */
   ROUTES.documents = function () {
@@ -984,7 +771,7 @@
     function newFolder() { promptBox('New Folder', 'Folder Name', '', 'Create').then(function (n) { if (n) api('saveFolder', { name: n }).then(function (r) { st.view = S.docView = r.folder.id; load(); }).catch(function (e) { toast(e.message); }); }); }
     var search = h('input', { type: 'search', placeholder: 'Search documents…', 'aria-label': 'Search Documents', oninput: function () { st.q = search.value; draw(); } });
     var scope = isAdmin() ? h('div', { class: 'seg' }, [['mine', 'Mine'], ['all', 'All Agents']].map(function (s) { return h('button', { type: 'button', class: st.scope === s[0] ? 'on' : '', onclick: function (e) { st.scope = S.docScope = s[0]; Array.prototype.forEach.call(e.currentTarget.parentNode.children, function (b) { b.className = ''; }); e.currentTarget.className = 'on'; load(); } }, s[1]); })) : null;
-    add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Documents'), h('p', { class: 'sub' }, 'Every completed packet, with its Certificate of Completion. Kept for 3 years, then deleted automatically.')), headAct),
+    add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Documents'), h('p', { class: 'sub' }, 'Every completed packet, with its Certificate of Completion. Kept for 7 years, then deleted automatically.')), headAct),
       h('div', { class: 'toolbar' }, search, scope), h('div', { class: 'split' }, side, listEl)]);
     load();
   };
@@ -1004,6 +791,7 @@
     function doneView(justSigned, all) {
       var dl = h('button', { class: 'btn red', type: 'button', onclick: function () { busy(dl, true, 'Preparing…'); api('signDownload', { token: token }).then(function (d) { busy(dl, false); downloadPdf(d.name + ' - Signed', d.pdf); }).catch(function (e) { busy(dl, false); toast(e.message); }); } }, 'Download Signed PDF');
       var dc = h('button', { class: 'btn ghost', type: 'button', onclick: function () { busy(dc, true, 'Preparing…'); api('signDownload', { token: token, certificate: true }).then(function (d) { busy(dc, false); downloadPdf(d.name + ' - Certificate', d.pdf); }).catch(function (e) { busy(dc, false); toast(e.message); }); } }, 'Certificate PDF');
+      if (X.welcome && window.ESAPP && window.ESAPP.welcome) return window.ESAPP.welcome(X, dl, dc, justSigned);
       if (X.completed) return hero('All signed', '“' + docFirst(X.envelope.name) + '” is complete. Download the signed copy and its Certificate of Completion.', h('div', { class: 'acts-row' }, dl, dc));
       hero(justSigned ? 'Thank you, ' + X.signer.name.split(' ')[0] + '!' : 'You already signed', all ? 'Everyone has signed. You’ll get an email with the signed PDF and Certificate of Completion in a minute or two.' : 'Your signature is saved. When everyone has signed, you’ll get an email with the final signed PDF.');
     }
@@ -1356,6 +1144,10 @@
       render();
     }).catch(function () { next(); });
   }
+  /* ---------- onboarding module hook (onboarding.js loads first and defines window.ES_ONB) ---------- */
+  window.ESAPP = { h: h, add: add, clear: clear, api: api, S: S, toast: toast, loading: loading, fatal: fatal, busy: busy, errBox: errBox, openModal: openModal, closeModal: closeModal,
+    ROUTES: ROUTES, go: go, fmt: fmt, isAdmin: isAdmin, testBar: testBar, b64FromBytes: b64FromBytes, bytesFromB64: bytesFromB64, readFile: readFile, $app: $app };
+  if (typeof window.ES_ONB === 'function') { try { window.ES_ONB(window.ESAPP); } catch (e) { console.error(e); } }
   /* ---------- boot ---------- */
   setTimeout(preloadSigFonts, 0);
   if (!handleOAuthReturn()) { if (!location.hash) history.replaceState(null, '', '#/'); tryHubSso(render); }
