@@ -8,14 +8,14 @@ function sheet(rows) { return { rows: rows, getLastRow: function () { return row
     setNumberFormat: function (f) { this.fmt = f; return this; }, setValue: function (v) { while (rows[r - 1].length < c) rows[r - 1].push(''); rows[r - 1][c - 1] = v; return this; } }; } }; }
 var users = [
   { id: 'U1', name: 'Enrique Esparza', email: 'enrique@enesmabroker.com', phone: '9095551234', active: '1', role: 'admin' },
-  { id: 'U2', name: 'Lilia Amador', email: 'lilia@example.com', phone: '(909) 555-2222', active: '1', role: 'agent' },     // no DRE anywhere
+  { id: 'U2', name: 'Test Agent', email: 'testagent@example.com', phone: '(909) 555-2222', active: '1', role: 'agent' },     // no DRE anywhere
   { id: 'U3', name: 'Pat Nophone', email: 'pat@example.com', phone: '', active: '1', role: 'agent' },                      // DRE in AgentProfiles only
   { id: 'U4', name: 'Sam Saved', email: 'sam@example.com', phone: '9095553333', active: '1', role: 'agent' }               // has a saved signature
 ];
 var sigs = [{ id: 'MG1', userId: 'U4', emailSig: { name: 'Sam S.', title: 'Realtor', phone: '909-555-3333', email: 'sam@example.com', website: 'sam.com' }, textSig: '- Sam', imageUrl: '' }];
 // Users tab: core columns + extra roster columns appended after them (photoUrl, dre). Sheets dropped Enrique's leading zero.
 var usersTab = [['id', 'username', 'name', 'email', 'phone', 'role', 'photoUrl', 'dre']].concat(users.map(function (u) { return [u.id, u.email, u.name, u.email, u.phone, u.role, '', u.id === 'U1' ? 1926362 : '']; }));
-var profilesTab = [['Email', 'DRE #', 'Bio'], ['PAT@example.com', '02022136', 'x']];
+var profilesTab = [['Email', 'DRE #', 'Bio'], ['PAT@example.com', '02000000', 'x']];
 var tabs = { Users: sheet(usersTab), AgentProfiles: sheet(profilesTab) };
 var lenders = [{ id: 'LCO_berrios_U1', ownerId: 'U1', name: 'Mike Berrios', company: 'Integrity Home Finance', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '', notes: 'Company lender (Agent Hub Partners). Team: Jorge Merlos 213-718-1696.', deleted: '' }];
 var updates = [], props = {};
@@ -44,9 +44,9 @@ assert.strictEqual(g.msgSigPub_('U1').saved, false);
 assert.strictEqual(g.msgSigPub_('U1').defaults.email.dre, '01926362');   // Signatures page prefill
 var sample1 = lines('U1'), sample3 = lines('U3');
 // 2. Missing DRE: no "DRE#" line at all.
-assert.strictEqual(lines('U2'), 'Lilia Amador\n909-555-2222\nlilia@example.com');
+assert.strictEqual(lines('U2'), 'Test Agent\n909-555-2222\ntestagent@example.com');
 // 3. Missing phone: phone line skipped; DRE found in AgentProfiles by email (case-insensitive).
-assert.strictEqual(lines('U3'), 'Pat Nophone\npat@example.com\nDRE# 02022136');
+assert.strictEqual(lines('U3'), 'Pat Nophone\npat@example.com\nDRE# 02000000');
 // 4. Saved signature untouched (no DRE line added, own text kept).
 assert.strictEqual(lines('U4'), 'Sam S.\nRealtor\n909-555-3333\nsam@example.com\nsam.com');
 assert.strictEqual(g.msgSignature_('U4').text, '- Sam');
@@ -62,9 +62,9 @@ assert.strictEqual(g.msgCleanDre_(''), '');
 g.msgReady_ = function () {};
 g.newId_ = function (p) { return p + '9'; };
 g.insert_ = function (t, o) { if (t === 'MsgSignatures') sigs.push(o); return o; };
-var saved = g.MSG_ACTIONS.msgSaveSignature({ user: { id: 'U2' }, body: { email: { name: 'Lilia Amador', phone: '909-555-2222', email: 'lilia@example.com', dre: '2022136' }, text: '- Lilia' } });
+var saved = g.MSG_ACTIONS.msgSaveSignature({ user: { id: 'U2' }, body: { email: { name: 'Test Agent', phone: '909-555-2222', email: 'testagent@example.com', dre: '2000000' }, text: '- Test' } });
 assert.strictEqual(saved.signature.saved, true);
-assert.strictEqual(lines('U2'), 'Lilia Amador\n909-555-2222\nlilia@example.com\nDRE# 02022136');
+assert.strictEqual(lines('U2'), 'Test Agent\n909-555-2222\ntestagent@example.com\nDRE# 02000000');
 assert.throws(function () { g.MSG_ACTIONS.msgSaveSignature({ user: { id: 'U2' }, body: { email: { dre: 'abc' }, text: '' } }); }, /DRE/);
 // 8. Company lender sync fills Mike Berrios's NMLS on an existing row (partners.json offline -> built-in copy).
 var r = g.msgSyncCompanyLenders_(true);
@@ -78,7 +78,7 @@ var adminCtx = { user: users[0], role: 'admin', body: { userId: 'U2', dre: '0209
 assert.deepStrictEqual(JSON.parse(JSON.stringify(g.MSG_ACTIONS.setUserDre(adminCtx))), { userId: 'U2', dre: '02099999' });
 assert.strictEqual(usersTab[2][7], '02099999');
 sigs.splice(1);   // drop U2's saved signature from step 7 so the default shows
-assert.strictEqual(lines('U2'), 'Lilia Amador\n909-555-2222\nlilia@example.com\nDRE# 02099999');
+assert.strictEqual(lines('U2'), 'Test Agent\n909-555-2222\ntestagent@example.com\nDRE# 02099999');
 assert.throws(function () { g.MSG_ACTIONS.setUserDre({ user: users[0], role: 'admin', body: { userId: 'U2', dre: '' } }); }, /Enter the DRE #/);   // required for agents
 assert.throws(function () { g.MSG_ACTIONS.setUserDre({ user: users[0], role: 'admin', body: { userId: 'U2', dre: '123' } }); }, /8-digit/);
 assert.throws(function () { g.MSG_ACTIONS.setUserDre({ user: users[1], role: 'agent', body: { userId: 'U2', dre: '02099999' } }); }, /Admins only/);
@@ -90,7 +90,7 @@ g.MSG_ACTIONS.setUserDre({ user: users[0], role: 'admin', body: { userId: 'U3', 
 assert.strictEqual(bare[0][8], 'dre'); assert.strictEqual(bare[1][8], '01234567'); assert.strictEqual(bare[1][5], 'agent');
 assert.strictEqual(JSON.parse(JSON.stringify(g.MSG_ACTIONS.getUserDres({ user: users[0], role: 'admin', body: {} }))).dres.U3, '01234567');
 console.log('default-signature tests: all passed');
-console.log('U1 default:\n' + sample1 + '\n\nU2 (no DRE, before saving):\n' + 'Lilia Amador\n909-555-2222\nlilia@example.com' + '\n\nU3 (no phone):\n' + sample3);
+console.log('U1 default:\n' + sample1 + '\n\nU2 (no DRE, before saving):\n' + 'Test Agent\n909-555-2222\ntestagent@example.com' + '\n\nU3 (no phone):\n' + sample3);
 // 10. Client footer: no repeated name or dash line; logo sits under the DRE# inside the signature, then masked Unsubscribe.
 (function () {
   var ft = g.msgFooter_('https://x.test/u', 'U1');

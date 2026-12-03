@@ -3,7 +3,7 @@
 'use strict';
 var assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
 var users = [{ id: 'U1', name: 'Enrique Esparza', email: 'enrique@enesmabroker.com', phone: '9095551234', active: '1', role: 'admin' },
-             { id: 'U2', name: 'Lilia Amador', email: 'lilia@enesmabroker.com', phone: '9095552222', active: '1', role: 'agent' }];
+             { id: 'U2', name: 'Test Agent', email: 'testagent@enesmabroker.com', phone: '9095552222', active: '1', role: 'agent' }];
 var clients = [{ id: 'K1', ownerId: 'U1', firstName: 'Ana', lastName: 'Lopez', phone: '9095550000', email: 'ana@example.com', type: 'buyer', lenderId: '' },
                { id: 'K2', ownerId: 'U2', firstName: 'Bo', lastName: '', phone: '', email: '', type: '', lenderId: '' }];
 var lenders = [{ id: 'LCO_berrios_U1', ownerId: 'U1', name: 'Mike Berrios', email: 'berriosteam@ihfloans.com', deleted: '' },
@@ -72,9 +72,9 @@ r = save('U2', 'K2', 'L8');
 assert.deepStrictEqual([r.id, r.lenderEmail.sent, r.lenderEmail.reason, r.lenderEmail.message], ['K2', false, 'no_mailbox', 'Lender not emailed — connect your mailbox.']);
 assert.strictEqual(sent.length, 2); assert.strictEqual(clients[1].lenderId, 'L8');
 // 6. Lender without an email: skipped with its own message; empty client lines are left out of the body.
-conns.U2 = { userId: 'U2', enabled: '1', sender: 'lilia@enesmabroker.com', config: {} };
+conns.U2 = { userId: 'U2', enabled: '1', sender: 'testagent@enesmabroker.com', config: {} };
 r = save('U2', 'K2', 'L9'); assert.strictEqual(r.lenderEmail.reason, 'no_lender_email'); assert.strictEqual(sent.length, 2);
-assert.strictEqual(g.msgLenderAssignBody_('Has Mail', 'Lilia Amador', clients[1], ''), 'Hi Has,\n\nA lead has been assigned to you by Lilia Amador.\n\nClient: Bo');
+assert.strictEqual(g.msgLenderAssignBody_('Has Mail', 'Test Agent', clients[1], ''), 'Hi Has,\n\nA lead has been assigned to you by Test Agent.\n\nClient: Bo');
 // 7. Relay failure never fails the save.
 g.msgRelaySend_ = function () { throw new Error('Mailbox rejected the login.'); };
 r = save('U2', 'K2', 'L8'); assert.strictEqual(r.id, 'K2'); assert.strictEqual(r.lenderEmail.sent, false); assert.ok(/^Lender not emailed — Mailbox rejected/.test(r.lenderEmail.message));
@@ -85,10 +85,10 @@ g.msgRelaySend_ = function (conn, pw, mail) { sent.push(mail); return { id: 'R' 
 var n0 = sent.length;
 users[1].email = 'enesma7@gmail.com'; clients[1].lenderId = '';
 r = save('U2', 'K2', 'L8'); assert.strictEqual(r.lenderEmail.sent, true); assert.strictEqual(sent.length, n0 + 1);
-assert.strictEqual(sent[n0].cc, 'lilia@enesmabroker.com'); assert.ok(sent.every(function (m) { return !/enesma7@gmail\.com/.test(String(m.cc || '') + m.to); }));
+assert.strictEqual(sent[n0].cc, 'testagent@enesmabroker.com'); assert.ok(sent.every(function (m) { return !/enesma7@gmail\.com/.test(String(m.cc || '') + m.to); }));
 users[1].email = 'has@mail.com'; conns.U2.sender = 'has@mail.com'; clients[1].lenderId = '';   // agent IS the lender: no CC
 r = save('U2', 'K2', 'L8'); assert.strictEqual(sent[n0 + 1].cc, ''); assert.strictEqual(r.lenderEmail.copied, false); assert.strictEqual(r.lenderEmail.cc, '');
-users[1].email = 'lilia@enesmabroker.com'; conns.U2.sender = 'lilia@enesmabroker.com';
+users[1].email = 'testagent@enesmabroker.com'; conns.U2.sender = 'testagent@enesmabroker.com';
 // 10. Relay accepted the lender but refused the CC: still sent, copied=false, no second email.
 g.msgRelaySend_ = function (conn, pw, mail) { sent.push(mail); return { id: 'R' + sent.length, cc: [] }; };
 clients[1].lenderId = ''; var n1 = sent.length;
