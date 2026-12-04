@@ -109,7 +109,7 @@ function obMail_(f, to, subject, html, text) {
 function obMailHtml_(heading, inner, logoSrc) {
   logoSrc = logoSrc || 'https://app.enesmarealty.com/hub/assets/logo-red.png';
   return '<div style="background:#000007;padding:28px 12px;font-family:Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;background:#FBFBFB;border-radius:14px;overflow:hidden">' +
-    '<div style="height:4px;background:#D5BE87;background-image:linear-gradient(90deg,#EAD59E,#D5BE87)"></div>' +
+    '<div style="height:4px;background:#D5BE87;background-image:linear-gradient(90deg, #EAD59E, #D5BE87)"></div>' +
     '<div style="padding:26px 28px 6px;text-align:center"><img src="' + logoSrc + '" width="200" alt="ENESMA Realty" style="width:200px;max-width:70%;height:auto;border:0"></div>' +
     '<div style="padding:6px 28px 28px;color:#000007;font-size:15px;line-height:1.55"><h2 style="font-size:19px;margin:10px 0 12px">' + heading + '</h2>' + inner +
     '<p style="font-size:12px;color:#5a5a60;margin-top:24px">ENESMA Realty · DRE# ' + OB.BROKER.corpDre + '</p></div></div></div>';
@@ -120,11 +120,13 @@ function obBrandBtn_(href, label, kind) {
   href = String(href || ''); label = obEsc_(label);
   var gold = kind === 'gold';
   var bg = gold ? '#D5BE87' : '#B5121B', fg = gold ? '#000007' : '#ffffff', stroke = gold ? '#C4A96A' : '#8E0E16';
+  var grad = gold ? 'linear-gradient(90deg, #EAD59E, #D5BE87)' : 'linear-gradient(90deg, #EF0207, #9A0007)';
+  var g1 = gold ? '#EAD59E' : '#EF0207', g2 = gold ? '#D5BE87' : '#9A0007';
   return '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0;width:100%"><tr><td align="center">' +
     '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;width:100%;max-width:360px"><tr>' +
-    '<td align="center" bgcolor="' + bg + '" style="background-color:' + bg + ';border:1px solid ' + stroke + ';border-radius:8px;mso-padding-alt:14px 24px">' +
-    '<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="' + href + '" style="height:48px;v-text-anchor:middle;width:360px;" arcsize="17%" strokecolor="' + stroke + '" fillcolor="' + bg + '"><w:anchorlock/><center style="color:' + fg + ';font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:bold;">' + label + '</center></v:roundrect><![endif]-->' +
-    '<!--[if !mso]><!-- --><a href="' + href + '" target="_blank" style="display:block;background-color:' + bg + ';color:' + fg + ';font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;line-height:20px;text-align:center;text-decoration:none;padding:14px 24px;border-radius:8px;mso-hide:all">' + label + '</a><!--<![endif]-->' +
+    '<td align="center" bgcolor="' + bg + '" style="background-color:' + bg + ';background-image:' + grad + ';border:1px solid ' + stroke + ';border-radius:8px;mso-padding-alt:14px 24px">' +
+    '<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="' + href + '" style="height:48px;v-text-anchor:middle;width:360px;" arcsize="17%" strokecolor="' + stroke + '" fill="t" fillcolor="' + bg + '"><v:fill type="gradient" color="' + g1 + '" color2="' + g2 + '" angle="0"/><w:anchorlock/><center style="color:' + fg + ';font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:bold;">' + label + '</center></v:roundrect><![endif]-->' +
+    '<!--[if !mso]><!-- --><a href="' + href + '" target="_blank" style="display:block;background-color:' + bg + ';background-image:' + grad + ';color:' + fg + ';font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;line-height:20px;text-align:center;text-decoration:none;padding:14px 24px;border-radius:8px;mso-hide:all">' + label + '</a><!--<![endif]-->' +
     '</td></tr></table></td></tr></table>';
 }
 function obBtnCaption_(text) {
@@ -132,6 +134,12 @@ function obBtnCaption_(text) {
 }
 function obWelcomeCta_(href, label, kind, caption) {
   return '<div style="margin:0 0 28px 0">' + obBrandBtn_(href, label, kind) + obBtnCaption_(caption) + '</div>';
+}
+/** Section heading with the official ENESMA gold gradient underline (Hub --gold: #EAD59E → #D5BE87). Solid #D5BE87 is the Outlook fallback. */
+function obSectionHead_(title) {
+  return '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px">' +
+    '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">' + title + '</p></td></tr>' +
+    '<tr><td style="height:2px;line-height:2px;font-size:0;background-color:#D5BE87;background-image:linear-gradient(90deg, #EAD59E, #D5BE87)">&nbsp;</td></tr></table>';
 }
 
 /** Share the Agent Bot Setup Script as Viewer with the new agent's email, with no Google notification.
@@ -190,8 +198,7 @@ function obWelcomeHtml_(f) {
   var first = obEsc_(f.firstName || 'there');
   var inner =
     '<p style="margin:0 0 28px">Your affiliation is confirmed. Here is everything you need to get started.</p>' +
-    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
-    '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Getting started</p></td></tr></table>' +
+    obSectionHead_('Getting started') +
     '<div style="padding:22px 0 0">' +
     '<p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#000007">1. Set up your Agent Hub password</p>' +
     '<div style="margin:0 0 18px">' + obBrandBtn_(OB.HUB_URL, 'Set Up Your Password', 'red') + '</div>' +
@@ -203,8 +210,7 @@ function obWelcomeHtml_(f) {
     '<li style="margin:0">Enter your <b>New password</b> and <b>Repeat new password</b>, then choose <b>Save password and sign in</b>.</li>' +
     '</ol>' +
     '</div>' +
-    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
-    '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Tutorials</p></td></tr></table>' +
+    obSectionHead_('Tutorials') +
     '<div style="padding:22px 0 8px">' +
     obWelcomeCta_(OB.HUB_TUTORIAL_URL, 'Watch the Agent Hub Tutorial', 'red', 'A short walkthrough of the Agent Hub, from sign-in to everyday tools.') +
     obWelcomeCta_(OB.BOT_SETUP_DOC_URL, 'Grok Bot Setup Script', 'gold', 'Your private setup guide for the ENESMA Agent Bot, shared only with you.') +
@@ -217,8 +223,7 @@ function obWelcomeHtml_(f) {
     '<li><a href="' + OB.APPS_URL + '" style="color:#B5121B;font-weight:700">Phone apps</a></li>' +
     '<li><a href="' + OB.MANUAL_DOC_URL + '" style="color:#B5121B;font-weight:700">Policies &amp; Procedures Manual</a></li></ul>' +
     '<p style="margin:0 0 28px">Next: update your profile (photo, bio, social links) from your name at the top right of the Agent Hub, and book your orientation with the broker within 30 days of your effective date.</p>' +
-    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
-    '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Update your DRE license</p></td></tr></table>' +
+    obSectionHead_('Update your DRE license') +
     '<div style="padding:18px 0 0">' +
     '<p style="margin:0 0 16px">Update your responsible broker to ENESMA in DRE eLicensing:</p>' +
     '<div style="margin:0 0 22px">' + obBrandBtn_(OB.ELICENSING_URL, 'Open DRE eLicensing', 'red') + '</div>' +
