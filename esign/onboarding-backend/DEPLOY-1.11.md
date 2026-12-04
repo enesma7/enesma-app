@@ -40,7 +40,15 @@
 4. **Front end:** merge this PR into `main`. GitHub Pages publishes `esign/onboarding.js`, `esign/onboarding.css` and `esign/index.html` in about a minute.
 5. **Count existing canceled packets (read-only):** in the E-Sign editor, run `obCountCanceledPackets` and open the log. It deletes nothing.
 
-Both scripts already use CacheService, UrlFetch, triggers and Drive, so no new OAuth scopes are expected. If Apps Script asks, approve with the owner account.
+Both scripts already use CacheService, UrlFetch, triggers and Drive. **Exception — Transaction Center needs the Google Docs scope** (see below).
+
+### Transaction Center: add the `documents` OAuth scope (required for Exhibit B)
+Exhibit B is filled with `DocumentApp` (`obFillExhibitB_`). The TC manifest lists explicit `oauthScopes` without `https://www.googleapis.com/auth/documents`, so `DocumentApp.openById` throws, `DriveApp.makeCopy` leaves an unfilled "Exhibit B – …" copy in the agent's Agreements folder, and packet prep shows "Something went wrong". With this fix the error reads "Exhibit B could not be filled: … not authorized to edit Google Docs …" (code `SETUP`) until the scope is in place.
+1. TC Apps Script → Project Settings → check **Show "appsscript.json" manifest file in editor**.
+2. Open `appsscript.json` and **add** `"https://www.googleapis.com/auth/documents"` to `oauthScopes`. Keep every scope already there (do not paste over the live list). Also make sure `"https://www.googleapis.com/auth/script.external_request"` is present, because `UrlFetchApp` is used (Messaging, setup-script sharing). Save.
+3. Re-authorize as the owner (enrique@enesmabroker.com): Google shows an authorization prompt for the new Google Docs permission when you next run a function in the editor or deploy; approve it.
+4. Deploy → Manage deployments → edit the existing web app → **New version** (same /exec URL). The web app runs as the deployer, so the new scope only takes effect after steps 3–4.
+5. Unfilled Exhibit B copies from failed attempts can be trashed by the owner; the next Build & send makes a fresh filled copy (`refill: true`).
 
 ## Tests
 - `node esign/onboarding.test.js`: static contract checks in the repo.

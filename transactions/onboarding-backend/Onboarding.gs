@@ -573,7 +573,12 @@ function obPlanText_(f) {
   return { split: s + '% Agent / ' + Math.round((100 - s) * 100) / 100 + '% Brokerage', cap: obFmtMoney_(Number(f.capBase) || 0) };
 }
 function obFillExhibitB_(docId, f) {
-  var d = DocumentApp.openById(docId), body = d.getBody(), tables = body.getTables(), plan = obPlanText_(f), so = f.socials || {};
+  var d;
+  try { d = DocumentApp.openById(docId); } catch (e) {
+    console.error('obFillExhibitB_ DocumentApp.openById failed: ' + (e && e.stack || e));
+    fail_('Exhibit B could not be filled: the Transaction Center is not authorized to edit Google Docs. Add the https://www.googleapis.com/auth/documents scope to the TC project, re-authorize it, and deploy a new version.', 'SETUP');
+  }
+  var body = d.getBody(), tables = body.getTables(), plan = obPlanText_(f), so = f.socials || {};
   var addr = [f.mailingAddress, [f.mailingCity, [f.mailingState, f.mailingZip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
   var bd = f.birthDate ? f.birthDate.slice(5, 7) + '/' + f.birthDate.slice(8, 10) + '/' + f.birthDate.slice(0, 4) : '';
   var maps = {
