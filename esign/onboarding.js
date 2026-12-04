@@ -1,13 +1,20 @@
 /* ENESMA E-Sign · Agent onboarding & offboarding (individual agents). Loaded before app.js; app.js calls window.ES_ONB(ESAPP).
- * Admin:  #/onboarding (list + start), #/onboarding/<id> (plan, Exhibit B, packet, DRE confirm, offboarding)
- * Agent:  #/intake (own file) · Admin can open #/intake/<id> for any file (test files are filled by the admin).
- * Signing page: the Associate-Licensee sees the "Congratulations & Welcome" screen when done (ESAPP.welcome).
+ * Admin:  #/onboarding (list + start with DRE#, split, cap, team, effective date, referral, notes), #/onboarding/<id>
+ *         (terms editable until the agent signs, packet status + preview, DRE confirm, offboarding)
+ * Agent:  #/intake (own file) → on submit the server builds ONE packet (ICA + Exhibit B + P&P ack + W-9) and the
+ *         "Review & sign" button appears on the same screen. Admin can open #/intake/<id> for any file.
+ * Signing page: the Associate-Licensee sees the "Congratulations & Welcome" screen, then an optional
+ *         "Connect your accounts" step (Agent Hub → Connections). It is links only: the signature is already saved.
  * Data lives in the Transaction Center (owner-only); E-Sign only proxies through action "ob". */
 (function () {
   'use strict';
   window.ES_ONB = function (A) {
     var h = A.h, add = A.add, clear = A.clear, S = A.S, toast = A.toast, busy = A.busy, errBox = A.errBox, $app = A.$app;
     function ob(op, data) { return A.api('ob', { op: op, data: data || {} }); }
+    var DRE_LOOKUP = 'https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=';   // DRE public license lookup (checked Dec 4, 2026)
+    var HUB_CONNECT_URL = 'https://agent.enesmarealty.com/#/connections';           // Agent Hub → Connections (falls back to the Hub home)
+    function dreOk(v) { return /^\d{8}$/.test(String(v || '').replace(/[\s-]/g, '')); }
+    function dreLink(dre, label) { return h('a', { class: 'obdre-link', href: DRE_LOOKUP + encodeURIComponent(String(dre || '').replace(/[\s-]/g, '')), target: '_blank', rel: 'noopener' }, label || 'Look up on DRE ↗'); }
     var STATUS = { invited: 'Invited', intake: 'Intake submitted', packet_sent: 'Out for signature', signed: 'Signed · DRE pending', active: 'Active', offboarding: 'Offboarding', terminated: 'Offboarded', canceled: 'Canceled' };
     var STEPS = [['invited', 'Invite'], ['intake', 'Intake'], ['packet_sent', 'Packet signing'], ['signed', 'DRE affiliation'], ['active', 'Active']];
     function pill(st, test) { return [h('span', { class: 'obp obp-' + st }, STATUS[st] || st), test ? h('span', { class: 'obp obp-test' }, 'TEST') : null]; }
@@ -32,9 +39,9 @@
               h('td', null, A.fmt(f.createdAt, false)), h('td', null, A.fmt(f.updatedAt, false)));
           })))) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No onboardings yet'), 'Start one to invite a new agent.'));
         add($app, [A.testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Agent Onboarding'),
-          h('p', { class: 'sub' }, 'Invite → intake → plan & Exhibit B → packet (Broker signs first, then the agent) → DRE affiliation → live on the rosters. Offboarding removes every access.')),
+          h('p', { class: 'sub' }, 'Start (DRE#, split, cap, team, referral) → the agent completes the intake and signs the packet right away → you countersign → DRE affiliation → live on the rosters. Offboarding removes every access.')),
           h('div', { class: 'toolbar', style: { margin: 0 } }, h('button', { class: 'btn red', type: 'button', onclick: function () { startModal(d); } }, 'Start Onboarding'))),
-          rows, referralCard(d)]);
+          rows, teamsCard(d), referralCard(d)]);
         if (test.length) $app.appendChild(h('p', { class: 'hint' }, 'TEST files only email you, never create a user, and are never published.'));
       }).catch(function (e) { A.fatal(e, function () { A.ROUTES.onboarding(r); }); });
     };
@@ -48,25 +55,111 @@
       }).catch(function (e) { clear(box).appendChild(errBox(e.message)); });
       return section('Referral credits', 'Cap-reduction credits per referring agent. A credit turns on when the referred agent signs and comes off if that agent is offboarded.', box);
     }
-    function startModal() {
+    /** Team dropdown: "None / No team", the Transaction Center teams, and "+ Add a team…". */
+    function teamSelect(teams, agents, value, disabled) {
+      var sel = h('select', { disabled: !!disabled, 'data-k': 'team' });
+      function fill(list, v) {
+        clear(sel); add(sel, [h('option', { value: '' }, 'None / No team')].concat(list.map(function (t) { return h('option', { value: t.id, selected: t.id === v }, t.name); }), [h('option', { value: '__add' }, '+ Add a team…')]));
+        sel.value = v || '';
+      }
+      fill(teams || [], value);
+      sel.onchange = function () {
+        if (sel.value !== '__add') { sel.dataset.v = sel.value; return; }
+        sel.value = sel.dataset.v || '';
+        addTeamModal(agents, function (r) { fill(r.teams, r.team.id); sel.dataset.v = r.team.id; });
+      };
+      sel.dataset.v = value || '';
+      return sel;
+    }
+    function addTeamModal(agents, cb) {
+      var name = inp('', { maxlength: 80, placeholder: 'e.g. Inland Empire Team' });
+      var lead = h('select', null, h('option', { value: '' }, 'Choose the team leader…'), (agents || []).map(function (a) { return h('option', { value: a.id }, a.name); }));
+      var err = h('div'), wrap = h('div', { class: 'obteamadd' }), go = h('button', { class: 'btn', type: 'button' }, 'Add team');
+      go.onclick = function () {
+        clear(err); busy(go, true, 'Adding…');
+        ob('obTeamAdd', { name: name.value, leaderId: lead.value }).then(function (r) { toast('Team “' + r.team.name + '” added.'); wrap.remove(); cb(r); })
+          .catch(function (e) { busy(go, false); err.appendChild(errBox(e.message)); });
+      };
+      add(wrap, [h('div', { class: 'row2' }, fld('Team name', name), fld('Team leader', lead, 'An active agent. Members are managed in Transaction Center → Teams.')), err,
+        h('div', { class: 'toolbar' }, go, h('button', { class: 'btn plain sm', type: 'button', onclick: function () { wrap.remove(); } }, 'Cancel'))]);
+      var host = document.querySelector('.modal .obteamhost') || document.querySelector('.obteamhost');
+      if (host) { host.appendChild(wrap); name.focus(); }
+    }
+    function teamsCard(d) {
+      var box = h('div', { class: 'obteamhost' });
+      function draw(list) {
+        clear(box);
+        add(box, [list.length ? h('ul', { class: 'obteams' }, list.map(function (t) { return h('li', null, t.name); })) : h('p', { class: 'sub' }, 'No teams yet. ENESMA agents are individual unless you pick a team.'),
+          h('button', { class: 'btn plain sm', type: 'button', onclick: function () { addTeamModal(d.agents, function (r) { d.teams = r.teams; draw(r.teams); }); } }, '+ Add a team')]);
+      }
+      draw(d.teams || []);
+      return section('Teams', 'Used by the Team field on Start Onboarding and printed in Exhibit B (Team Name). Same list as Transaction Center → Teams.', box);
+    }
+    /** Shared field set for Start Onboarding and the detail Terms card. */
+    function termsFields(f, d, locked) {
+      var T = {};
+      T.dre = inp(f.dre || '', { inputmode: 'numeric', maxlength: 10, placeholder: '8 digits, e.g. 02123456', disabled: locked, autocomplete: 'off' });
+      var look = h('span', { class: 'obdre-look' });
+      function drawLook() { clear(look); if (dreOk(T.dre.value)) look.appendChild(dreLink(T.dre.value, 'Look up ' + T.dre.value.replace(/[\s-]/g, '') + ' on the DRE public lookup ↗')); else look.appendChild(h('span', { class: 'hint' }, 'Enter all 8 digits (keep leading zeros) to open the DRE public lookup.')); }
+      T.dre.oninput = drawLook; drawLook();
+      T.verified = h('input', { type: 'checkbox', checked: !!f.licenseVerifiedAt, disabled: locked });
+      T.split = inp(f.splitPct != null && f.splitPct !== '' ? f.splitPct : 80, { type: 'number', min: 1, max: 100, step: '0.5', disabled: locked });
+      T.cap = inp(f.capBase != null && f.capBase !== '' ? f.capBase : 10000, { type: 'number', min: 0, step: 50, disabled: locked });
+      T.team = teamSelect(d.teams, d.agents, f.teamId, locked);
+      T.eff = inp(f.effectiveDate || today(), { type: 'date', disabled: locked });
+      T.ref = h('select', { disabled: locked }, h('option', { value: '' }, 'Not referred by an agent / leave blank'), (d.agents || []).filter(function (a) { return a.id !== f.userId; }).map(function (a) { return h('option', { value: a.id, selected: a.id === f.referredById }, a.name); }));
+      T.t750 = h('input', { type: 'checkbox', checked: f.referralTier === '750', disabled: locked }); T.t1500 = h('input', { type: 'checkbox', checked: f.referralTier === '1500', disabled: locked });
+      T.t750.onchange = function () { if (T.t750.checked) T.t1500.checked = false; }; T.t1500.onchange = function () { if (T.t1500.checked) T.t750.checked = false; };
+      var tiers = h('div', { class: 'obtiers' + (f.referredById ? '' : ' hidden') }, h('label', { class: 'check' }, T.t750, ' $750 cap reduction'), h('label', { class: 'check' }, T.t1500, ' $1,500 cap reduction'));
+      T.ref.onchange = function () { tiers.classList.toggle('hidden', !T.ref.value); };
+      T.notes = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Optional. Shown to the agent in the signing email.' }); T.notes.value = f.brokerNotes || '';
+      T.values = function () {
+        return { dre: T.dre.value.replace(/[\s-]/g, ''), licenseVerified: T.verified.checked, splitPct: T.split.value, capBase: T.cap.value, teamId: T.team.dataset.v || '', effectiveDate: T.eff.value,
+          referredById: T.ref.value, referralTier: T.ref.value ? (T.t750.checked ? '750' : T.t1500.checked ? '1500' : '') : '', brokerNotes: T.notes.value };
+      };
+      T.check = function (test) {
+        var v = T.values();
+        if (!dreOk(v.dre)) return 'The DRE license # is 8 digits (leading zeros included).';
+        if (!test && !v.licenseVerified) return 'Look up the license on the DRE public lookup and check “I verified this license”.';
+        if (!(Number(v.splitPct) > 0 && Number(v.splitPct) <= 100)) return 'Agent split is a percent from 1 to 100.';
+        if (v.capBase === '' || Number(v.capBase) < 0) return 'Enter the annual cap.';
+        if (!v.effectiveDate) return 'Choose the effective date.';
+        if (v.referredById && !v.referralTier) return 'Pick the $750 or $1,500 referral credit.';
+        return '';
+      };
+      T.dom = [
+        h('div', { class: 'obdre-box' }, h('div', { class: 'row2' }, fld('Agent DRE license #', T.dre, 'Required. You verify it before inviting.'), h('div', { class: 'f' }, h('label', null, 'DRE public lookup'), look)),
+          h('label', { class: 'check' }, T.verified, h('span', null, 'I verified this license on the DRE public lookup (name matches, license active)'))),
+        h('div', { class: 'row2' }, fld('Agent split %', T.split, 'Agent’s share; brokerage gets the rest. Standard 80.'), fld('Annual cap ($)', T.cap, 'Standard $10,000.')),
+        h('div', { class: 'row2' }, fld('Team (optional)', T.team, 'Printed in Exhibit B → Team Name.'), fld('Effective date', T.eff, 'Printed in the agreement.')),
+        h('div', { class: 'obref' }, fld('Referred by (optional)', T.ref, 'Leave blank and the agent is asked “Who referred you?” on the intake.'), tiers),
+        fld('Notes (optional)', T.notes)];
+      return T;
+    }
+    function startModal(d) {
       var st = { test: false };
       var first = inp('', { maxlength: 50, autocomplete: 'off' }), last = inp('', { maxlength: 50 }), email = inp('', { type: 'email', maxlength: 120 }), phone = inp('', { type: 'tel', maxlength: 40 });
+      var T = termsFields({}, d || {}, false);
       var testCb = h('input', { type: 'checkbox', onchange: function () {
         st.test = testCb.checked;
-        if (st.test) { first.value = first.value || 'Enrique'; last.value = 'Esparza (TEST)'; email.value = S.user.email; email.readOnly = true; }
+        if (st.test) { first.value = first.value || 'Enrique'; last.value = 'Esparza (TEST)'; email.value = S.user.email; email.readOnly = true; if (!T.dre.value) { T.dre.value = '02999999'; T.dre.oninput(); } }
         else { email.readOnly = false; if (last.value === 'Esparza (TEST)') last.value = ''; }
       } });
       var err = h('div'), go = h('button', { class: 'btn red', type: 'button', onclick: submit }, 'Start & Send Invite');
       function submit() {
-        clear(err); busy(go, true, 'Starting…');
-        ob('obStart', { firstName: first.value, lastName: last.value, email: email.value, phone: phone.value, isTest: st.test }).then(function (d) {
-          A.closeModal(); toast(d.file.isTest ? 'Test onboarding started. Invite sent to you only.' : 'Invite sent to ' + d.file.email + '.'); A.go('#/onboarding/' + d.file.id);
+        clear(err);
+        var bad = T.check(st.test); if (bad) { err.appendChild(errBox(bad)); return; }
+        busy(go, true, 'Starting…');
+        ob('obStart', Object.assign({ firstName: first.value, lastName: last.value, email: email.value, phone: phone.value, isTest: st.test }, T.values())).then(function (r) {
+          A.closeModal(); toast(r.file.isTest ? 'Test onboarding started. Invite sent to you only.' : 'Invite sent to ' + r.file.email + '.'); A.go('#/onboarding/' + r.file.id);
         }).catch(function (e) { busy(go, false); err.appendChild(errBox(e.message)); });
       }
-      A.openModal('Start Onboarding', h('div', null,
+      A.openModal('Start Onboarding', h('div', { class: 'obstart obteamhost' },
         h('label', { class: 'check obtestcb' }, testCb, h('span', null, h('b', null, 'Test agent'), ' — uses your email (' + S.user.email + '), sends only to you, creates no user, never published. Delete it when done.')),
-        h('div', { class: 'row2' }, fld('First name', first), fld('Last name', last)), fld('Email', email, 'Their login for Agent Hub, Transaction Center and E-Sign.'), fld('Mobile phone', phone),
-        h('p', { class: 'hint' }, 'They get an email with a link to the intake form. You set the split, cap and referral credit after intake, before anything is sent for signature.'),
+        h('h3', { class: 'obh3' }, 'Agent'),
+        h('div', { class: 'row2' }, fld('First name', first), fld('Last name', last)), h('div', { class: 'row2' }, fld('Email', email, 'Their login for Agent Hub, Transaction Center and E-Sign.'), fld('Mobile phone', phone)),
+        h('h3', { class: 'obh3' }, 'License & terms'), T.dom,
+        h('p', { class: 'hint' }, 'The agent gets one email: set a password, complete the intake, then review and sign the packet on the same screen (ICA, Exhibit B, P&P acknowledgment, W-9 in one envelope, pre-filled with these terms). You countersign after them. You can change split, cap, team, referral, effective date and notes until the agent signs; the packet is rebuilt automatically.'),
         err, h('div', { class: 'actions' }, go, h('button', { class: 'btn plain', type: 'button', onclick: A.closeModal }, 'Cancel'))));
     }
 
@@ -83,101 +176,71 @@
     function drawDetail(d) {
       var f = d.file; clear($app);
       var head = h('div', { class: 'head' }, h('div', null, h('a', { class: 'link', href: '#/onboarding' }, '← All onboardings'), h('span', { class: 'rule' }),
-        h('h1', null, f.name || '(no name)'), h('p', { class: 'sub' }, pill(f.status, f.isTest), ' ', f.email, f.folderUrl ? [' · ', h('a', { href: f.folderUrl, target: '_blank', rel: 'noopener' }, 'Agent folder')] : null)));
+        h('h1', null, f.name || '(no name)'), h('p', { class: 'sub' }, pill(f.status, f.isTest), ' ', f.email, f.folderUrl ? [' · ', h('a', { href: f.folderUrl, target: '_blank', rel: 'noopener' }, 'Agent folder')] : null),
+        f.dre ? h('div', { class: 'obdre-hero' }, h('span', { class: 'obdre-k' }, 'DRE#'), h('b', { class: 'obdre-n' }, f.dre), dreLink(f.dre), f.licenseVerifiedAt ? h('span', { class: 'obdre-ok' }, '✓ Verified ' + A.fmt(f.licenseVerifiedAt, false)) : h('span', { class: 'obdre-no' }, 'Not verified')) : null));
       add($app, [A.testBar(), f.isTest ? h('div', { class: 'obtestbar' }, h('b', null, 'TEST onboarding'), ' · separate from your real broker/admin user, roster entry and AgentProfiles. Emails go only to you. Publishing and access removal are dry runs.') : null,
-        head, stepper(f), intakeCard(f), planCard(f, d), exhibitCard(f), packetCard(f), dreCard(f), offboardCard(f), dangerCard(f)]);
+        head, stepper(f), planCard(f, d), intakeCard(f, d), packetCard(f, d), exhibitCard(f), dreCard(f), offboardCard(f), dangerCard(f)]);
     }
     function reload(id) { return ob('obGet', { id: id }).then(drawDetail); }
     function kv(rows) { return h('dl', { class: 'obkv' }, rows.filter(function (r) { return r; }).map(function (r) { return [h('dt', null, r[0]), h('dd', null, r[1] || '—')]; })); }
 
     function intakeCard(f) {
       var miss = !f.intakeSubmittedAt;
-      var lic = f.dre ? h('a', { href: 'https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=' + encodeURIComponent(f.dre), target: '_blank', rel: 'noopener' }, 'Look up DRE# ' + f.dre) : 'No DRE# yet';
-      var ver = h('input', { type: 'checkbox', checked: !!f.licenseVerifiedAt, onchange: function () { ob('obVerifyLicense', { id: f.id, verified: ver.checked }).then(function () { toast(ver.checked ? 'License marked verified.' : 'Verification cleared.'); }).catch(function (e) { toast(e.message); ver.checked = !ver.checked; }); } });
-      return section('1 · Agent intake', miss ? 'Waiting for the agent to submit the intake form.' : 'Submitted ' + A.fmt(f.intakeSubmittedAt), h('div', null,
+      return section('2 · Agent intake', miss ? 'Waiting for the agent to submit the intake form. The packet goes out the moment they do.' : 'Submitted ' + A.fmt(f.intakeSubmittedAt), h('div', null,
         kv([['Legal name', f.name], ['Phone', f.phone], ['Mailing address', [f.mailingAddress, f.mailingCity, f.mailingState, f.mailingZip].filter(Boolean).join(', ')],
-          ['DRE license', f.dre ? f.dre + ' · ' + (f.licenseType || '?') + ' · exp ' + (f.licenseExp || '?') : ''], ['MLS ID', f.mlsId], ['Board', f.board],
+          ['License', (f.licenseType || '?') + ' · exp ' + (f.licenseExp || '?')], ['MLS ID', f.mlsId], ['Board', f.board],
+          !f.referredById ? ['Agent says referred by', f.agentReferral ? h('span', null, f.agentReferral, h('span', { class: 'hint' }, ' · pick the agent under Referred by to give the cap credit')) : (miss ? '' : 'Left blank')] : null,
           ['Emergency contact', [f.emergencyFirst, f.emergencyLast].join(' ').trim() + (f.emergencyPhone ? ' · ' + f.emergencyPhone : '')],
           ['Vehicle use', f.drivesClients ? 'Drives clients / branded vehicle · ' + (f.insCarrier || '?') + ' · renews ' + (f.insExpires || '?') + (f.insProof ? ' · proof on file' : ' · NO PROOF') : 'No client driving or branding']]),
         h('div', { class: 'toolbar' }, h('a', { class: 'btn ghost sm', href: '#/intake/' + f.id }, miss ? 'Fill intake' : 'Edit intake'),
-          f.status === 'invited' ? h('button', { class: 'btn plain sm', type: 'button', onclick: function (e) { var b = e.target; busy(b, true); ob('obResendInvite', { id: f.id }).then(function (r) { busy(b, false); toast(r.sent ? 'Invite re-sent.' : 'Invite not sent (mail allowlist).'); }).catch(function (er) { busy(b, false); toast(er.message); }); } }, 'Resend invite') : null),
-        h('label', { class: 'check' }, ver, h('span', null, 'License verified on the DRE public lookup (', lic, ')'))));
+          f.status === 'invited' ? h('button', { class: 'btn plain sm', type: 'button', onclick: function (e) { var b = e.target; busy(b, true); ob('obResendInvite', { id: f.id }).then(function (r) { busy(b, false); toast(r.sent ? 'Invite re-sent.' : 'Invite not sent (mail allowlist).'); }).catch(function (er) { busy(b, false); toast(er.message); }); } }, 'Resend invite') : null)));
     }
 
     function planCard(f, d) {
-      var locked = ['signed', 'active', 'offboarding', 'terminated'].indexOf(f.status) >= 0;
-      var st = { mode: f.planMode || 'standard', tier: f.referralTier || '' };
-      var split = inp(f.splitPct, { type: 'number', min: 1, max: 100, step: '0.5', disabled: locked || st.mode === 'standard' });
-      var cap = inp(f.capBase, { type: 'number', min: 0, step: 50, disabled: locked });
-      var seg = h('div', { class: 'seg' }, [['standard', 'Standard 80/20'], ['manual', 'Manual split %']].map(function (m) {
-        return h('button', { type: 'button', class: st.mode === m[0] ? 'on' : '', disabled: locked, onclick: function () { st.mode = m[0]; Array.prototype.forEach.call(seg.children, function (b, i) { b.className = (i === 0) === (st.mode === 'standard') ? 'on' : ''; }); split.disabled = st.mode === 'standard'; if (st.mode === 'standard') split.value = 80; } }, m[1]);
-      }));
-      var refSel = h('select', { disabled: locked }, h('option', { value: '' }, 'No referring agent'), d.agents.filter(function (a) { return a.id !== f.userId; }).map(function (a) { return h('option', { value: a.id, selected: a.id === f.referredById }, a.name); }));
-      var t750 = h('input', { type: 'checkbox', checked: st.tier === '750', disabled: locked }), t1500 = h('input', { type: 'checkbox', checked: st.tier === '1500', disabled: locked });
-      t750.onchange = function () { if (t750.checked) t1500.checked = false; }; t1500.onchange = function () { if (t1500.checked) t750.checked = false; };
-      var eff = inp(f.effectiveDate || '', { type: 'date' });
-      var notes = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Shown to the agent in the signing email (e.g. special terms you added to the ICA or Exhibit B).' }, f.brokerNotes || '');
-      notes.value = f.brokerNotes || '';
+      var locked = !!f.termsLocked;
+      var T = termsFields(f, d, locked), err = h('div'), out = h('div', { class: 'obteamhost' });
+      T.notes.disabled = ['active', 'offboarding', 'terminated', 'canceled'].indexOf(f.status) >= 0;
       var save = h('button', { class: 'btn', type: 'button', onclick: function () {
+        clear(err);
+        var v = T.values(), p = { id: f.id, brokerNotes: v.brokerNotes };
+        if (!locked) { var bad = T.check(f.isTest); if (bad) { err.appendChild(errBox(bad)); return; } Object.assign(p, v); }
         busy(save, true, 'Saving…');
-        var p = { id: f.id, effectiveDate: eff.value, brokerNotes: notes.value };
-        if (!locked) Object.assign(p, { planMode: st.mode, splitPct: split.value, capBase: cap.value, referredById: refSel.value, referralTier: refSel.value ? (t750.checked ? '750' : t1500.checked ? '1500' : '') : '' });
-        ob('obSaveAdmin', p).then(function (r) { toast('Plan saved.' + (f.exhibitBDocId && !locked ? ' Refill Exhibit B to update the split and cap.' : '')); drawDetail({ file: r.file, agents: d.agents }); })
-          .catch(function (e) { busy(save, false); toast(e.message); });
-      } }, 'Save plan');
-      return section('2 · Plan, split & referral credit', locked ? 'Locked: the agreement is signed.' : 'Set before sending. Exhibit B is filled from these values.', h('div', null,
-        fld('Commission plan', seg), h('div', { class: 'row2' }, fld('Agent split %', split, 'Brokerage gets the rest.'), fld('Annual cap ($)', cap, 'Default $10,000.')),
-        h('div', { class: 'obref' }, fld('Referring agent (cap-reduction incentive)', refSel), h('div', { class: 'obtiers' }, h('label', { class: 'check' }, t750, ' $750 cap reduction'), h('label', { class: 'check' }, t1500, ' $1,500 cap reduction')),
-          h('div', { class: 'hint' }, 'The credit is applied to the referring agent’s cap when this agent signs, and removed if this agent is offboarded.')),
-        h('div', { class: 'row2' }, fld('Effective date', eff, 'Defaults to the day the packet is sent.'), h('div')), fld('Broker notes', notes),
-        h('div', { class: 'actions' }, save, h('span', { class: 'hint' }, 'Effective cap now: ' + money(f.capEffective || f.capBase)))));
+        ob('obSaveAdmin', p).then(function (r) {
+          if (!r.regenerate) { toast(r.termsChanged ? 'Saved. The packet uses these terms.' : 'Saved.'); return reload(f.id); }
+          busy(save, true, 'Rebuilding packet…');
+          return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt; ' + f.firstName + ' was emailed the updated version and the old one was deleted.'); reload(f.id); });
+        }).catch(function (e) { busy(save, false); err.appendChild(errBox(e.message)); });
+      } }, locked ? 'Save notes' : 'Save terms');
+      add(out, [T.dom, err, h('div', { class: 'actions' }, save, h('span', { class: 'hint' }, 'Effective cap now: ' + money(f.capEffective || f.capBase)))]);
+      var sub = locked ? (f.agentSignedAt ? 'Locked: ' + f.firstName + ' signed ' + A.fmt(f.agentSignedAt) + '. Notes stay editable.' : 'Locked.')
+        : f.status === 'packet_sent' ? 'Editable until ' + (f.firstName || 'the agent') + ' signs. Saving a change rebuilds the packet and emails them the updated version.' : 'Editable until the agent signs.';
+      return section('1 · License & terms', sub, out);
     }
 
     function exhibitCard(f) {
-      var out = h('div');
-      function run(refill, b) {
-        busy(b, true, refill ? 'Refilling…' : 'Creating…');
-        ob('obExhibitB', { id: f.id, refill: !!refill }).then(function () { toast(refill ? 'Exhibit B refilled from the plan and intake.' : 'Exhibit B created in the agent’s Agreements folder.'); reload(f.id); })
-          .catch(function (e) { busy(b, false); toast(e.message); });
-      }
-      var make = h('button', { class: 'btn', type: 'button', onclick: function () { run(false, make); } }, 'Create Exhibit B');
-      var refill = h('button', { class: 'btn plain', type: 'button', onclick: function () { if (confirm('Replace the agent’s Exhibit B with a fresh copy filled from the plan and intake? Your manual edits to it are lost.')) run(true, refill); } }, 'Refill from plan & intake');
-      if (f.exhibitBDocId) add(out, [h('p', null, 'Filled copy in the agent’s Agreements folder. Edit it freely in Google Docs before sending; the packet uses the latest version.'),
-        h('div', { class: 'toolbar' }, h('a', { class: 'btn ghost', href: f.exhibitBUrl, target: '_blank', rel: 'noopener' }, 'Open / edit in Google Docs'), ['signed', 'active', 'offboarding', 'terminated'].indexOf(f.status) < 0 ? refill : null)]);
-      else add(out, [h('p', { class: 'sub' }, 'Copies the Exhibit B template, fills agent info, DRE/MLS, emergency contact, split and cap.'), make]);
-      return section('3 · Exhibit B', null, out);
+      if (!f.exhibitBDocId) return null;
+      return section('Exhibit B (Google Doc)', 'Filled automatically from the terms and the intake each time the packet is built (DRE#, Team Name, split, cap…).',
+        h('div', { class: 'toolbar' }, h('a', { class: 'btn ghost sm', href: f.exhibitBUrl, target: '_blank', rel: 'noopener' }, 'Open the latest copy')));
     }
 
     function packetCard(f) {
-      var out = h('div'), canSend = ['intake', 'invited', 'packet_sent'].indexOf(f.status) >= 0 && f.status !== 'packet_sent';
-      if (f.status === 'packet_sent') add(out, [h('p', null, 'Sent ' + A.fmt(f.packetSentAt) + '. Broker signs first, then the agent.'), h('a', { class: 'btn ghost', href: '#/envelope/' + f.packetEnvelopeId }, 'Open envelope')]);
-      else if (!canSend) add(out, [h('p', null, f.signedAt ? 'Signed by both ' + A.fmt(f.signedAt) + '.' : '—'), f.packetEnvelopeId ? h('a', { class: 'btn ghost', href: '#/envelope/' + f.packetEnvelopeId }, 'Open envelope') : null]);
-      else {
-        var st = { pkt: null }, info = h('div'), prev = h('button', { class: 'btn', type: 'button' }, 'Build & preview packet'), send = h('button', { class: 'btn red', type: 'button', disabled: true }, 'Send for signature');
-        prev.onclick = function () {
-          clear(info); busy(prev, true, 'Building…');
-          buildPacket(f).then(function (p) {
-            st.pkt = p; busy(prev, false); send.disabled = false;
-            var url = URL.createObjectURL(new Blob([p.bytes], { type: 'application/pdf' }));
-            add(info, [h('ul', { class: 'obdocs' }, p.parts.map(function (x) { return h('li', null, h('b', null, x.name), ' · ' + x.pages + ' page' + (x.pages > 1 ? 's' : '') + (x.note ? ' · ' + x.note : '')); })),
-              h('p', { class: 'hint' }, p.pages + ' pages · ' + p.fields.filter(function (x) { return x.recipient === 'B'; }).length + ' broker fields · ' + p.fields.filter(function (x) { return x.recipient === 'A'; }).length + ' agent fields.'),
-              h('a', { class: 'btn ghost sm', href: url, target: '_blank', rel: 'noopener' }, 'Preview PDF'), p.warn.length ? errBox(p.warn.join(' ')) : null]);
-          }).catch(function (e) { busy(prev, false); info.appendChild(errBox(e.message)); });
-        };
-        send.onclick = function () {
-          if (!st.pkt) return;
-          busy(send, true, 'Sending…');
-          var p = st.pkt, msg = 'Welcome to ENESMA Realty! Please review and sign your Independent Contractor Agreement, Exhibit B, Policies & Procedures acknowledgment and W-9.' + (p.data.file.brokerNotes ? '\n\nNotes from the broker: ' + p.data.file.brokerNotes : '');
-          A.api('createEnvelope', { obFileId: f.id, name: 'ENESMA Realty Onboarding – ' + f.name + (f.isTest ? ' (TEST)' : ''), subject: (f.isTest ? '[TEST] ' : '') + 'Your ENESMA Realty onboarding packet', message: msg,
-            orderMode: 'sequential', pages: p.pages, pdf: A.b64FromBytes(p.bytes), fields: p.fields,
-            recipients: [{ key: 'B', name: p.data.broker.name, email: p.data.broker.email, roleLabel: 'Broker', order: 1 }, { key: 'A', name: f.name, email: f.email, roleLabel: 'Associate-Licensee', order: 2 }] })
-            .then(function () { toast('Sent. You sign first (check your email), then ' + f.firstName + '.'); reload(f.id); })
-            .catch(function (e) { busy(send, false); toast(e.message); });
-        };
-        add(out, [h('p', { class: 'sub' }, 'ICA (C.A.R. form from your Onboarding templates, agent fields stamped from intake) + Exhibit B + Policies & Procedures acknowledgment + W-9. Order: Broker → Associate-Licensee.'),
-          h('div', { class: 'toolbar' }, prev, send), info]);
-      }
-      return section('4 · Packet', null, out);
+      var out = h('div'), info = h('div'), canBuild = ['intake', 'packet_sent'].indexOf(f.status) >= 0 && !f.termsLocked;
+      var prev = h('button', { class: 'btn ghost', type: 'button' }, 'Preview packet');
+      prev.onclick = function () { busy(prev, true, 'Loading…'); clear(info); packetPreview(f.id, info).then(function () { busy(prev, false); }).catch(function (e) { busy(prev, false); info.appendChild(errBox(e.message)); }); };
+      var build = h('button', { class: f.status === 'packet_sent' ? 'btn plain' : 'btn red', type: 'button' }, f.status === 'packet_sent' ? 'Rebuild & resend' : 'Build & send packet now');
+      build.onclick = function () {
+        if (f.status === 'packet_sent' && !confirm('Rebuild the packet from the current terms and intake? ' + f.firstName + ' gets the updated version; the old unsigned packet is deleted.')) return;
+        busy(build, true, 'Building…');
+        queuePacket(f.id, function (m) { build.textContent = m; }).then(function () { toast('Packet sent to ' + f.firstName + '.'); reload(f.id); }).catch(function (e) { busy(build, false); info.appendChild(errBox(e.message)); });
+      };
+      var docs = h('ul', { class: 'obdocs' }, ['Independent Contractor Agreement (C.A.R. ICA)', 'Exhibit B (commission terms)', 'Policies & Procedures acknowledgment', 'IRS Form W-9'].map(function (x) { return h('li', null, x); }));
+      if (f.status === 'invited') add(out, [h('p', { class: 'sub' }, 'Sent automatically the moment ' + (f.firstName || 'the agent') + ' submits the intake: one envelope, agent signs first, then you countersign.'), docs]);
+      else if (f.status === 'intake') add(out, [h('p', null, 'Intake is in but no packet is out yet (the agent closed the page early, or a build failed).'), docs, h('div', { class: 'toolbar' }, build)]);
+      else if (f.status === 'packet_sent') add(out, [h('p', null, (f.agentSignedAt ? f.firstName + ' signed ' + A.fmt(f.agentSignedAt) + '. Your countersignature is next (check your email).' : 'Out for signature since ' + A.fmt(f.packetSentAt) + '. ' + f.firstName + ' signs first, then you.')), docs,
+        h('div', { class: 'toolbar' }, prev, h('a', { class: 'btn ghost', href: '#/envelope/' + f.packetEnvelopeId }, 'Open envelope'), canBuild ? build : null)]);
+      else add(out, [h('p', null, f.signedAt ? 'Signed by both ' + A.fmt(f.signedAt) + '.' : '—'), f.packetEnvelopeId ? h('a', { class: 'btn ghost', href: '#/envelope/' + f.packetEnvelopeId }, 'Open envelope') : null]);
+      out.appendChild(info);
+      return section('3 · Agreement packet', null, out);
     }
 
     function dreCard(f) {
@@ -239,48 +302,7 @@
       return b.length ? h('div', { class: 'toolbar obdanger' }, b) : null;
     }
 
-    /* ================= packet builder (pdf-lib) ================= */
-    function stampValue(stamp, key) { key = String(key || '').replace(/^@/, '').trim(); return Object.prototype.hasOwnProperty.call(stamp, key) ? String(stamp[key] || '') : null; }
-    function winAnsi(s) { return String(s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, ''); }
-    function drawFit(page, font, text, box, maxSize) {
-      text = winAnsi(text); var size = Math.min(maxSize || 10, box.h * 0.8);
-      while (size > 5 && font.widthOfTextAtSize(text, size) > box.w - 2) size -= 0.5;
-      page.drawText(text, { x: box.x + 1, y: box.y + (box.h - size) / 2 + size * 0.2, size: size, font: font, color: PDFLib.rgb(0, 0, 0.03) });
-    }
-    function fracBox(page, f) { var W = page.getWidth(), H = page.getHeight(); return { x: f.x * W, y: H - (f.y + f.h) * H, w: f.w * W, h: f.h * H }; }
-    async function icaPart(data, templates, font, bold) {
-      var t = templates.filter(function (x) { return x.category === 'onboarding' && /\b(ICA|independent contractor)\b/i.test(x.name); })[0];
-      if (!t) {
-        if (!data.test) throw new Error('Add the C.A.R. Independent Contractor Agreement as an Onboarding template first (Templates → New Onboarding Template, name it “ICA …”, signer roles “Broker” and “Associate-Licensee”). Agent fields: text fields labeled @agent.fullName, @agent.dre, @agent.address … are stamped from intake.');
-        var doc = await PDFLib.PDFDocument.create(), pg = doc.addPage([612, 792]), y = 720, sf = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bf = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-        pg.drawText('INDEPENDENT CONTRACTOR AGREEMENT – TEST PLACEHOLDER', { x: 54, y: y, size: 14, font: bf, color: PDFLib.rgb(0.6, 0, 0.03) }); y -= 24;
-        ['This page stands in for the C.A.R. ICA (form ICA) in TEST onboardings only.', 'The real packet uses the ICA from your Onboarding templates.', '',
-          'Broker: ' + data.stamp['broker.name'] + ', ' + data.stamp['broker.address'] + ', ' + data.stamp['broker.cityStateZip'] + ' · ' + data.stamp['broker.phone'],
-          'Associate-Licensee: ' + data.stamp['agent.fullName'] + ' · DRE# ' + data.stamp['agent.dre'] + ' · ' + data.stamp['agent.licenseType'],
-          'Address: ' + data.stamp['agent.addressFull'], 'Association: ' + data.stamp['broker.association'] + '   Effective: ' + data.stamp['agreement.date'],
-          '¶10 Auto insurance: ' + data.stamp['ins.baseline'] + ' / ' + data.stamp['ins.propertyDamage'] + ', broker as additional insured (agents who drive clients or display branding).',
-          '¶16 Binding arbitration: Broker and Associate-Licensee initial below.'].forEach(function (s) { pg.drawText(winAnsi(s), { x: 54, y: y, size: 10, font: sf }); y -= 16; });
-        pg.drawText('Broker initials', { x: 54, y: 470, size: 9, font: sf }); pg.drawText('Associate-Licensee initials', { x: 300, y: 470, size: 9, font: sf });
-        pg.drawText('Broker signature', { x: 54, y: 380, size: 9, font: sf }); pg.drawText('Associate-Licensee signature', { x: 300, y: 380, size: 9, font: sf });
-        return { name: 'ICA (TEST placeholder)', note: 'no ICA template yet', bytes: await doc.save(), fields: [
-          { recipient: 'B', type: 'initials', page: 1, x: 54 / 612, y: (792 - 505) / 792, w: 0.12, h: 0.035 }, { recipient: 'A', type: 'initials', page: 1, x: 300 / 612, y: (792 - 505) / 792, w: 0.12, h: 0.035 },
-          { recipient: 'B', type: 'signature', page: 1, x: 54 / 612, y: (792 - 425) / 792, w: 0.35, h: 0.05 }, { recipient: 'A', type: 'signature', page: 1, x: 300 / 612, y: (792 - 425) / 792, w: 0.35, h: 0.05 },
-          { recipient: 'A', type: 'date', page: 1, x: 300 / 612, y: (792 - 440) / 792, w: 0.2, h: 0.022 }, { recipient: 'B', type: 'date', page: 1, x: 54 / 612, y: (792 - 440) / 792, w: 0.2, h: 0.022 }] };
-      }
-      var full = (await A.api('getTemplate', { id: t.id, withPdf: true })).template;
-      var doc2 = await PDFLib.PDFDocument.load(A.bytesFromB64(full.pdf), { ignoreEncryption: true }), helv = await doc2.embedFont(PDFLib.StandardFonts.Helvetica);
-      // AcroForm text fields named @key are filled from intake; everything is flattened (Ethica brokerage fields stay as filled).
-      try { var form = doc2.getForm(); form.getFields().forEach(function (fl) { var v = stampValue(data.stamp, fl.getName()); if (v !== null && fl.setText) fl.setText(winAnsi(v)); }); form.updateFieldAppearances(helv); form.flatten(); } catch (e) { }
-      var roles = full.roles || [], roleMap = {};
-      roles.forEach(function (r) { roleMap[r.key] = /broker/i.test(r.label) && !/associate/i.test(r.label) ? 'B' : 'A'; });
-      var pages = doc2.getPages(), out = [];
-      (full.fields || []).forEach(function (fl) {
-        var v = /^@/.test(fl.label || '') ? stampValue(data.stamp, fl.label) : null;
-        if (v !== null) { drawFit(pages[fl.page - 1], helv, v, fracBox(pages[fl.page - 1], fl), 10); return; }
-        out.push({ recipient: roleMap[fl.recipient] || 'A', type: fl.type, page: fl.page, x: fl.x, y: fl.y, w: fl.w, h: fl.h, required: fl.required, label: fl.label || '' });
-      });
-      return { name: 'Independent Contractor Agreement (C.A.R. ICA)', bytes: await doc2.save(), fields: out };
-    }
+    /* ================= packet (built on the E-Sign server; the browser only finds the Exhibit B labels) ================= */
     async function findText(bytes, needles) {
       var doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise, hits = [];
       for (var p = 1; p <= doc.numPages; p++) {
@@ -289,85 +311,40 @@
       }
       return { hits: hits, pages: doc.numPages };
     }
-    async function exhibitPart(f) {
-      var d = await ob('obExhibitB', { id: f.id, pdf: true }), bytes = A.bytesFromB64(d.pdf), t = await findText(bytes, ['Agent Name', 'Enrique Esparza', 'Initials']), fields = [], warn = [];
-      function sigAbove(hit, who) {
-        var lineY = hit.y - 34 / hit.H;   // the signature lines sit ~24 pt above the label row
-        fields.push({ recipient: who, type: 'signature', page: hit.page, x: 0.14, y: Math.max(0, lineY - 6 / hit.H), w: 0.38, h: 30 / hit.H });
-        fields.push({ recipient: who, type: 'date', page: hit.page, x: 0.6, y: Math.max(0, lineY + 6 / hit.H), w: 0.25, h: 18 / hit.H });
+    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    /** prepare → label positions → queue → poll. Resolves with the status (envelopeId, signUrl for the agent). */
+    async function queuePacket(id, onMsg) {
+      onMsg = onMsg || function () { };
+      onMsg('Preparing your documents…');
+      var prep = await A.api('obPacketPrepare', { id: id });
+      var t = await findText(A.bytesFromB64(prep.pdf), prep.needles || ['Agent Name', 'Enrique Esparza', 'Initials']);
+      await A.api('obPacketQueue', { id: id, hits: t.hits });
+      onMsg('Building your packet… (usually under a minute)');
+      for (var i = 0; i < 90; i++) {
+        await sleep(i < 5 ? 2000 : 4000);
+        var st = await A.api('obPacketStatus', { id: id });
+        if (st.state === 'ready') return st;
+        if (st.state === 'error') throw new Error(st.error || 'The packet could not be built.');
       }
-      var ag = t.hits.filter(function (x) { return x.needle === 'Agent Name'; }).pop(), br = t.hits.filter(function (x) { return x.needle === 'Enrique Esparza'; }).pop();
-      if (ag) sigAbove(ag, 'A'); else warn.push('Exhibit B: “Agent Name” line not found; agent signature placed at the end.');
-      if (br) sigAbove(br, 'B'); else warn.push('Exhibit B: broker signature line not found.');
-      if (!ag) fields.push({ recipient: 'A', type: 'signature', page: t.pages, x: 0.14, y: 0.8, w: 0.38, h: 0.04 });
-      if (!br) fields.push({ recipient: 'B', type: 'signature', page: t.pages, x: 0.14, y: 0.88, w: 0.38, h: 0.04 });
-      t.hits.filter(function (x) { return x.needle === 'Initials'; }).forEach(function (x) { fields.push({ recipient: 'A', type: 'initials', page: x.page, x: Math.min(0.9, x.x + 48 / x.W), y: x.y - 16 / x.H, w: 0.09, h: 20 / x.H, required: true }); });
-      return { name: 'Exhibit B', bytes: bytes, fields: fields, warn: warn };
+      throw new Error('Still building. We will email the signing link as soon as it is ready.');
     }
-    async function ackPart(data) {
-      var doc = await PDFLib.PDFDocument.create(), pg = doc.addPage([612, 792]), sf = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bf = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-      var y = 724, gold = PDFLib.rgb(0.835, 0.745, 0.53);
-      pg.drawRectangle({ x: 0, y: 770, width: 612, height: 22, color: PDFLib.rgb(0, 0, 0.03) }); pg.drawRectangle({ x: 0, y: 767, width: 612, height: 3, color: gold });
-      pg.drawText('ENESMA REALTY', { x: 54, y: 776, size: 10, font: bf, color: PDFLib.rgb(0.98, 0.98, 0.98) });
-      pg.drawText('Policies & Procedures Manual – Acknowledgment of Receipt', { x: 54, y: y, size: 15, font: bf }); y -= 30;
-      function para(s, size) {
-        var words = winAnsi(s).split(' '), line = ''; size = size || 10.5;
-        words.forEach(function (w) { var t = line ? line + ' ' + w : w; if (sf.widthOfTextAtSize(t, size) > 504) { pg.drawText(line, { x: 54, y: y, size: size, font: sf }); y -= size + 5; line = w; } else line = t; });
-        if (line) { pg.drawText(line, { x: 54, y: y, size: size, font: sf }); y -= size + 5; } y -= 6;
+    /** Page thumbnails with every tab drawn on top (agent = red, broker = gold). */
+    async function packetPreview(id, box) {
+      var d = await A.api('obPacketPreview', { id: id });
+      if (d.none) { box.appendChild(h('p', { class: 'sub' }, 'No packet out right now.')); return; }
+      var doc = await pdfjsLib.getDocument({ data: A.bytesFromB64(d.pdf), isEvalSupported: false }).promise, grid = h('div', { class: 'obthumbs' });
+      box.appendChild(h('p', { class: 'hint' }, doc.numPages + ' pages · ' + d.fields.filter(function (x) { return x.who === 'A'; }).length + ' agent tabs (red) · ' + d.fields.filter(function (x) { return x.who === 'B'; }).length + ' broker tabs (gold)'));
+      box.appendChild(grid);
+      for (var p = 1; p <= doc.numPages; p++) {
+        var page = await doc.getPage(p), vp = page.getViewport({ scale: 0.45 }), c = document.createElement('canvas');
+        c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        var wrap = h('div', { class: 'obthumb' }, c, h('span', { class: 'obthumb-n' }, String(p)));
+        d.fields.filter(function (x) { return x.page === p; }).forEach(function (x) {
+          wrap.appendChild(h('span', { class: 'obtab obtab-' + x.who, title: x.type + (x.label ? ' · ' + x.label : ''), style: { left: x.x * 100 + '%', top: x.y * 100 + '%', width: x.w * 100 + '%', height: x.h * 100 + '%' } }, x.type === 'signature' ? 'Sign' : x.type === 'initials' ? 'Init' : x.type === 'date' ? 'Date' : ''));
+        });
+        grid.appendChild(wrap);
       }
-      para('I, ' + data.stamp['agent.fullName'] + ' (DRE# ' + data.stamp['agent.dre'] + '), acknowledge that I received access to the ENESMA Realty Policies & Procedures Manual (2026 edition) and its updates in the Agent Hub, that I have read it or will read it before conducting any licensed activity, and that I agree to follow it as a condition of my Independent Contractor Agreement with ' + data.stamp['broker.name'] + '.');
-      para('In particular I understand that:');
-      ['I submit every transaction document to the Transaction Center within 48 hours (Manual §4).', 'I do not perform property management or business opportunity brokerage through ENESMA Realty (§4.5).',
-        'If I drive clients or display branded material on a vehicle, I carry at least ' + data.stamp['ins.baseline'] + ' / ' + data.stamp['ins.propertyDamage'] + ' auto liability with ENESMA Realty as additional insured, give proof before doing so and at every renewal; all other business driving meets the California minimum (§9.6).',
-        'I complete broker orientation within 30 days of my effective date; ENESMA Realty provides E&O coverage (§2).', 'Either party may end the affiliation at any time in writing; my access ends and the DRE is notified (§6.8).',
-        'The Manual may be updated; updates are announced in the Agent Hub and bind me from their effective date.'].forEach(function (s) { para('-  ' + s, 10); });
-      y = Math.min(y, 300);
-      pg.drawLine({ start: { x: 54, y: y - 40 }, end: { x: 330, y: y - 40 }, thickness: 0.7 }); pg.drawLine({ start: { x: 380, y: y - 40 }, end: { x: 558, y: y - 40 }, thickness: 0.7 });
-      pg.drawText('Associate-Licensee signature', { x: 54, y: y - 52, size: 9, font: sf }); pg.drawText('Date', { x: 380, y: y - 52, size: 9, font: sf });
-      pg.drawText(winAnsi(data.stamp['agent.fullName']), { x: 54, y: y - 66, size: 10, font: bf });
-      return { name: 'Policies & Procedures acknowledgment', bytes: await doc.save(), fields: [
-        { recipient: 'A', type: 'signature', page: 1, x: 54 / 612, y: (792 - (y - 40) - 30) / 792, w: 270 / 612, h: 30 / 792 },
-        { recipient: 'A', type: 'date', page: 1, x: 380 / 612, y: (792 - (y - 40) - 18) / 792, w: 170 / 612, h: 18 / 792 }] };
-    }
-    async function w9Part(data) {
-      var src = new Uint8Array(await (await fetch('assets/onboarding/fw9.pdf', { cache: 'force-cache' })).arrayBuffer());
-      var full = await PDFLib.PDFDocument.load(src), doc = await PDFLib.PDFDocument.create(), helv = await full.embedFont(PDFLib.StandardFonts.Helvetica);
-      var form = full.getForm();
-      function set(name, v) { try { form.getTextField(name).setText(winAnsi(v || '')); } catch (e) { } }
-      set('topmostSubform[0].Page1[0].f1_01[0]', data.stamp['agent.fullName']);
-      set('topmostSubform[0].Page1[0].Address_ReadOrder[0].f1_07[0]', data.stamp['agent.address']);
-      set('topmostSubform[0].Page1[0].Address_ReadOrder[0].f1_08[0]', data.stamp['agent.cityStateZip']);
-      try { form.updateFieldAppearances(helv); } catch (e) { }
-      form.flatten();
-      var copied = await doc.copyPages(full, [0]); doc.addPage(copied[0]);
-      function R(x1, y1, x2, y2) { return { x: x1 / 612, y: (792 - y2) / 792, w: (x2 - x1) / 612, h: (y2 - y1) / 792 }; }
-      var F = [
-        Object.assign({ recipient: 'A', type: 'text', page: 1, required: false, label: 'Business name (optional)' }, R(59, 636, 576, 650)),
-        Object.assign({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'Individual/sole proprietor' }, R(72, 603, 82, 613)),
-        Object.assign({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'LLC' }, R(72, 589, 82, 599)),
-        Object.assign({ recipient: 'A', type: 'text', page: 1, required: false, label: 'LLC tax class (C, S or P)' }, R(418, 589, 446, 600)),
-        Object.assign({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'S corporation' }, R(251, 603, 261, 613)),
-        Object.assign({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'C corporation' }, R(179, 603, 189, 613)),
-        Object.assign({ recipient: 'A', type: 'text', page: 1, required: false, label: 'SSN (or leave blank and give EIN)' }, R(418, 398, 576, 418)),
-        Object.assign({ recipient: 'A', type: 'text', page: 1, required: false, label: 'EIN' }, R(418, 350, 576, 370)),
-        Object.assign({ recipient: 'A', type: 'signature', page: 1 }, R(112, 192, 370, 214)),
-        Object.assign({ recipient: 'A', type: 'date', page: 1 }, R(410, 194, 560, 208))];
-      return { name: 'IRS Form W-9 (Rev. March 2024)', bytes: await doc.save(), fields: F };
-    }
-    async function buildPacket(f) {
-      var data = await ob('obPacketData', { id: f.id }), tl = await A.api('listTemplates');
-      var doc = await PDFLib.PDFDocument.create(), font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-      var parts = [await icaPart(data, tl.templates || [], font, bold), await exhibitPart(f), await ackPart(data), await w9Part(data)];
-      var fields = [], warn = [], offset = 0;
-      for (var i = 0; i < parts.length; i++) {
-        var src = await PDFLib.PDFDocument.load(parts[i].bytes, { ignoreEncryption: true }), idx = src.getPageIndices(), cp = await doc.copyPages(src, idx);
-        cp.forEach(function (p) { doc.addPage(p); });
-        parts[i].fields.forEach(function (x) { fields.push(Object.assign({}, x, { page: x.page + offset })); });
-        parts[i].pages = idx.length; offset += idx.length; (parts[i].warn || []).forEach(function (w) { warn.push(w); });
-      }
-      if (!fields.some(function (x) { return x.recipient === 'B' && x.type === 'signature'; })) throw new Error('The packet has no broker signature field.');
-      var bytes = await doc.save();
-      return { bytes: bytes, pages: offset, fields: fields, parts: parts.map(function (p) { return { name: p.name, pages: p.pages, note: p.note }; }), warn: warn, data: data };
     }
 
     /* ================= intake (agent; admin for any file) ================= */
@@ -411,20 +388,29 @@
         ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit }).then(function (d) { busy(b, false); if (submit) done(d.file); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
       function done(file) {
-        clear($app); $app.appendChild(h('div', { class: 'done-hero' }, h('h1', null, 'Thank you, ' + file.firstName + '!'), h('p', { class: 'sub' }, 'Your intake is in. The broker reviews it and sends your agreement packet for e-signature. Watch your email.'),
-          A.isAdmin() ? h('a', { class: 'btn', href: '#/onboarding/' + file.id }, 'Back to the onboarding') : null));
+        clear($app);
+        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Preparing your agreement packet…'), acts = h('div', { class: 'obdone-acts' }), spin = h('div', { class: 'obspin' });
+        $app.appendChild(h('div', { class: 'done-hero obdone' }, h('h1', null, 'Thank you, ' + file.firstName + '!'),
+          h('p', null, 'Your intake is in. Last step: review and sign your agreement packet (Independent Contractor Agreement, Exhibit B, Policies & Procedures acknowledgment and W-9, all in one envelope).'),
+          spin, msg, acts, A.isAdmin() ? h('a', { class: 'btn ghost', href: '#/onboarding/' + file.id }, 'Back to the onboarding') : null));
+        queuePacket(file.id, function (m) { msg.textContent = m; }).then(function (st) {
+          spin.remove();
+          msg.textContent = 'Your packet is ready. We also emailed you the signing link.';
+          if (st.signUrl) acts.appendChild(h('a', { class: 'btn red big', href: st.signUrl }, 'Review & sign now'));
+        }).catch(function (e) { spin.remove(); msg.textContent = ''; acts.appendChild(errBox(e.message + ' The broker has been notified; you will get the signing link by email.')); });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
       var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, onclick: function () { save(true, sb); } }, 'Submit intake');
       add($app, [f.isTest ? h('div', { class: 'obtestbar' }, h('b', null, 'TEST onboarding'), ' · filled by the admin; nothing is published.') : null,
-        h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Welcome to ENESMA Realty'), h('p', { class: 'sub' }, 'Onboarding intake for ' + f.name + '. Your Independent Contractor Agreement, Exhibit B, Policies & Procedures acknowledgment and W-9 are prepared from these answers.'))),
+        h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Welcome to ENESMA Realty'), h('p', { class: 'sub' }, 'Onboarding intake for ' + f.name + '. When you submit, your agreement packet (Independent Contractor Agreement, Exhibit B, Policies & Procedures acknowledgment and W-9) opens right here for e-signature.'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
         section('About you', null, h('div', null, h('div', { class: 'row2' }, fld('Legal first name', inp(f.firstName, { disabled: true })), fld('Legal last name', inp(f.lastName, { disabled: true }))),
           h('div', { class: 'row2' }, t('middleName', 'Middle name'), t('suffix', 'Suffix', { maxlength: 10 })), h('div', { class: 'row2' }, t('phone', 'Mobile phone', { type: 'tel' }), t('birthDate', 'Birth date', { type: 'date' })),
           h('div', { class: 'row2' }, fld('Shirt size', I.shirtSize), h('div')), t('mailingAddress', 'Mailing address'), h('div', { class: 'row3' }, t('mailingCity', 'City'), t('mailingState', 'State', { maxlength: 2 }), t('mailingZip', 'ZIP', { maxlength: 10 })))),
-        section('License & MLS', null, h('div', null, h('div', { class: 'row2' }, t('dre', 'DRE license #', { inputmode: 'numeric', maxlength: 9 }), fld('License type', I.licenseType)),
+        section('License & MLS', null, h('div', null, h('div', { class: 'row2' }, f.dre ? fld('DRE license #', inp(f.dre, { disabled: true, 'data-k': 'dre-ro' }), 'Entered by your broker. Wrong number? Tell the broker.') : t('dre', 'DRE license #', { inputmode: 'numeric', maxlength: 10 }), fld('License type', I.licenseType)),
           h('div', { class: 'row2' }, t('licenseExp', 'License expiration', { type: 'date' }), t('mlsId', 'MLS ID', null, 'Your CRMLS / MLS agent ID.')),
           h('div', { class: 'row2' }, t('board', 'Board / Association of REALTORS®', { placeholder: 'CVAR' }), t('otherNames', 'Other names used (ICA ¶2)', { placeholder: 'None' })))),
+        !f.referredById ? section('Who referred you? (optional)', 'If another ENESMA agent or someone else referred you, tell us so we can thank them.', h('div', { class: 'obrefq' }, t('agentReferral', 'Referred by', { maxlength: 120, placeholder: 'Name (optional)' }))) : null,
         section('Emergency contact', null, h('div', null, h('div', { class: 'row2' }, t('emergencyFirst', 'First name'), t('emergencyLast', 'Last name')), h('div', { class: 'row3' }, t('emergencyRelation', 'Relationship'), t('emergencyPhone', 'Phone', { type: 'tel' }), t('emergencyEmail', 'Email', { type: 'email' })))),
         section('Vehicle & auto insurance', null, h('div', null, h('p', null, h('b', null, 'Will you drive clients or display branded material on your vehicle?')),
           h('div', { class: 'toolbar' }, h('label', { class: 'check' }, yes, ' Yes'), h('label', { class: 'check' }, no, ' No')), insBox)),
@@ -443,7 +429,22 @@
           h('h1', null, 'Congratulations', h('br'), h('span', null, '& Welcome to ENESMA Realty')),
           h('p', { class: 'obw-lead' }, (first ? first + ', y' : 'Y') + 'ou’re officially part of the family. We’re proud to have you.'),
           h('ol', { class: 'obw-next' }, h('li', null, h('b', null, 'DRE affiliation'), ' – the broker files it with the DRE within 5 days.'), h('li', null, h('b', null, 'Welcome email'), ' – your tools, logins and the Agent Hub arrive as soon as it’s confirmed.'), h('li', null, h('b', null, 'Orientation'), ' – book it with the broker within 30 days.')),
-          h('div', { class: 'obw-acts' }, X.completed ? [dl, dc] : h('p', { class: 'obw-small' }, 'A fully signed copy is emailed to you with the Certificate of Completion.')))));
+          h('div', { class: 'obw-acts' }, X.completed ? [dl, dc] : h('p', { class: 'obw-small' }, 'Your signature is saved. The broker countersigns next; the fully signed copy and Certificate of Completion are emailed to you.')),
+          connectStep())));
     };
+    /** Optional, after signing. Links only: nothing here touches the packet (the signature is already saved). */
+    function connectStep() {
+      var box = h('div', { class: 'obw-connect', 'data-k': 'connect' });
+      var skip = h('button', { class: 'btn ghost', type: 'button', onclick: function () {
+        clear(box); box.classList.add('skipped');
+        box.appendChild(h('p', { class: 'obw-small' }, 'No problem. Connect any time in the Agent Hub → your profile → Connections.'));
+      } }, 'Skip for now');
+      add(box, [h('p', { class: 'obw-kicker' }, 'Optional · next step'), h('h2', null, 'Connect your accounts'),
+        h('p', { class: 'obw-small' }, 'Link your tools in the Agent Hub so messages, showings and your assistant work from day one. Takes a few minutes; you can skip it.'),
+        h('ul', { class: 'obw-conn-list' }, [['Email', 'send from your own mailbox'], ['Calendar', 'showings & appointments'], ['Twilio', 'business texting & calls'], ['Grok Bot', 'your AI assistant'], ['More', 'in the Agent Hub']].map(function (x) { return h('li', null, h('b', null, x[0]), h('span', null, x[1])); })),
+        h('div', { class: 'obw-acts' }, h('a', { class: 'btn red', href: HUB_CONNECT_URL, target: '_blank', rel: 'noopener', 'data-k': 'connect-now' }, 'Connect now'), skip),
+        h('p', { class: 'obw-small obw-fine' }, 'Opens the Agent Hub. If Connections isn’t there yet, sign in and choose your profile → Connections.')]);
+      return box;
+    }
   };
 })();
