@@ -196,13 +196,9 @@ function obWelcomeHtml_(f) {
     obWelcomeCta_(OB.HUB_TUTORIAL_URL, 'Watch the Agent Hub Tutorial', 'red', 'A short walkthrough of the Agent Hub, from sign-in to everyday tools.') +
     obWelcomeCta_(OB.BOT_SETUP_DOC_URL, 'Grok Bot Setup Script', 'gold', 'Your private setup guide for the ENESMA Agent Bot, shared only with you.') +
     '</div>' +
-    '<p style="margin:8px 0 22px;font-size:15px;line-height:1.55">Then sign in to your platforms with <b>' + obEsc_(f.email) + '</b> — the same email and password on every ENESMA site. First time or forgot it? Choose <i>First time or forgot password?</i> to get a code.</p>' +
+    '<p style="margin:8px 0 16px;font-size:15px;line-height:1.55">Then sign in to the Agent Hub with <b>' + obEsc_(f.email) + '</b>. First time or forgot it? Choose <i>First time or forgot password?</i> to get a code.</p>' +
     '<ul style="margin:0 0 28px;padding-left:18px;line-height:1.6">' +
-    '<li><b>Agent Hub</b> – <a href="' + OB.HUB_URL + '" style="color:#B5121B">' + OB.HUB_URL.replace(/^https:\/\//, '').replace(/\/$/, '') + '</a></li>' +
-    '<li><b>Transaction Center</b> – <a href="https://app.enesmarealty.com/transactions/" style="color:#B5121B">app.enesmarealty.com/transactions</a></li>' +
-    '<li><b>E-Sign</b> – <a href="' + OB.ESIGN_URL + '" style="color:#B5121B">app.enesmarealty.com/esign</a></li>' +
-    '<li><b>Phone apps</b> – <a href="' + OB.APPS_URL + '" style="color:#B5121B">apps.enesmarealty.com</a></li>' +
-    '<li><b>Policies &amp; Procedures Manual</b> – <a href="' + OB.MANUAL_DOC_URL + '" style="color:#B5121B">open the manual</a></li></ul>' +
+    '<li><a href="' + OB.HUB_URL + '" style="color:#B5121B;font-weight:700">Agent Hub</a></li></ul>' +
     '<p style="margin:0 0 28px">Next: update your profile (photo, bio, social links) from your name at the top right of the Agent Hub, and book your orientation with the broker within 30 days of your effective date.</p>' +
     '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
     '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Update your DRE license</p></td></tr></table>' +
@@ -232,12 +228,8 @@ function obWelcomeText_(f) {
     'Watch the Agent Hub Tutorial: ' + OB.HUB_TUTORIAL_URL,
     'Grok Bot Setup Script (shared only with you): ' + OB.BOT_SETUP_DOC_URL,
     '',
-    'Your login is ' + f.email + '. Use the same email and password on every ENESMA platform.',
+    'Then sign in to the Agent Hub with ' + f.email + '. First time or forgot it? Choose First time or forgot password? to get a code.',
     'Agent Hub: ' + OB.HUB_URL,
-    'Transaction Center: https://app.enesmarealty.com/transactions/',
-    'E-Sign: ' + OB.ESIGN_URL,
-    'Phone apps: ' + OB.APPS_URL,
-    'Policies & Procedures Manual: ' + OB.MANUAL_DOC_URL,
     '',
     'Update your DRE license — complete this in eLicensing:',
     OB.ELICENSING_URL,
