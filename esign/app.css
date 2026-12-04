@@ -270,3 +270,8 @@ body.signing .ah-back{display:none}
 .sfld{cursor:pointer}
 .sfld .optl{position:absolute;top:-14px;left:0;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:rgba(0,0,7,.62);pointer-events:none;white-space:nowrap}
 .sfld.opt .sg{opacity:.7}
+
+/* Connections are managed in the Agent Hub; here they are read-only with a lock. */
+.cn-lock{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#9A0007;text-decoration:none;border-bottom:1px solid rgba(154,0,7,.35)}
+.cn-lock:hover{border-bottom-color:#9A0007}
+.cn-lock-ico{width:14px;height:14px;flex:none}

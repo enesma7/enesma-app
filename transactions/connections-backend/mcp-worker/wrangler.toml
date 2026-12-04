@@ -1,0 +1,8 @@
+name = "enesma-hub-connector"
+main = "index.mjs"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Transaction Center /exec URL (same one the Hub uses). The agent's key is checked by Apps Script, not here.
+HUB_API_URL = "https://script.google.com/macros/s/AKfycbzYtmzYv74D0yi0sVy-_JaLDYlNLSU795sqhREsqbGYYU1BEDR5KDAB7Du9Mm0Gp4ba/exec"
+# No secrets in this Worker. Deploy: npx wrangler deploy   then set Script Property HUB_MCP_URL = https://<worker>.workers.dev/mcp
