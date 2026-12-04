@@ -193,10 +193,19 @@ function obWelcomeHtml_(f) {
     '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
     '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Getting started</p></td></tr></table>' +
     '<div style="padding:22px 0 8px">' +
+    '<p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#000007">1. Set up your Agent Hub password</p>' +
+    '<div style="margin:0 0 18px">' + obBrandBtn_(OB.HUB_URL, 'Set Up Your Password', 'red') + '</div>' +
+    '<ol style="margin:0 0 28px;padding-left:22px;line-height:1.6">' +
+    '<li style="margin:0 0 8px">Open the Agent Hub.</li>' +
+    '<li style="margin:0 0 8px">Choose <b>First time or forgot password?</b></li>' +
+    '<li style="margin:0 0 8px">Enter your <b>Email</b> (<b>' + obEsc_(f.email) + '</b>) and choose <b>Email me a code</b>.</li>' +
+    '<li style="margin:0 0 8px">Enter the <b>Code</b> we email you. It expires in 15 minutes.</li>' +
+    '<li style="margin:0 0 8px">Enter your <b>New password</b> and <b>Repeat new password</b>, then choose <b>Save password and sign in</b>.</li>' +
+    '</ol>' +
     obWelcomeCta_(OB.HUB_TUTORIAL_URL, 'Watch the Agent Hub Tutorial', 'red', 'A short walkthrough of the Agent Hub, from sign-in to everyday tools.') +
     obWelcomeCta_(OB.BOT_SETUP_DOC_URL, 'Grok Bot Setup Script', 'gold', 'Your private setup guide for the ENESMA Agent Bot, shared only with you.') +
     '</div>' +
-    '<p style="margin:8px 0 22px;font-size:15px;line-height:1.55">Then sign in to your platforms with <b>' + obEsc_(f.email) + '</b> — the same email and password on every ENESMA site. First time or forgot it? Choose <i>First time or forgot password?</i> to get a code.</p>' +
+    '<p style="margin:8px 0 22px;font-size:15px;line-height:1.55">Use the same email and password on every ENESMA platform:</p>' +
     '<ul style="margin:0 0 28px;padding-left:18px;line-height:1.6">' +
     '<li><a href="' + OB.HUB_URL + '" style="color:#B5121B;font-weight:700">Agent Hub</a></li>' +
     '<li><a href="https://app.enesmarealty.com/transactions/" style="color:#B5121B;font-weight:700">Transaction Center</a></li>' +
@@ -225,10 +234,18 @@ function obWelcomeText_(f) {
     'Welcome to ENESMA Realty, ' + (f.firstName || '') + '.',
     '',
     'Getting started',
+    '1. Set up your Agent Hub password',
+    'Set Up Your Password: ' + OB.HUB_URL,
+    '1. Open the Agent Hub.',
+    '2. Choose First time or forgot password?',
+    '3. Enter your Email (' + f.email + ') and choose Email me a code.',
+    '4. Enter the Code we email you. It expires in 15 minutes.',
+    '5. Enter your New password and Repeat new password, then choose Save password and sign in.',
+    '',
     'Watch the Agent Hub Tutorial: ' + OB.HUB_TUTORIAL_URL,
     'Grok Bot Setup Script (shared only with you): ' + OB.BOT_SETUP_DOC_URL,
     '',
-    'Then sign in to your platforms with ' + f.email + '. Use the same email and password on every ENESMA site. First time or forgot it? Choose First time or forgot password? to get a code.',
+    'Use the same email and password on every ENESMA platform:',
     'Agent Hub: ' + OB.HUB_URL,
     'Transaction Center: https://app.enesmarealty.com/transactions/',
     'E-Sign: ' + OB.ESIGN_URL,
