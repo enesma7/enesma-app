@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.11\.0'/.test(tc) && /ES\.VERSION = '1\.5\.0'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.12\.0'/.test(tc) && /ES\.VERSION = '1\.6\.0'/.test(es), 'versions');
 // DRE#: exactly 8 digits, leading zeros kept, on both sides
 assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
@@ -20,7 +20,7 @@ assert(!/async function icaPart\(|async function w9Part\(|createEnvelope', \{ ob
 assert(/roleLabel: ES\.OB_AGENT_ROLE, order: 1 \}, \{ key: 'B'[^\n]*order: 2/.test(es), 'agent signs first, broker countersigns');
 // Lock + auto-delete
 assert(tc.includes("fail_(f.agentSignedAt ? 'The agent already signed.") && es.includes("ACTIONS.signSubmit = function"), 'terms lock when the agent signs');
-assert(es.includes("if (obPacketSigned_(e)) return { kept: true") && es.includes("audit_('ob_packet_deleted'"), 'only unsigned packets are deleted; one audit line');
+assert(es.includes("if (obPacketSigned_(e) && !opt.force) return { kept: true") && es.includes("audit_('ob_packet_deleted'"), 'only unsigned packets are deleted; one audit line');
 assert(/ACTIONS\.obCanceledCount = function \(\) \{\s*var rows = all_\('Envelopes'\)/.test(es) && !/obCanceledCount[\s\S]{0,600}(deleteRow|setTrashed)/.test(es), 'count is read-only');
 // Connect your accounts: optional, links only, after the signature
 assert(js.includes("'https://agent.enesmarealty.com/#/connections'") && js.includes('Connect now') && js.includes('Skip for now'), 'connect step');

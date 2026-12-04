@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.11.0';
+TC.VERSION = '1.12.0';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -44,6 +44,8 @@ var OB = {
   // Owner-only Google Doc. Keep General access Restricted; never set anyone-with-link.
   BOT_SETUP_DOC_ID: '19qnQwOY504PD5qZ7jR0-Z2Ie8FYBzVIZjpOIBkIX_Eo',
   BOT_SETUP_DOC_URL: 'https://docs.google.com/document/d/19qnQwOY504PD5qZ7jR0-Z2Ie8FYBzVIZjpOIBkIX_Eo/edit',
+  // Owner-only Google Docs (same Drive folder as Exhibit B). Placeholders {{ROLE}} {{FULL_NAME}} {{EMAIL}} {{PHONE}} {{EFFECTIVE_DATE}} are filled at packet time.
+  DISCLOSURE_DOCS: { tc: '1dU99lNkGkdOMQJQpncS_UvZ_4XDUCwQLGXKUzc1ilwc', admin: '1r7F1bBqraN5DMr2p6WG9JP-BeGvcC9rfZPAwM7N3DCM' },
   ELICENSING_URL: 'https://secure.dre.ca.gov/elicensing/',
   // DRE public license lookup (verified Dec 4, 2026). License_id = the 8-digit license number.
   DRE_LOOKUP_URL: 'https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='
@@ -61,12 +63,21 @@ TABLES.AgentFile = ['id', 'userId', 'agentType', 'teamId', 'teamRole', 'status',
   'dreConfirmedAt', 'dreRemindedAt', 'folderId', 'agreementsFolderId', 'licensingFolderId', 'marketingFolderId',
   'photosFolderId', 'signatureFolderId', 'intakeSubmittedAt', 'welcomeSentAt', 'offboardStartedAt', 'terminatedAt',
   'termReason', 'checklist', 'createdAt', 'createdBy', 'updatedAt',
-  'agentReferral', 'agentSignedAt'];   // 1.11.0: appended (existing columns keep their positions)
+  'agentReferral', 'agentSignedAt',
+  'onboardRole'];   // 1.12.0: appended (agent | team_leader | tc | admin; blank = agent)   // 1.11.0: appended (existing columns keep their positions)
 NEW_TABLES_170_.AgentFile = true;            // sheet_ creates the tab on first use
 JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
 var OB_STATUS = { invited: 'Invited', intake: 'Intake submitted', packet_sent: 'Out for signature', signed: 'Signed · DRE pending',
   active: 'Active', offboarding: 'Offboarding', terminated: 'Offboarded', canceled: 'Canceled' };
+/* 1.12.0 roles. Agent / Team Leader are licensees (terms + packet). TC / Admin are staff: no license, terms or packet.
+ * Mapping to the existing Transaction Center roles (Users.roles): agent + team_leader -> 'agent' (a Team Leader leads a team via
+ * Transaction Center -> Teams, which is what grants team read access), tc -> 'tc', admin -> 'admin' (owner only). */
+var OB_ROLES = { agent: 'Agent', team_leader: 'Team Leader', tc: 'TC', admin: 'Admin' };
+function obRoleOf_(f) { var r = String((f && f.onboardRole) || ''); return OB_ROLES[r] ? r : 'agent'; }
+function obIsStaff_(f) { var r = obRoleOf_(f); return r === 'tc' || r === 'admin'; }
+function obUserRoles_(role) { return role === 'tc' ? ['tc'] : role === 'admin' ? ['admin'] : ['agent']; }
+function obIsOwner_(ctx) { return !!(ctx && ctx.user && ctx.user.owner === '1'); }
 var OB_INTAKE_KEYS = ['middleName', 'suffix', 'phone', 'birthDate', 'shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip',
   'dre', 'licenseType', 'licenseExp', 'otherNames', 'mlsId', 'board', 'emergencyFirst', 'emergencyLast', 'emergencyRelation',
   'emergencyPhone', 'emergencyEmail', 'drivesClients', 'insCarrier', 'insPolicy', 'insExpires'];
@@ -120,13 +131,13 @@ function obMail_(f, to, subject, html, text) {
   audit_('ob_mail_sent', '', '', { to: to, subject: subject, file: f ? f.id : '' });
   return true;
 }
-function obMailHtml_(heading, inner, logoSrc) {
+function obMailHtml_(heading, inner, logoSrc, noFooter) {
   logoSrc = logoSrc || 'https://app.enesmarealty.com/hub/assets/logo-red.png';
   return '<div style="background:#000007;padding:28px 12px;font-family:Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;background:#FBFBFB;border-radius:14px;overflow:hidden">' +
     '<div style="height:4px;background:#D5BE87;background-image:linear-gradient(90deg, #EAD59E, #D5BE87)"></div>' +
     '<div style="padding:26px 28px 6px;text-align:center"><img src="' + logoSrc + '" width="200" alt="ENESMA Realty" style="width:200px;max-width:70%;height:auto;border:0"></div>' +
     '<div style="padding:6px 28px 28px;color:#000007;font-size:15px;line-height:1.55"><h2 style="font-size:19px;margin:10px 0 12px">' + heading + '</h2>' + inner +
-    '<p style="font-size:12px;color:#5a5a60;margin-top:24px">ENESMA Realty · DRE# ' + OB.BROKER.corpDre + '</p></div></div></div>';
+    (noFooter ? '' : '<p style="font-size:12px;color:#5a5a60;margin-top:24px">ENESMA Realty · DRE# ' + OB.BROKER.corpDre + '</p>') + '</div></div></div>';
 }
 function obBtn_(href, label) { return '<p style="margin:18px 0">' + obBrandBtn_(href, label, 'red') + '</p>'; }
 /** Email-safe, equal-width stacked buttons (red or gold). Outlook gets a VML fallback; everyone else gets a padded table cell. */
@@ -305,6 +316,7 @@ function obFolders_(f) {
 /* ------------------------------ output ------------------------------ */
 function obOut_(f, full) {
   var o = { id: f.id, userId: f.userId, status: f.status, statusLabel: OB_STATUS[f.status] || f.status, isTest: obIsTest_(f),
+    role: obRoleOf_(f), roleLabel: OB_ROLES[obRoleOf_(f)], staff: obIsStaff_(f),
     agentType: f.agentType || 'individual', teamId: f.teamId || '', teamRole: f.teamRole || '',
     name: obName_(f), firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email,
     planMode: f.planMode || 'standard', splitPct: f.splitPct, capBase: f.capBase, capEffective: f.capEffective,
@@ -344,37 +356,69 @@ function obAgentChoices_() {
 
 ACTIONS.obStart = function (ctx) {
   var b = ctx.body, test = !!b.isTest;
+  var role = String(b.role || 'agent'); if (!OB_ROLES[role]) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
+  var staff = role === 'tc' || role === 'admin';
   var first = cleanName_(b.firstName, 'First name'), last = cleanName_(b.lastName, 'Last name');
   var email = String(b.email || '').trim().toLowerCase(); if (!validEmail_(email)) fail_('Enter a valid email address.');
   var owner = obOwner_(), ownerEmail = String((owner || {}).email || TC.OWNER_EMAIL).toLowerCase();
   if (test && email !== ownerEmail) fail_('A test onboarding can only use ' + ownerEmail + '.', 'BAD_REQUEST');
+  if (role === 'admin' && !test && !obIsOwner_(ctx)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
   if (!test) {
     if (findUser_(email)) fail_('A Transaction Center user already has that email.', 'BAD_REQUEST');
     if (all_('AgentFile').some(function (x) { return x.isTest !== '1' && String(x.email).toLowerCase() === email && x.status !== 'canceled' && x.status !== 'terminated'; })) fail_('That email already has an open onboarding.');
   }
   var phone = b.phone ? cleanPhone_(b.phone) : '';
-  var terms = obTermsFrom_(b, null, true);
-  if (!test && !b.licenseVerified) fail_('Look up the DRE# on the DRE public license lookup and check “I verified this license” first.', 'VERIFY');
+  var terms = staff ? { planMode: '', splitPct: '', capBase: '', dre: '', teamId: '', referredById: '', referralTier: '', effectiveDate: '', brokerNotes: '' } : obTermsFrom_(b, null, true);
+  if (!staff && !test && !b.licenseVerified) fail_('Look up the DRE# on the DRE public license lookup and check “Verified” first.', 'VERIFY');
   var userId = '';
   if (!test) {
     if (!phone) fail_('Phone is required.');
-    var r = createUserRecord_({ firstName: first, lastName: last, email: email, phone: phone, roles: ['agent'], noPassword: true });
+    var r = createUserRecord_({ firstName: first, lastName: last, email: email, phone: phone, roles: obUserRoles_(role), adminGrantedByOwner: role === 'admin', noPassword: true });
     userId = r.user.id;
-    audit_('user_created', '', '', { newUser: r.user.username, role: 'agent', via: 'onboarding' });
+    audit_('user_created', '', '', { newUser: r.user.username, role: r.user.role, via: 'onboarding', onboardRole: role });
   }
   var f = insert_('AgentFile', { id: (test ? 'OBT' : 'OB') + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(), userId: userId,
-    agentType: 'individual', teamId: '', teamRole: '', status: 'invited', isTest: test ? '1' : '',
+    agentType: 'individual', teamId: '', teamRole: role === 'team_leader' ? 'leader' : '', status: 'invited', isTest: test ? '1' : '', onboardRole: role,
     firstName: first, middleName: obLine_(b.middleName, 50), lastName: last, suffix: obLine_(b.suffix, 10), email: email, phone: phone,
     planMode: terms.planMode, splitPct: terms.splitPct, capBase: terms.capBase, capEffective: terms.capBase, dre: terms.dre,
     teamId: terms.teamId, referredById: terms.referredById, referralTier: terms.referralTier, effectiveDate: terms.effectiveDate, brokerNotes: terms.brokerNotes,
-    licenseVerifiedAt: b.licenseVerified ? obNow_() : '', socials: {}, checklist: {}, createdAt: obNow_(), createdBy: ctx.user.id, updatedAt: obNow_() });
+    licenseVerifiedAt: b.licenseVerified && !staff ? obNow_() : '', socials: {}, checklist: {}, createdAt: obNow_(), createdBy: ctx.user.id, updatedAt: obNow_() });
   if (userId && terms.referredById === userId) fail_('An agent cannot refer themselves.');
-  update_('AgentFile', f, { capEffective: String(obEffectiveCap_(f.userId || f.id, Number(f.capBase) || 0).cap) });
+  if (!staff) update_('AgentFile', f, { capEffective: String(obEffectiveCap_(f.userId || f.id, Number(f.capBase) || 0).cap) });
   obFolders_(f);
-  audit_('ob_started', '', '', { file: f.id, test: test, dre: f.dre, splitPct: f.splitPct, capBase: f.capBase, teamId: f.teamId, referredById: f.referredById, effectiveDate: f.effectiveDate });
+  audit_('ob_started', '', '', { file: f.id, test: test, role: role, dre: f.dre, splitPct: f.splitPct, capBase: f.capBase, teamId: f.teamId, referredById: f.referredById, effectiveDate: f.effectiveDate });
+  if (staff) {
+    // Staff get the e-sign packet (disclosure + P&P acknowledgment + W-9) built by E-Sign right after this call. The login stays OFF until they sign.
+    if (userId) { var su = get_('Users', userId); update_('Users', su, { active: '' }); }
+    return { file: obOut_(f, true) };
+  }
   if (b.sendInvite !== false) obSendInvite_(f);
   return { file: obOut_(f, true) };
 };
+/* TC welcome: Transaction Center only. Short, with Enrique's inline-image signature (two images, never attachments). */
+var OB_SIGNATURE_HTML = '<div style="margin-top:22px"><div><img src="https://ci3.googleusercontent.com/mail-sig/AIorK4ysABBwdhHvh_KlycZXzZi5rFb9MbuxKym7fdoLk4MQoTYiZWsUvKPWyG4fXrJIYDuMEwJeKzjpbhTz" width="200" height="97" alt=""></div>' +
+  '<div><img src="https://ci3.googleusercontent.com/mail-sig/AIorK4zOj97sZXQlDfjmwYSYceF6I52E_DqxSYunMaj4ZNHivBPaGGKg8yiC3UcRvl-YSP0ijleI8gg4GRtS" width="420" height="138" alt=""></div></div>';
+function obTcWelcomeHtml_(f) {
+  var tcUrl = 'https://app.enesmarealty.com/transactions/';
+  var inner = '<p style="margin:0 0 14px">Welcome to <b>ENESMA Realty</b>. Your Transaction Center login is ready. The Transaction Center is where you manage transactions and documents.</p>' +
+    obSectionHead_('Set your password') +
+    '<div style="padding:14px 0 0"><div style="margin:0 0 16px">' + obBrandBtn_(tcUrl, 'Open the Transaction Center', 'red') + '</div>' +
+    '<ol style="margin:0 0 8px;padding-left:22px;line-height:1.6"><li style="margin:0 0 6px">Choose <b>First time or forgot password?</b></li>' +
+    '<li style="margin:0 0 6px">Enter your email (<b>' + obEsc_(f.email) + '</b>) and choose <b>Email me a code</b>.</li>' +
+    '<li style="margin:0">Enter the code, then your new password, and choose <b>Save password and sign in</b>.</li></ol></div>' +
+    OB_SIGNATURE_HTML;
+  return obMailHtml_('Welcome, ' + obEsc_(f.firstName || 'there') + '!', inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png', true);
+}
+function obTcWelcomeText_(f) {
+  return ['Welcome, ' + (f.firstName || 'there') + '!', '', 'Welcome to ENESMA Realty. Your Transaction Center login is ready. The Transaction Center is where you manage transactions and documents.', '',
+    'Set your password: https://app.enesmarealty.com/transactions/ (choose First time or forgot password?, enter ' + f.email + ', then Email me a code).', '', 'Enrique Esparza Martinez Jr', 'ENESMA Realty'].join('\n');
+}
+function obSendTcWelcome_(f) {
+  if (f.welcomeSentAt) return { sent: false, already: true };
+  var ok = obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'Welcome to ENESMA Realty – your Transaction Center login', obTcWelcomeHtml_(f), obTcWelcomeText_(f));
+  if (ok) update_('AgentFile', f, { welcomeSentAt: obNow_() });
+  return { sent: !!ok };
+}
 /** Broker terms (Start Onboarding and later edits). required=true on start: DRE#, split, cap and effective date. */
 function obTermsFrom_(b, f, required) {
   var t = {}, has = function (k) { return b[k] !== undefined && b[k] !== null; };
@@ -389,8 +433,7 @@ function obTermsFrom_(b, f, required) {
     t.referredById = rid;
   } else if (required) t.referredById = '';
   if (has('referralTier')) { var tr = String(b.referralTier || ''); if (tr && !OB.REF_TIERS[tr]) fail_('Referral credit is $750 or $1,500.'); t.referralTier = tr; } else if (required) t.referralTier = '';
-  var ref = t.referredById !== undefined ? t.referredById : (f && f.referredById), tier = t.referralTier !== undefined ? t.referralTier : (f && f.referralTier);
-  if (ref && !tier) fail_('Pick the $750 or $1,500 box for the referral credit.');
+  var ref = t.referredById !== undefined ? t.referredById : (f && f.referredById);   // the $750 / $1,500 credit is optional: a referrer with no credit is fine
   if (!ref && (t.referredById !== undefined || required)) t.referralTier = '';
   if (has('brokerNotes') || required) t.brokerNotes = obText_(b.brokerNotes, 2000);
   if (t.splitPct !== undefined || t.capBase !== undefined) {
@@ -540,7 +583,7 @@ function obApplyReferrerCap_(userId) {
 function obReferralSummary_() {
   var by = {};
   all_('AgentFile').forEach(function (x) {
-    if (!x.referredById || x.isTest === '1') return;
+    if (!x.referredById || !x.referralTier || x.isTest === '1') return;   // a referrer with no credit picked never counts
     var r = by[x.referredById] || (by[x.referredById] = { agentId: x.referredById, c750: 0, c1500: 0, pending: 0, removed: 0, reduction: 0, referred: [] });
     var state = x.referralActive === '1' ? 'active' : (x.status === 'terminated' || x.status === 'canceled') ? 'removed' : 'pending';
     if (state === 'active') { if (x.referralTier === '750') r.c750++; if (x.referralTier === '1500') r.c1500++; r.reduction += OB.REF_TIERS[x.referralTier] || 0; }
@@ -573,7 +616,12 @@ function obPlanText_(f) {
   return { split: s + '% Agent / ' + Math.round((100 - s) * 100) / 100 + '% Brokerage', cap: obFmtMoney_(Number(f.capBase) || 0) };
 }
 function obFillExhibitB_(docId, f) {
-  var d = DocumentApp.openById(docId), body = d.getBody(), tables = body.getTables(), plan = obPlanText_(f), so = f.socials || {};
+  var d;
+  try { d = DocumentApp.openById(docId); } catch (e) {
+    console.error('obFillExhibitB_ DocumentApp.openById failed: ' + (e && e.stack || e));
+    fail_('Exhibit B could not be filled: the Transaction Center is not authorized to edit Google Docs. Add the https://www.googleapis.com/auth/documents scope to the TC project, re-authorize it, and deploy a new version.', 'SETUP');
+  }
+  var body = d.getBody(), tables = body.getTables(), plan = obPlanText_(f), so = f.socials || {};
   var addr = [f.mailingAddress, [f.mailingCity, [f.mailingState, f.mailingZip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
   var bd = f.birthDate ? f.birthDate.slice(5, 7) + '/' + f.birthDate.slice(8, 10) + '/' + f.birthDate.slice(0, 4) : '';
   var maps = {
@@ -607,6 +655,12 @@ ACTIONS.obPacketData = function (ctx) { return obPacketData_(obFile_(ctx.body.id
 function obPacketData_(f) {
   if (f.agentSignedAt) fail_('The agent already signed this packet.', 'LOCKED');
   if (['intake', 'invited', 'packet_sent'].indexOf(f.status) < 0) fail_('This onboarding is ' + (OB_STATUS[f.status] || f.status) + '.');
+  if (obIsStaff_(f)) {   // TC / Admin: name, email, phone only. No license, terms or commission values anywhere in the packet.
+    var effS = f.effectiveDate || Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd');
+    return { file: obOut_(f, true), staff: true, role: obRoleOf_(f), stamp: { 'agent.fullName': obName_(f), 'agent.firstName': f.firstName, 'agent.lastName': f.lastName, 'agent.email': f.email, 'agent.phone': f.phone,
+      'agent.address': '', 'agent.cityStateZip': '', 'agreement.date': effS.slice(5, 7) + '/' + effS.slice(8, 10) + '/' + effS.slice(0, 4), 'role.label': OB_ROLES[obRoleOf_(f)] },
+      broker: { name: OB.BROKER.signer, email: (obOwner_() || {}).email || TC.OWNER_EMAIL, userId: (obOwner_() || {}).id || '' }, manualUrl: OB.MANUAL_DOC_URL, test: obIsTest_(f) };
+  }
   var miss = obMissing_(f); if (miss.length && !obIsTest_(f)) fail_('Intake is missing: ' + miss.join(', ') + '.', 'INCOMPLETE');
   if (!f.licenseVerifiedAt && !obIsTest_(f)) fail_('Verify the license on the DRE public lookup first.', 'VERIFY');
   var plan = obPlanText_(f), addr2 = [f.mailingCity, [f.mailingState, f.mailingZip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -649,14 +703,32 @@ function obHookFile_(b, purpose) {
   if (!obHookOk_(b, purpose)) { audit_('ob_hook_denied', '', '', { purpose: purpose, file: String(b.fileId || '') }); fail_('Forbidden', 'FORBIDDEN'); }
   return obFile_(b.fileId);
 }
+/** TC / Admin: a fresh copy of the role's disclosure template, placeholders filled (none left visible), returned as a PDF. */
+function obStaffDisclosure_(f) {
+  obFolders_(f);
+  var role = obRoleOf_(f), tplId = OB.DISCLOSURE_DOCS[role]; if (!tplId) fail_('No disclosure template for this role.', 'SETUP');
+  if (f.exhibitBDocId) { try { DriveApp.getFileById(f.exhibitBDocId).setTrashed(true); } catch (e) { } }
+  var doc = DriveApp.getFileById(tplId).makeCopy('Disclosure – ' + obShortName_(f) + (obIsTest_(f) && obShortName_(f).indexOf('(TEST)') < 0 ? ' (TEST)' : ''), DriveApp.getFolderById(f.agreementsFolderId));
+  var d;
+  try { d = DocumentApp.openById(doc.getId()); } catch (e) { fail_('The disclosure could not be filled: the Transaction Center is not authorized to edit Google Docs (add the documents scope and re-authorize).', 'SETUP'); }
+  var body = d.getBody(), eff = f.effectiveDate || Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd');
+  var vals = { ROLE: OB_ROLES[role], FULL_NAME: obName_(f), EMAIL: f.email, PHONE: f.phone || '', EFFECTIVE_DATE: eff.slice(5, 7) + '/' + eff.slice(8, 10) + '/' + eff.slice(0, 4) };
+  Object.keys(vals).forEach(function (k) { body.replaceText('\\{\\{' + k + '\\}\\}', String(vals[k]).replace(/\$/g, '')); });
+  d.saveAndClose();
+  d = DocumentApp.openById(doc.getId());
+  if (/\{\{[A-Z_]+\}\}/.test(d.getBody().getText())) fail_('The disclosure still has an unfilled placeholder.', 'SETUP');
+  d.saveAndClose();
+  update_('AgentFile', f, { exhibitBDocId: doc.getId(), updatedAt: obNow_() });
+  return { docId: doc.getId(), url: 'https://docs.google.com/document/d/' + doc.getId() + '/edit', pdf: Utilities.base64Encode(doc.getAs('application/pdf').getBytes()) };
+}
 /** E-Sign builds the packet: stamp values + a freshly filled Exhibit B (PDF). Caller must be an admin or the file's own agent. */
 ACTIONS.obPacketSource = function (ctx) {
   var b = ctx.body, f = obHookFile_(b, 'OBSRC');
   var caller = get_('Users', String(b.callerId || ''));
   if (!caller || caller.active !== '1' || (!hasRole_(caller, 'admin') && caller.id !== f.userId)) fail_('Onboarding file not found.', 'NOT_FOUND');
-  if (!f.intakeSubmittedAt && !obIsTest_(f)) fail_('Submit the intake first.', 'INCOMPLETE');
+  if (!f.intakeSubmittedAt && !obIsTest_(f) && !obIsStaff_(f)) fail_('Submit the intake first.', 'INCOMPLETE');
   var data = obPacketData_(f);
-  var ex = ACTIONS.obExhibitB({ body: { id: f.id, refill: true, pdf: true } });
+  var ex = obIsStaff_(f) ? obStaffDisclosure_(f) : ACTIONS.obExhibitB({ body: { id: f.id, refill: true, pdf: true } });
   data.exhibitPdf = ex.pdf; data.exhibitDocId = ex.docId; data.previousEnvelopeId = f.packetEnvelopeId || '';
   return data;
 };
@@ -689,9 +761,16 @@ ACTIONS.obSignedHook = function (ctx) {
   obFolders_(f);
   var bytes = b64ToBytes_(b.base64);
   var file = DriveApp.getFolderById(f.agreementsFolderId).createFile(Utilities.newBlob(bytes, 'application/pdf', 'Onboarding packet – ' + obShortName_(f) + ' – Signed.pdf'));
-  var patch = { status: 'signed', signedAt: obNow_(), signedFileId: file.getId(), updatedAt: obNow_() };
+  var patch = { status: obIsStaff_(f) ? 'active' : 'signed', signedAt: obNow_(), signedFileId: file.getId(), updatedAt: obNow_() };
   if (f.referredById && f.referralTier && !obIsTest_(f)) patch.referralActive = '1';
   update_('AgentFile', f, patch);
+  if (obIsStaff_(f)) {   // TC / Admin: signing turns on the login and sends the welcome email. No DRE step, no roster, no commission.
+    if (f.userId && !obIsTest_(f)) { var su2 = get_('Users', f.userId); if (su2) update_('Users', su2, { active: '1' }); }
+    audit_('ob_active', '', '', { file: f.id, role: obRoleOf_(f), test: obIsTest_(f), staff: true });
+    var fw = get_('AgentFile', f.id);
+    if (obRoleOf_(f) === 'tc') obSendTcWelcome_(fw); else obSendWelcome_(fw);
+    return { ok: true, referrer: null };
+  }
   var cap = null;
   if (!obIsTest_(f)) {
     if (f.userId) saveAgentSplit_(f.userId, String(f.splitPct), String(obEffectiveCap_(f.userId, f.capBase).cap), '');
@@ -761,7 +840,7 @@ function obRosterHiddenSet_() {
   var last = {};
   all_('AgentFile').forEach(function (x) { if (x.userId && x.isTest !== '1') last[x.userId] = x; });
   var hide = {};
-  Object.keys(last).forEach(function (k) { var x = last[k]; if (x.status !== 'active') { hide['id:' + x.userId] = 1; if (x.email) hide['em:' + String(x.email).toLowerCase()] = 1; } });
+  Object.keys(last).forEach(function (k) { var x = last[k]; if (x.status !== 'active' || obIsStaff_(x)) { hide['id:' + x.userId] = 1; if (x.email) hide['em:' + String(x.email).toLowerCase()] = 1; } });
   return hide;
 }
 (function () {
@@ -852,6 +931,66 @@ ACTIONS.obPurgeTest = function (ctx) {
   audit_('ob_test_purged', '', '', { file: f.id });
   return { purged: true };
 };
+
+/** Owner only. Deletes a TEST onboarding (any state) or a CANCELED one that nobody signed: the AgentFile row and its Drive folder (which
+ *  holds the generated copies). E-Sign voids and removes the packet first. A real agent's signed records are never deleted here. */
+ACTIONS.obDeleteRecord = function (ctx) {
+  var f = obFile_(ctx.body.id), test = obIsTest_(f);
+  if (!test && f.status !== 'canceled') fail_('Only a test or a canceled onboarding can be deleted.', 'FORBIDDEN');
+  if (!test && (f.agentSignedAt || f.signedFileId)) fail_('This record is kept: the agent signed.', 'RETENTION');
+  var fo = folderById_(f.folderId); if (fo) fo.setTrashed(true);
+  var env = f.packetEnvelopeId || '';
+  sheet_('AgentFile').deleteRow(f._row); if (CTX) delete CTX.cache.AgentFile;
+  audit_('ob_record_deleted', '', '', { file: f.id, test: test, envelope: env });
+  return { deleted: true, esignEnvelopeId: env, test: test };
+};
+ADMIN_ACTIONS.obDeleteRecord = true;
+
+/** Assigning a TC to a transaction (new file or later) needs the agent to confirm a written TC agreement is on file. Removing a TC needs nothing. */
+(function () {
+  ['createTransaction', 'setTransactionTc'].forEach(function (name) {
+    var base = ACTIONS[name]; if (!base) return;
+    ACTIONS[name] = function (ctx) {
+      var b = ctx.body || {}, ok = b.tcAgreementOnFile === true || b.tcAgreementOnFile === 'true' || b.tcAgreementOnFile === '1';
+      if (b.tcId && !ok) fail_('Confirm “Written TC agreement on file” before assigning a TC.', 'BAD_REQUEST');
+      var out = base(ctx);
+      if (b.tcId) audit_('tc_agreement_confirmed', String(b.id || (out && out.id) || ''), '', { action: name, tcId: String(b.tcId), by: ctx.user && ctx.user.id });
+      return out;
+    };
+  });
+})();
+
+/* ------------------------------ 1.12.0 · role-based access ------------------------------ */
+/* The onboarding list and records are readable by any admin (obList, obGet, obReferrals, obTeams); everything that creates, edits,
+ * confirms, offboards, cancels or deletes is the broker's (owner's) alone. Commission split / cap edits too (setAgentSplit). */
+(function () {
+  ['obStart', 'obSaveAdmin', 'obVerifyLicense', 'obConfirmDre', 'obOffboard', 'obChecklist', 'obCancel', 'obPurgeTest', 'obDeleteRecord', 'obResendInvite', 'obTeamAdd', 'setAgentSplit'].forEach(function (name) {
+    var base = ACTIONS[name]; if (!base) return;
+    ACTIONS[name] = function (ctx) {
+      if (!obIsOwner_(ctx)) { audit_('access_denied', '', '', { action: name }); fail_('Only the broker can do that.', 'FORBIDDEN'); }
+      return base(ctx);
+    };
+  });
+})();
+ACTIONS.obSetRole = function (ctx) {
+  if (!obIsOwner_(ctx)) { audit_('access_denied', '', '', { action: 'obSetRole' }); fail_('Only the broker can do that.', 'FORBIDDEN'); }
+  var f = obFile_(ctx.body.id), role = String(ctx.body.role || ''); if (!OB_ROLES[role]) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
+  var cur = obRoleOf_(f);
+  if (role === cur) return { file: obOut_(f, true), changed: false };
+  if (obIsStaff_(f) !== (role === 'tc' || role === 'admin')) fail_('Licensed agents and staff are onboarded differently. Offboard and onboard again to switch between them.');
+  if (f.status !== 'active') fail_('Change the role once the person is active.');
+  var u = f.userId ? get_('Users', f.userId) : null;
+  if (u && u.owner === '1') fail_('The owner account cannot change role.', 'FORBIDDEN');
+  update_('AgentFile', f, { onboardRole: role, teamRole: role === 'team_leader' ? 'leader' : '', updatedAt: obNow_() });
+  if (u && !obIsTest_(f)) {
+    var roles = obUserRoles_(role);
+    update_('Users', u, { role: primaryRole_(roles), roles: roles.join(',') });
+    revokeSessions_(u.id, null);   // new sessions pick up the new role
+  }
+  audit_('ob_role_changed', '', '', { file: f.id, from: cur, to: role });
+  return { file: obOut_(f, true), changed: true };
+};
+ADMIN_ACTIONS.obSetRole = true;
 
 /* ------------------------------ profile editor (Agent Hub, every signed-in agent) ------------------------------ */
 var OB_PROFILE_KEYS = ['title', 'bio', 'languages', 'website', 'websiteLabel', 'facebook', 'instagram', 'tiktok', 'x', 'linkedin', 'youtube', 'zillow', 'mlsId'];

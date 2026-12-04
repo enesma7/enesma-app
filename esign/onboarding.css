@@ -64,3 +64,6 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
 .obw-connect .btn.red{background:linear-gradient(90deg,#EF0207,#9A0007)!important;color:#fff!important;border:0}
 .obw-fine{margin-top:10px;font-size:12px}
 @media(max-width:520px){.obw-conn-list{grid-template-columns:1fr}}
+.obdre-box .obdre-look{padding-top:30px}
+.arec .arec-h{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}.arec .arec-h h2{margin:0}.arec .m{font-size:12px;color:var(--soft)}
+.arec .list{margin-top:14px}.arec-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}

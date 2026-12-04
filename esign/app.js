@@ -168,6 +168,8 @@
     if (inApp) $user.textContent = initials(S.user.name) || '?';
     var onb = $nav.querySelector('a[data-r="onboarding"]');
     if (onb) onb.hidden = !isAdmin();
+    var rec = $nav.querySelector('a[data-r="records"]');
+    if (rec) rec.hidden = !isAdmin();
     Array.prototype.forEach.call($nav.querySelectorAll('a'), function (a) { a.classList.toggle('on', a.dataset.r === S.section); });
   }
   $user.addEventListener('click', function (e) {
@@ -197,16 +199,16 @@
     if (!API) { S.section = ''; chrome(); return comingSoon(); }
     if (r.name === 'sign') { S.section = ''; chrome(); return ROUTES.sign(r); }
     if (!S.token || r.name === 'login') { S.section = ''; S.route = 'login'; chrome(); if (S.token && r.name === 'login') return go('#/'); return ROUTES.login(r); }
-    if (r.name === 'onboarding' && !isAdmin()) { S.section = 'envelopes'; chrome(); return go('#/'); }
+    if ((r.name === 'onboarding' || r.name === 'records') && !isAdmin()) { S.section = 'envelopes'; chrome(); return go('#/'); }
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
     if (r.name === 'new' && S.gmail && !S.gmail.connected) { S.section = 'envelopes'; S.afterConnect = location.hash; chrome(); return ROUTES.connect({ q: { blocked: '1' } }); }
     var fn = ROUTES[r.name || 'envelopes'] || ROUTES.envelopes;
-    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
+    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', records: 'records', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
     chrome(); fn(r);
   }
   function loading(msg) { clear($app).appendChild(h('div', { class: 'loading' }, msg || 'Loading…')); }
   function fatal(err, retry) { clear($app); $app.appendChild(h('div', { style: { maxWidth: '560px', margin: '40px auto' } }, errBox(err.message || String(err)), retry ? h('button', { class: 'btn', type: 'button', onclick: retry }, 'Try Again') : null)); }
-  function testBar() { return S.testMode ? h('div', { class: 'testbar' }, h('b', null, 'Test mode'), ' · emails only go to the test allowlist (enrique@enesmabroker.com). Other recipients are skipped and logged.') : null; }
+  function testBar() { return S.testMode ? h('div', { class: 'testbar' }, h('b', null, 'Test mode')) : null; }
 
   function comingSoon() {
     $app.appendChild(h('div', { class: 'auth' }, h('div', { class: 'card', style: { maxWidth: '520px' } },
@@ -330,7 +332,7 @@
       clear(listEl); if (!data) return;
       var f = TABS.filter(function (t) { return t[0] === st.tab; })[0][2], q = st.q.toLowerCase();
       var rows = data.filter(f).filter(function (e) { return !q || (e.name + ' ' + e.recipients.map(function (r) { return r.name + ' ' + r.email; }).join(' ') + ' ' + e.ownerName).toLowerCase().indexOf(q) >= 0; });
-      if (!rows.length) return listEl.appendChild(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, data.length ? 'Nothing Here' : 'No Envelopes Yet'), data.length ? 'Try another tab or search.' : 'Upload a PDF, add signers, place fields and send.', !data.length ? h('div', { style: { marginTop: '14px' } }, h('a', { class: 'btn red', href: '#/new' }, 'New Envelope')) : null)));
+      if (!rows.length) return listEl.appendChild(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, data.length ? 'Nothing Here' : 'No Envelopes Yet'), !data.length ? h('div', { style: { marginTop: '14px' } }, h('a', { class: 'btn red', href: '#/new' }, 'New Envelope')) : null)));
       listEl.appendChild(h('div', { class: 'list' }, rows.map(function (e) {
         var signed = e.recipients.filter(function (r) { return r.status === 'signed'; }).length;
         return h('a', { class: 'item', href: '#/envelope/' + e.id }, h('div', { style: { minWidth: 0 } }, h('div', { class: 't' }, e.name),
@@ -343,7 +345,7 @@
     var scope = isAdmin() ? h('div', { class: 'seg' }, [['mine', 'Mine'], ['all', 'All Agents']].map(function (s) {
       return h('button', { type: 'button', class: st.scope === s[0] ? 'on' : '', onclick: function () { st.scope = S.envScope = s[0]; Array.prototype.forEach.call(scope.children, function (b, i) { b.className = (i === 0) === (s[0] === 'mine') ? 'on' : ''; }); load(); } }, s[1]);
     })) : null;
-    add(body, [testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Envelopes'), h('p', { class: 'sub' }, 'Track what’s out for signature and what’s done.')),
+    add(body, [testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Envelopes')),
       h('div', { class: 'toolbar', style: { margin: 0 } }, h('a', { class: 'btn ghost', href: '#/templates' }, 'Use a Template'), h('a', { class: 'btn red', href: '#/new' }, 'New Envelope'))),
       h('div', { class: 'toolbar' }, search, scope), tabsEl, listEl]);
     $app.appendChild(body); draw(); load(); refreshMe().then(function () { var tb = testBar(); if (tb && !body.querySelector('.testbar')) body.insertBefore(tb, body.firstChild); }).catch(function () { });
@@ -387,8 +389,9 @@
       }
       var info = h('dl', { class: 'kv' }, h('dt', null, 'Envelope ID'), h('dd', { class: 'hash' }, e.id), h('dt', null, 'From'), h('dd', null, e.ownerName), h('dt', null, 'Signing order'), h('dd', null, e.orderMode === 'sequential' ? 'In Order' : 'Everyone at Once'),
         h('dt', null, 'Sent'), h('dd', null, fmt(e.sentAt)), e.completedAt ? [h('dt', null, 'Completed'), h('dd', null, fmt(e.completedAt))] : null, e.voidedAt ? [h('dt', null, 'Voided'), h('dd', null, fmt(e.voidedAt) + (e.voidReason ? ' · ' + e.voidReason : ''))] : null,
+        e.agentRecord ? [h('dt', null, 'Agent record'), h('dd', null, e.keepUntil ? 'Keep until ' + e.keepUntil : (e.agentStatus || 'Active'))] : null,
         h('dt', null, 'Pages'), h('dd', null, e.pages + ' · ' + e.fields + ' fields'), h('dt', null, 'Original SHA-256'), h('dd', { class: 'hash' }, e.originalHash), e.finalHash ? [h('dt', null, 'Signed SHA-256'), h('dd', { class: 'hash' }, e.finalHash)] : null);
-      add($app, [h('a', { class: 'back', href: '#/' }, '‹ Envelopes'), h('div', { class: 'head' }, h('div', { style: { minWidth: 0 } }, h('span', { class: 'rule' }), h('h1', { style: { wordBreak: 'break-word' } }, e.name), h('p', { class: 'sub' }, badge(e.status), ' ', e.subject)), acts),
+      add($app, [h('a', { class: 'back', href: e.agentRecord ? '#/records' : '#/' }, e.agentRecord ? '‹ Agent Records' : '‹ Envelopes'), h('div', { class: 'head' }, h('div', { style: { minWidth: 0 } }, h('span', { class: 'rule' }), h('h1', { style: { wordBreak: 'break-word' } }, e.name), h('p', { class: 'sub' }, badge(e.status), ' ', e.subject)), acts),
         e.mailError ? h('div', { class: 'err mailerr' }, 'An email could not be sent from your Gmail: ' + e.mailError + ' — check ', h('a', { href: '#/profile' }, 'your Google connection'), ', then use Resend.') : null,
         e.status === 'finalizing' && e.finalizeError ? h('div', { class: 'err' }, 'The signed PDF could not be filed on the Transaction Center checklist: ' + e.finalizeError) : null,
         e.status === 'finalizing' && !e.finalizeError ? h('div', { class: 'ok' }, 'Everyone signed. The signed PDF and certificate are being prepared and emailed to all parties — usually within a minute.') : null,
@@ -491,7 +494,7 @@
     function remove(f) { if (E.sel === f) select(null); E.fields = E.fields.filter(function (x) { return x !== f; }); if (f._el) f._el.remove(); f._el = null; drawWho(); changed(); }
     function select(f) {
       var prev = E.sel; E.sel = f; if (prev && prev._el) place(prev); if (f) { place(f); f._el.focus({ preventScroll: true }); }
-      clear(selEl); if (!f) return selEl.appendChild(h('p', { class: 'hint', style: { margin: 0 } }, 'Drag a field onto the page (or tap it to drop it on the page you’re viewing). Drag to move, use the dot to resize.'));
+      clear(selEl); if (!f) return selEl;
       var who = h('select', { onchange: function () { f.recipient = who.value; place(f); drawWho(); changed(); } }, E.who.map(function (w, i) { return h('option', { value: w.key, selected: w.key === f.recipient }, (i + 1) + '. ' + w.label); }));
       var box = h('div', { class: 'selbox' }, h('b', null, FT[f.type][0] + ' field'), h('div', { class: 'f' }, h('label', null, 'Filled by'), who));
       if (f.type === 'text') { var lb = h('input', { type: 'text', value: f.label || '', maxlength: 60, placeholder: 'e.g. Phone number', oninput: function () { f.label = lb.value; place(f); changed(); } }); box.appendChild(h('div', { class: 'f' }, h('label', null, 'Label shown to signer'), lb)); }
@@ -523,7 +526,7 @@
     };
     E.out = function () { return E.fields.map(function (f) { return { type: f.type, recipient: f.recipient, page: f.page, x: +f.x.toFixed(4), y: +f.y.toFixed(4), w: +f.w.toFixed(4), h: +f.h.toFixed(4), required: isReq(f), label: f.label || '' }; }); };
     E.missing = function () { return E.who.filter(function (w) { return !E.fields.some(function (f) { return f.recipient === w.key && (f.type === 'signature' || f.type === 'initials'); }); }); };
-    E.panel = h('div', { class: 'ed-panel' }, opts.top || null, h('div', null, h('h3', null, opts.whoTitle || 'Signers'), whoEl, h('p', { class: 'hint', style: { margin: '6px 0 0' } }, 'Pick who fills the next field you add.')), h('div', null, h('h3', null, 'Fields'), palEl), h('div', { class: 'grp-hide' }, selEl), opts.foot || null);
+    E.panel = h('div', { class: 'ed-panel' }, opts.top || null, h('div', null, h('h3', null, opts.whoTitle || 'Signers'), whoEl), h('div', null, h('h3', null, 'Fields'), palEl), h('div', { class: 'grp-hide' }, selEl), opts.foot || null);
     E.el = h('div', { class: 'ed' }, E.panel, docEl);
     drawWho(); return E;
   }
@@ -552,10 +555,10 @@
       clear(body).appendChild(h('div', { class: 'loading' }, 'Loading contacts for ' + t.title + '…'));
       api('txnContacts', { id: t.id }).then(function (d) {
         clear(body); body.appendChild(h('button', { class: 'link', type: 'button', onclick: draw }, '‹ All Transactions'));
-        body.appendChild(d.contacts.length ? h('div', { class: 'picklist' }, d.contacts.map(function (c) { return h('button', { type: 'button', disabled: !c.email, onclick: function () { choose(c); } }, h('span', null, c.name, h('br'), h('small', null, c.email || 'No email')), h('small', null, c.label)); })) : h('p', { class: 'hint' }, 'This transaction has no contacts with an email yet.'));
+        body.appendChild(d.contacts.length ? h('div', { class: 'picklist' }, d.contacts.map(function (c) { return h('button', { type: 'button', disabled: !c.email, onclick: function () { choose(c); } }, h('span', null, c.name, h('br'), h('small', null, c.email || 'No email')), h('small', null, c.label)); })) : h('p', { class: 'hint' }, 'None yet'));
       }).catch(function (e) { clear(body).appendChild(errBox(e.message)); });
     }
-    openModal('Add from contacts', h('div', null, h('p', { class: 'sub', style: { margin: '0 0 12px' } }, 'From the Transaction Center and CRM (read-only).'), h('div', { class: 'toolbar' }, tabs, q), body), { lg: true });
+    openModal('Add from contacts', h('div', null, h('div', { class: 'toolbar' }, tabs, q), body), { lg: true });
     draw();
     if (!contactsCache) api('contacts').then(function (d) { contactsCache = d; draw(); }).catch(function (e) { contactsCache = { available: false, reason: e.message }; draw(); });
   }
@@ -573,7 +576,7 @@
     /* step 1 */
     function step1() {
       var msg = h('div'), fileList = h('ul', { class: 'files' }), whoList = h('div'), inp = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, class: 'hidden', onchange: function () { addFiles(inp.files); inp.value = ''; } });
-      var drop = h('div', { class: 'drop', tabindex: '0', role: 'button', onclick: function () { inp.click(); }, onkeydown: function (e) { if (e.key === 'Enter') inp.click(); } }, svg(I.up), h('b', null, 'Upload PDFs'), h('span', { class: 'hint' }, 'Drop files here or tap to choose. Several PDFs are combined into one packet.'), inp);
+      var drop = h('div', { class: 'drop', tabindex: '0', role: 'button', onclick: function () { inp.click(); }, onkeydown: function (e) { if (e.key === 'Enter') inp.click(); } }, svg(I.up), h('b', null, 'Upload PDFs'), inp);
       ['dragover', 'dragenter'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
       ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
       drop.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
@@ -607,7 +610,7 @@
             T ? h('div', { class: 'role' }, h('input', { type: 'text', value: w.name || '', placeholder: 'Default name (optional, e.g. the broker)', style: { minHeight: '38px', fontSize: '14px' }, oninput: function (e) { w.name = e.target.value; } })) : null);
           whoList.appendChild(row);
         });
-        if (!W.who.length) whoList.appendChild(h('p', { class: 'hint' }, T ? 'Add at least one role.' : 'Add the people who need to sign.'));
+        if (!W.who.length) whoList.appendChild(h('p', { class: 'hint' }, 'None yet'));
       }
       function addWho(p) { W.who.push(Object.assign({ key: (T ? 'role' : 'r') + (rk++), label: '', name: '', email: '', order: W.who.length + 1 }, p || {})); drawWho(); S.dirty = true; }
       var orderSeg = h('div', { class: 'seg' }, [['parallel', 'Everyone at Once'], ['sequential', 'In Order']].map(function (o) { return h('button', { type: 'button', class: W.orderMode === o[0] ? 'on' : '', onclick: function () { W.orderMode = o[0]; Array.prototype.forEach.call(orderSeg.children, function (b, j) { b.className = (j === 0) === (o[0] === 'parallel') ? 'on' : ''; }); drawWho(); } }, o[1]); }));
@@ -620,7 +623,7 @@
       }
       add($app, [h('a', { class: 'back', href: T ? '#/templates' : '#/' }, T ? '‹ Templates' : '‹ Envelopes'), h('span', { class: 'rule' }), h('h1', null, T ? (W.id ? 'Edit Template' : 'New Template') : (W.templateId ? 'Send “' + W.tplName + '”' : 'New Envelope')), stepsBar(), testBar(),
         h('div', { class: 'detail' },
-          h('div', { class: 'card' }, h('div', { class: 'f' }, h('label', null, T ? 'Template name' : 'Envelope name'), nameIn), extra, h('h2', { style: { marginTop: '8px' } }, 'Documents'), W.templateId && !T ? h('p', { class: 'hint' }, 'From the template. You can add more PDFs after it.') : null, drop, fileList),
+          h('div', { class: 'card' }, h('div', { class: 'f' }, h('label', null, T ? 'Template name' : 'Envelope name'), nameIn), extra, h('h2', { style: { marginTop: '8px' } }, 'Documents'), drop, fileList),
           h('div', { class: 'card' }, h('h2', null, T ? 'Roles' : 'Signers'), h('div', { class: 'f' }, h('label', null, 'Signing order'), orderSeg), whoList,
             h('div', { class: 'actions', style: { marginTop: '10px' } }, h('button', { class: 'btn sm ghost', type: 'button', onclick: function () { addWho(T ? { label: 'Signer ' + (W.who.length + 1) } : null); } }, T ? 'Add Role' : 'Add Signer'),
               !T ? h('button', { class: 'btn sm plain', type: 'button', onclick: function () { addWho({ name: S.user.name, email: S.user.email }); } }, 'Add Me') : null,
@@ -650,7 +653,7 @@
     function step2() {
       var msg = h('div');
       ed = Editor({ who: whoForEditor(), fields: W.fields, whoTitle: T ? 'Roles' : 'Signers', onChange: function () { W.fields = ed.fields; },
-        top: h('div', null, h('a', { class: 'back', href: 'javascript:void 0', onclick: function () { keep(); W.step = 1; draw(); } }, '‹ Back'), h('b', { style: { display: 'block' } }, W.name || 'Untitled'), h('span', { class: 'hint' }, 'Signature or initials needed for each ' + (T ? 'role' : 'signer') + '.')),
+        top: h('div', null, h('a', { class: 'back', href: 'javascript:void 0', onclick: function () { keep(); W.step = 1; draw(); } }, '‹ Back'), h('b', { style: { display: 'block' } }, W.name || 'Untitled')),
         foot: h('div', { class: 'ed-foot' }, msg, h('button', { class: 'btn plain', type: 'button', onclick: function () { keep(); W.step = 1; draw(); } }, 'Back'), h('button', { class: 'btn red', type: 'button', onclick: function () {
           clear(msg); var miss = ed.missing(); if (miss.length) return msg.appendChild(errBox('Add a signature or initials field for ' + miss.map(function (m) { return m.label; }).join(', ') + '.'));
           keep(); W.step = 3; draw(); } }, T ? 'Next: save' : 'Next: review')) });
@@ -667,8 +670,8 @@
       btn = h('button', { class: 'btn red', type: 'button', onclick: submit }, T ? 'Save Template' : 'Send for Signature');
       add($app, [h('a', { class: 'back', href: 'javascript:void 0', onclick: function () { W.step = 2; draw(); } }, '‹ Place Fields'), h('span', { class: 'rule' }), h('h1', null, W.name || 'Untitled'), stepsBar(), testBar(),
         h('div', { class: 'detail' }, h('div', { class: 'card' }, h('h2', null, T ? 'Default email' : 'Email to signers'), h('div', { class: 'f' }, h('label', null, 'Subject'), subj), h('div', { class: 'f' }, h('label', null, 'Message'), note),
-          h('p', { class: 'hint' }, T ? 'Used when this template is sent. It can be changed each time.' : 'Each signer gets a private link — no account needed. When everyone has signed, all parties get the signed PDF and its Certificate of Completion (a separate PDF).')),
-          h('div', { class: 'card' }, h('h2', null, T ? 'Roles' : 'Signers'), h('p', { class: 'hint', style: { marginTop: '-6px' } }, W.orderMode === 'sequential' ? 'In order — each person is emailed after the one before signs.' : 'Everyone is emailed at once.'), byWho, h('p', { class: 'hint' }, W.pages + ' page' + (W.pages === 1 ? '' : 's') + ' · ' + W.fields.length + ' fields'))),
+          null),
+          h('div', { class: 'card' }, h('h2', null, T ? 'Roles' : 'Signers'), byWho, h('p', { class: 'hint' }, W.pages + ' page' + (W.pages === 1 ? '' : 's') + ' · ' + W.fields.length + ' fields'))),
         msg, h('div', { class: 'actions' }, h('button', { class: 'btn plain', type: 'button', onclick: function () { W.step = 2; draw(); } }, 'Back'), h('span', { class: 'sp' }), btn)]);
       async function submit() {
         clear(msg); busy(btn, true, T ? 'Saving…' : 'Sending…');
@@ -726,10 +729,10 @@
             t.canEdit ? h('button', { class: 'btn sm plain', type: 'button', onclick: function () { confirmBox('Delete Template?', '“' + t.name + '” will no longer be available. Envelopes already sent are not affected.', 'Delete', true).then(function (ok) { if (ok) api('deleteTemplate', { id: t.id }).then(function () { toast('Template deleted'); ROUTES.templates(); }).catch(function (e) { toast(e.message); }); }); } }, 'Delete') : null));
       }
       var onb = ts.filter(function (t) { return t.category === 'onboarding'; }), gen = ts.filter(function (t) { return t.category !== 'onboarding'; });
-      var bits = [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Templates'), h('p', { class: 'sub' }, 'Reusable documents with roles and fields already placed.')),
+      var bits = [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Templates')),
         h('div', { class: 'toolbar', style: { margin: 0 } }, isAdmin() ? h('a', { class: 'btn ghost', href: '#/template/new?cat=onboarding' }, 'New Onboarding Template') : null, h('a', { class: 'btn red', href: '#/template/new' }, 'New Template'))),
-        h('h2', null, 'General'), gen.length ? h('div', { class: 'cards' }, gen.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Templates Yet'), 'Save documents you send often — listing agreements, disclosures — with fields already placed.'))];
-      if (isAdmin()) bits.push(h('h2', { style: { marginTop: '28px' } }, 'Onboarding'), onb.length ? h('div', { class: 'cards' }, onb.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Onboarding Templates Yet'), 'Onboarding templates can be added here once the corporation DRE# packet is ready.')));
+        h('h2', null, 'General'), gen.length ? h('div', { class: 'cards' }, gen.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Templates Yet')))];
+      if (isAdmin()) bits.push(h('h2', { style: { marginTop: '28px' } }, 'Onboarding'), onb.length ? h('div', { class: 'cards' }, onb.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Onboarding Templates Yet'))));
       add($app, bits);
     }).catch(function (e) { fatal(e, ROUTES.templates); });
   };
@@ -756,7 +759,7 @@
       if (folder) add(headAct, [h('button', { class: 'btn sm plain', type: 'button', onclick: function () { promptBox('Rename Folder', 'Folder Name', folder.name).then(function (n) { if (n) api('saveFolder', { id: folder.id, name: n }).then(function () { load(); }).catch(function (e) { toast(e.message); }); }); } }, 'Rename Folder'),
         h('button', { class: 'btn sm plain', type: 'button', onclick: function () { confirmBox('Delete Folder “' + folder.name + '”?', 'The folder is removed. The documents in it are NOT deleted — they move back to Unfiled.', 'Delete Folder', true).then(function (ok) { if (ok) api('deleteFolder', { id: folder.id }).then(function (r) { toast('Folder deleted · ' + r.moved + ' document' + (r.moved === 1 ? '' : 's') + ' moved to Unfiled'); st.view = S.docView = 'unfiled'; load(); }).catch(function (e) { toast(e.message); }); }); } }, 'Delete Folder')]);
       var q = st.q.toLowerCase(), rows = D.documents.filter(inView).filter(function (d) { return !q || (d.name + ' ' + d.signers + ' ' + d.ownerName).toLowerCase().indexOf(q) >= 0; });
-      if (!rows.length) return listEl.appendChild(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, D.documents.length ? 'Nothing Here' : 'No Signed Documents Yet'), D.documents.length ? (folder ? 'Move documents here from All Documents.' : '') : 'Completed envelopes land here automatically.')));
+      if (!rows.length) return listEl.appendChild(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, D.documents.length ? 'Nothing Here' : 'No Signed Documents Yet'))));
       listEl.appendChild(h('div', { class: 'list' }, rows.map(function (d) {
         var mine = d.ownerId === S.user.id;
         var mv = mine ? h('select', { 'aria-label': 'Move to Folder', style: { width: 'auto', minHeight: '36px', padding: '4px 30px 4px 10px', fontSize: '14px' }, onchange: function (e) { api('moveDocument', { id: d.id, folderId: e.target.value }).then(function () { toast('Moved'); load(); }).catch(function (er) { toast(er.message); }); } },
@@ -771,7 +774,7 @@
     function newFolder() { promptBox('New Folder', 'Folder Name', '', 'Create').then(function (n) { if (n) api('saveFolder', { name: n }).then(function (r) { st.view = S.docView = r.folder.id; load(); }).catch(function (e) { toast(e.message); }); }); }
     var search = h('input', { type: 'search', placeholder: 'Search documents…', 'aria-label': 'Search Documents', oninput: function () { st.q = search.value; draw(); } });
     var scope = isAdmin() ? h('div', { class: 'seg' }, [['mine', 'Mine'], ['all', 'All Agents']].map(function (s) { return h('button', { type: 'button', class: st.scope === s[0] ? 'on' : '', onclick: function (e) { st.scope = S.docScope = s[0]; Array.prototype.forEach.call(e.currentTarget.parentNode.children, function (b) { b.className = ''; }); e.currentTarget.className = 'on'; load(); } }, s[1]); })) : null;
-    add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Documents'), h('p', { class: 'sub' }, 'Every completed packet, with its Certificate of Completion. Kept for 7 years, then deleted automatically.')), headAct),
+    add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Documents')), headAct),
       h('div', { class: 'toolbar' }, search, scope), h('div', { class: 'split' }, side, listEl)]);
     load();
   };
@@ -1146,8 +1149,9 @@
   }
   /* ---------- onboarding module hook (onboarding.js loads first and defines window.ES_ONB) ---------- */
   window.ESAPP = { h: h, add: add, clear: clear, api: api, S: S, toast: toast, loading: loading, fatal: fatal, busy: busy, errBox: errBox, openModal: openModal, closeModal: closeModal,
-    ROUTES: ROUTES, go: go, fmt: fmt, isAdmin: isAdmin, testBar: testBar, b64FromBytes: b64FromBytes, bytesFromB64: bytesFromB64, readFile: readFile, $app: $app };
+    ROUTES: ROUTES, go: go, fmt: fmt, badge: badge, downloadPdf: downloadPdf, isAdmin: isAdmin, testBar: testBar, b64FromBytes: b64FromBytes, bytesFromB64: bytesFromB64, readFile: readFile, $app: $app };
   if (typeof window.ES_ONB === 'function') { try { window.ES_ONB(window.ESAPP); } catch (e) { console.error(e); } }
+  if (typeof window.ES_REC === 'function') { try { window.ES_REC(window.ESAPP); } catch (e) { console.error(e); } }
   /* ---------- boot ---------- */
   setTimeout(preloadSigFonts, 0);
   if (!handleOAuthReturn()) { if (!location.hash) history.replaceState(null, '', '#/'); tryHubSso(render); }
