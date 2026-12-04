@@ -1,5 +1,5 @@
 /**
- * ENESMA E-Sign 1.5.0 · Agent onboarding glue. REPLACES the script file named "Onboarding" (LAST in the file list,
+ * ENESMA E-Sign 1.6.0 · Agent onboarding glue. REPLACES the script file named "Onboarding" (LAST in the file list,
  * after Code, Seal, Forge). Code.gs is not edited: this file bumps ES.VERSION and wraps createEnvelope, voidEnvelope,
  * signSubmit, finishFiledEnvelope_, finalizeSafety and signLoad.
  *
@@ -13,6 +13,17 @@
  *    rows, original PDF, signature images and its Drive packet folder. One audit line is kept (ob_packet_deleted:
  *    envelope id, agent, canceled date, reason). Signed or completed packets are never deleted.
  *  - obCanceledCount (admin, read-only) counts the canceled packets that already exist; nothing is deleted.
+ * *
+ * 1.6.0 · Agent Records (onboarding / offboarding envelopes are agent records, kept 3 years after the agent leaves):
+ *  - An envelope is an agent record when it has the script property OB_ENV_<envelopeId> (already set for every packet).
+ *  - listEnvelopes and listDocuments no longer return agent records (so the regular Envelopes / Documents lists, tabs
+ *    and counts exclude them). getEnvelope flags them (agentRecord) so the page links back to Agent Records.
+ *  - agentRecords (admin, read-only): per agent (name, DRE#, Active / Offboarding / Left / Canceled, date left, keep-until
+ *    date, eligible flag, role) with each envelope, its status, dates and signer progress. Signed PDFs open through getEnvelopePdf.
+ *  - Retention guard: a signed / completed agent record cannot be deleted (deleteDocument is refused while the agent is
+ *    active, offboarding, unknown, or left less than 3 years ago) and the 7-year dailyRetention purge never touches it.
+ *    Nothing is deleted automatically after 3 years: the record is only flagged "eligible" for the broker to decide.
+ *    Offboarding deletes nothing here. Never-signed replaced / canceled drafts are still removed as in 1.5.0.
  *
  *  - ACTIONS.ob        signed-in proxy to the Transaction Center onboarding API (ob* / profile* actions). The TC checks
  *                      the role on every call (admin for ob admin actions; the agent only sees their own file).
@@ -24,7 +35,8 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.5.0';
+ES.VERSION = '1.6.0';
+ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
 
@@ -34,9 +46,9 @@ ES.OB_BROKER_ROLE = 'Broker';
 })();
 
 var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSaveIntake: 1, obUploadInsurance: 1, obExhibitB: 1, obPacketData: 1,
-  obVerifyLicense: 1, obConfirmDre: 1, obOffboard: 1, obChecklist: 1, obCancel: 1, obReferrals: 1, obPurgeTest: 1, obResendInvite: 1, obMine: 1, obTeams: 1, obTeamAdd: 1 };
+  obVerifyLicense: 1, obConfirmDre: 1, obOffboard: 1, obChecklist: 1, obCancel: 1, obReferrals: 1, obPurgeTest: 1, obDeleteRecord: 1, obResendInvite: 1, obMine: 1, obTeams: 1, obTeamAdd: 1, obSetRole: 1 };
 WRITE_ACTIONS.obRevokeGmail = true; WRITE_ACTIONS.obRetryHook = true; WRITE_ACTIONS.obPacketPrepare = true; WRITE_ACTIONS.obPacketQueue = true;
-ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
+ADMIN_ACTIONS.agentRecords = true; ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
 var OB_TERM_KEYS = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate'];
 
 ACTIONS.ob = function (ctx) {
@@ -45,12 +57,23 @@ ACTIONS.ob = function (ctx) {
   var payload = {}; Object.keys(b.data || {}).forEach(function (k) { if (k !== 'action' && k !== 'token' && k !== 'asRole') payload[k] = b.data[k]; });
   payload.action = op; payload.token = CTX.tcToken;
   if (ctx.user.role === 'admin') payload.asRole = 'admin';
+  // No test checkbox in the UI: the broker's own email address makes the record a test (sends only to the broker, no user, never published).
+  if (op === 'obStart' && ctx.user.role === 'admin' && String(payload.email || '').trim().toLowerCase() === String(ctx.user.email || '').toLowerCase()) payload.isTest = true;
   // A real onboarding sends the packet automatically after the intake, so the ICA template must exist before we invite.
-  if (op === 'obStart' && !payload.isTest && !obIcaTemplate_()) fail_('Add the C.A.R. Independent Contractor Agreement as an Onboarding template first (E-Sign → Templates → New Onboarding Template, name it “ICA …”, roles “Broker” and “Associate-Licensee”). Test onboardings work without it.', 'NO_ICA');
+  if (op === 'obStart' && !payload.isTest && payload.role !== 'tc' && payload.role !== 'admin' && !obIcaTemplate_()) fail_('Add the C.A.R. Independent Contractor Agreement as an Onboarding template first (E-Sign → Templates → New Onboarding Template, name it “ICA …”, roles “Broker” and “Associate-Licensee”). Test onboardings work without it.', 'NO_ICA');
   // Belt and braces: once the agent's signature is on the packet, the terms are locked (the TC enforces it too).
   if (op === 'obSaveAdmin' && OB_TERM_KEYS.some(function (k) { return payload[k] !== undefined; })) {
     var live = prop_('OB_FILEENV_' + line_(payload.id, 40));
     if (live && obAgentHasSigned_(live)) { obNotifyAgentSigned_(line_(payload.id, 40), live); fail_('The agent already signed. Split, cap, referral, team and effective date are locked.', 'LOCKED'); }
+  }
+  if (op === 'obDeleteRecord') {   // void the packet first so no signing link stays live, then the TC deletes the record + folder
+    var pre = tcCall_({ action: 'obGet', token: CTX.tcToken, asRole: 'admin', id: payload.id });
+    if (!pre.ok) { var pe = new Error(pre.error || 'Transaction Center error.'); pe.code = pre.code || 'TC'; throw pe; }
+    var pf = (pre.data || {}).file || {};
+    if (!pf.isTest && pf.status !== 'canceled') fail_('Only a test or a canceled onboarding can be deleted.', 'FORBIDDEN');
+    if (!pf.isTest && pf.agentSignedAt) fail_('This record is kept: the agent signed.', 'RETENTION');
+    if (pf.packetEnvelopeId) obDeletePacketForce_(pf.packetEnvelopeId, 'Onboarding record deleted', ctx.user);
+    obClearPrep_(line_(payload.id, 40));
   }
   var res = tcCall_(payload);
   if (!res.ok) { var e = new Error(res.error || 'Transaction Center error.'); e.code = res.code || 'TC'; if (res.fields) e.fields = res.fields; throw e; }
@@ -140,7 +163,8 @@ ACTIONS.obRetryHook = function (ctx) {
 /* =====================================================================================================================
  * 1.5.0 · ONE onboarding packet, built on the server and sent right after the intake.
  * ===================================================================================================================== */
-var OB_NEEDLES = ['Agent Name', 'Enrique Esparza', 'Initials'];
+var OB_NEEDLES = ['Agent Name', 'Enrique Esparza', 'Initials', 'Staff Member Signature', 'Contractor Signature', 'Brokerage Signature', 'ENESMA Signature'];
+var OB_STAFF_NEEDLES = { admin: ['Initials', 'Staff Member Signature', 'Brokerage Signature'], tc: ['Initials', 'Contractor Signature', 'ENESMA Signature'] };
 
 /** HMAC for the TC onboarding hooks: purpose|fileId|envelopeId|ts|callerId (same CDA_HOOK_SECRET). */
 function obHookCall_(action, purpose, fileId, envelopeId, callerId, extra) {
@@ -169,13 +193,13 @@ ACTIONS.obPacketPrepare = function (ctx) {
   var fid = obFid_(ctx.body.id);
   var src = obHookCall_('obPacketSource', 'OBSRC', fid, '', ctx.user.id);
   var bytes = Utilities.base64Decode(src.exhibitPdf || '');
-  if (!bytes.length) fail_('Exhibit B could not be generated.', 'TC');
+  if (!bytes.length) fail_(src.staff ? 'The disclosure could not be generated.' : 'Exhibit B could not be generated.', 'TC');
   obClearPrep_(fid);
   var exFileId = saveFile_('System', 'Onboarding prep – Exhibit B (' + fid + ').pdf', bytes);
   var f = src.file || {};
   obSetJson_('OBP_' + fid, { exFileId: exFileId, by: ctx.user.id, at: Date.now(), stamp: src.stamp || {}, broker: src.broker || {}, test: !!src.test,
-    prev: src.previousEnvelopeId || '', agent: { name: f.name, email: f.email, firstName: f.firstName }, notes: f.brokerNotes || '' });
-  return { pdf: src.exhibitPdf, needles: OB_NEEDLES };
+    prev: src.previousEnvelopeId || '', staff: !!src.staff, role: src.role || '', agent: { name: f.name, email: f.email, firstName: f.firstName }, notes: f.brokerNotes || '' });
+  return { pdf: src.exhibitPdf, needles: src.staff ? (OB_STAFF_NEEDLES[src.role] || OB_STAFF_NEEDLES.admin) : ['Agent Name', 'Enrique Esparza', 'Initials'] };
 };
 
 function obCleanHits_(hits) {
@@ -304,6 +328,22 @@ async function obExhibitPart_(L, prep, q) {
   hits.filter(function (x) { return x.needle === 'Initials'; }).forEach(function (x) { fields.push({ recipient: 'A', type: 'initials', page: x.page, x: Math.min(0.9, x.x + 48 / x.W), y: Math.max(0, x.y - 16 / x.H), w: 0.09, h: 20 / x.H, required: true }); });
   return { name: 'Exhibit B', bytes: bytes, fields: fields, warn: warn };
 }
+async function obStaffDisclosurePart_(L, prep, q) {
+  var bytes = toU8_(DriveApp.getFileById(prep.exFileId).getBlob().getBytes());
+  var src = await L.PDFDocument.load(bytes, { ignoreEncryption: true }), pages = src.getPageCount(), fields = [], warn = [];
+  var hits = (q.hits || []).filter(function (h) { return h.page <= pages; });
+  var agentNeedle = prep.role === 'tc' ? 'Contractor Signature' : 'Staff Member Signature', brokerNeedle = prep.role === 'tc' ? 'ENESMA Signature' : 'Brokerage Signature';
+  function signAt(hit, who) {   // signature + date go in the blank space just under the label
+    var top = Math.min(hit.y + 10 / hit.H, 1 - 44 / hit.H);
+    fields.push({ recipient: who, type: 'signature', page: hit.page, x: 0.1, y: top, w: 0.4, h: 30 / hit.H });
+    fields.push({ recipient: who, type: 'date', page: hit.page, x: 0.58, y: top + 6 / hit.H, w: 0.25, h: 18 / hit.H });
+  }
+  var ag = hits.filter(function (x) { return x.needle === agentNeedle; }).pop(), br = hits.filter(function (x) { return x.needle === brokerNeedle; }).pop();
+  if (ag) signAt(ag, 'A'); else { warn.push('Disclosure: signature line not found; placed at the end.'); fields.push({ recipient: 'A', type: 'signature', page: pages, x: 0.1, y: 0.75, w: 0.4, h: 0.04 }); }
+  if (br) signAt(br, 'B'); else { warn.push('Disclosure: ENESMA signature line not found; placed at the end.'); fields.push({ recipient: 'B', type: 'signature', page: pages, x: 0.1, y: 0.88, w: 0.4, h: 0.04 }); }
+  hits.filter(function (x) { return x.needle === 'Initials'; }).forEach(function (x) { fields.push({ recipient: 'A', type: 'initials', page: x.page, x: Math.min(0.9, x.x + 48 / x.W), y: Math.max(0, x.y - 16 / x.H), w: 0.09, h: 20 / x.H, required: true }); });
+  return { name: prep.role === 'tc' ? 'TC Confidentiality, IP & Client Data Disclosure' : 'Staff Confidentiality, IP & Client Data Disclosure', bytes: bytes, fields: fields, warn: warn };
+}
 async function obAckPart_(L, data) {
   var st = data.stamp, doc = await L.PDFDocument.create(), pg = doc.addPage([612, 792]), sf = await doc.embedFont(L.StandardFonts.Helvetica), bf = await doc.embedFont(L.StandardFonts.HelveticaBold);
   var y = 724, gold = L.rgb(0.835, 0.745, 0.53);
@@ -314,6 +354,17 @@ async function obAckPart_(L, data) {
     var words = obWinAnsi_(s).split(' '), line = ''; size = size || 10.5;
     words.forEach(function (w) { var t = line ? line + ' ' + w : w; if (sf.widthOfTextAtSize(t, size) > 504) { pg.drawText(line, { x: 54, y: y, size: size, font: sf }); y -= size + 5; line = w; } else line = t; });
     if (line) { pg.drawText(line, { x: 54, y: y, size: size, font: sf }); y -= size + 5; } y -= 6;
+  }
+  if (data.staff) {
+    para('I, ' + st['agent.fullName'] + ', acknowledge that I received access to the ENESMA Realty Policies & Procedures Manual (2026 edition) and its updates, that I have read it or will read it, and that I will follow it as a condition of my access to ENESMA systems. I am an independent contractor and not an employee of ENESMA Realty.');
+    para('I understand that the Manual may be updated, that updates are announced in the Agent Hub, and that my access ends when my engagement ends.');
+    y = Math.min(y, 300);
+    pg.drawLine({ start: { x: 54, y: y - 40 }, end: { x: 330, y: y - 40 }, thickness: 0.7 }); pg.drawLine({ start: { x: 380, y: y - 40 }, end: { x: 558, y: y - 40 }, thickness: 0.7 });
+    pg.drawText('Signature', { x: 54, y: y - 52, size: 9, font: sf }); pg.drawText('Date', { x: 380, y: y - 52, size: 9, font: sf });
+    pg.drawText(obWinAnsi_(st['agent.fullName']), { x: 54, y: y - 66, size: 10, font: bf });
+    return { name: 'Policies & Procedures acknowledgment', bytes: await doc.save(), fields: [
+      { recipient: 'A', type: 'signature', page: 1, x: 54 / 612, y: (792 - (y - 40) - 30) / 792, w: 270 / 612, h: 30 / 792 },
+      { recipient: 'A', type: 'date', page: 1, x: 380 / 612, y: (792 - (y - 40) - 18) / 792, w: 170 / 612, h: 18 / 792 }] };
   }
   para('I, ' + st['agent.fullName'] + ' (DRE# ' + st['agent.dre'] + '), acknowledge that I received access to the ENESMA Realty Policies & Procedures Manual (2026 edition) and its updates in the Agent Hub, that I have read it or will read it before conducting any licensed activity, and that I agree to follow it as a condition of my Independent Contractor Agreement with ' + st['broker.name'] + '.');
   para('In particular I understand that:');
@@ -364,9 +415,10 @@ async function obW9Part_(L, data) {
 }
 /** Builds the one packet. Returns { bytes, pages, fields, parts, warn }. */
 async function obBuildPacket_(prep, q) {
-  var L = loadPdfLib_(), data = { stamp: prep.stamp, test: prep.test };
+  var L = loadPdfLib_(), data = { stamp: prep.stamp, test: prep.test, staff: !!prep.staff };
   var doc = await L.PDFDocument.create();
-  var parts = [await obIcaPart_(L, data), await obExhibitPart_(L, prep, q), await obAckPart_(L, data), await obW9Part_(L, data)];
+  var parts = prep.staff ? [await obStaffDisclosurePart_(L, prep, q), await obAckPart_(L, data), await obW9Part_(L, data)]
+    : [await obIcaPart_(L, data), await obExhibitPart_(L, prep, q), await obAckPart_(L, data), await obW9Part_(L, data)];
   var fields = [], warn = [], offset = 0;
   for (var i = 0; i < parts.length; i++) {
     var src = await L.PDFDocument.load(parts[i].bytes, { ignoreEncryption: true }), idx = src.getPageIndices(), cp = await doc.copyPages(src, idx);
@@ -387,7 +439,7 @@ async function obBuildAndSend_(fid, prep, q) {
   var prev = prop_('OB_FILEENV_' + fid) || prep.prev || '';
   if (prev && obAgentHasSigned_(prev)) fail_('The agent already signed the current packet; it can’t be replaced.', 'LOCKED');
   var replacing = !!prev && !!find_('Envelopes', prev);
-  var msg = 'One envelope, four documents: Independent Contractor Agreement, Exhibit B (commission terms), Policies & Procedures acknowledgment and IRS W-9. You sign first; the broker countersigns.' +
+  var msg = (prep.staff ? 'One envelope, three documents: the ' + (prep.role === 'tc' ? 'TC' : 'Staff') + ' Confidentiality, IP & Client Data Disclosure, the Policies & Procedures acknowledgment and an IRS W-9. You sign first; the broker countersigns.' : 'One envelope, four documents: Independent Contractor Agreement, Exhibit B (commission terms), Policies & Procedures acknowledgment and IRS W-9. You sign first; the broker countersigns.') +
     (replacing ? '\n\nThis UPDATED packet replaces the one we sent earlier (the earlier link no longer works). Please review and sign this version.' : '') +
     (prep.notes ? '\n\nNote from the broker: ' + prep.notes : '');
   CTX.user = { id: broker.userId, email: String(broker.email).toLowerCase(), name: broker.name || ES.BRAND, role: 'admin' };
@@ -456,13 +508,13 @@ function obPurgePacket_(envId, reason, opt) {
   var e = find_('Envelopes', String(envId || ''));
   if (!e) return { gone: true };
   if (!prop_('OB_ENV_' + e.id)) return { skipped: 'not an onboarding packet' };
-  if (obPacketSigned_(e)) return { kept: true, status: e.status };
+  if (obPacketSigned_(e) && !opt.force) return { kept: true, status: e.status };
   var fid = prop_('OB_ENV_' + e.id), recs = recipientsOf_(e.id);
   var agent = recs.filter(function (r) { return r.roleLabel === ES.OB_AGENT_ROLE; })[0] || recs[0] || {};
   // 1) links stop working at once
   recs.forEach(function (r) { if (r.tokenHash) update_('Recipients', r, { tokenHash: '' }); });
   // 2) Drive: original PDF, any signature images, the packet folder
-  var ids = [e.pdfFileId, e.certFileId];
+  var ids = [e.pdfFileId, e.certFileId].concat(opt.force ? [e.finalFileId] : []);
   recs.forEach(function (r) { var s = json_(r.sigFileIds, {}); Object.keys(s).forEach(function (k) { ids.push(s[k]); }); });
   ids.filter(Boolean).forEach(function (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { } });
   try { var pf = findPacketFolder_(e); if (pf) pf.setTrashed(true); } catch (err) { }
@@ -498,6 +550,16 @@ function obDeleteRows_(envId) {
 function obHardDeletePending_() {
   if (Number(prop_('FINALIZING_UNTIL', '0')) > Date.now()) return;
   props_().getKeys().filter(function (k) { return /^OB_HARDDEL_/.test(k); }).forEach(function (k) { try { obDeleteRows_(k.slice(11)); } catch (e) { } });
+}
+/** Delete-record path (test or canceled-unsigned only; the caller checked): void if live, then remove the packet outright. */
+function obDeletePacketForce_(envId, reason, user) {
+  var e = find_('Envelopes', String(envId || ''));
+  if (!e) return { gone: true };
+  if (e.status === 'sent') OB_BASE_VOID_({ body: { id: e.id, reason: reason }, user: user });
+  CTX.cache = {};
+  var r = obPurgePacket_(e.id, reason, { force: true });
+  audit_('ob_packet_force_deleted', e.id, { reason: line_(reason, 160) });
+  return r;
 }
 /** Cancel from the onboarding page: void (the agent gets the core "voided" email) and delete when nobody signed. */
 function obCancelPacket_(envId, reason, user) {
@@ -535,3 +597,126 @@ function obCountCanceledPackets() {
   console.log(JSON.stringify(r, null, 2));
   return r;
 }
+
+/* =============================== 1.6.0 · Agent Records (retention) =============================== */
+function obRecordIds_() {   // envelope ids that are agent records (onboarding / offboarding), from the existing OB_ENV_ marker
+  var out = {};
+  props_().getKeys().forEach(function (k) { if (/^OB_ENV_/.test(k)) out[k.slice(7)] = prop_(k); });
+  return out;
+}
+function obYmd_(d) { return Utilities.formatDate(d, 'America/Los_Angeles', 'yyyy-MM-dd'); }
+/** left date + 3 years, as a Pacific yyyy-mm-dd. Blank when the date is blank or bad. */
+function obKeepUntil_(leftIso) {
+  if (!leftIso) return '';
+  var d = new Date(leftIso); if (isNaN(d.getTime())) return '';
+  d.setUTCFullYear(d.getUTCFullYear() + ES.OB_RETAIN_YEARS);
+  return obYmd_(d);
+}
+/** Retention for one agent file (summary from the TC obList, or null when unknown) and its envelope row.
+ *  locked = within retention (active, offboarding, unknown, or left < 3 years ago). eligible = past keep-until (a flag only). */
+function obRetention_(file, env, todayYmd) {
+  todayYmd = todayYmd || obYmd_(new Date());
+  var st = file ? String(file.status || '') : '', left = '', agentStatus = 'Unknown', label = 'Unknown';
+  if (!file) { agentStatus = 'Unknown'; }
+  else if (st === 'terminated') { agentStatus = 'Left'; left = file.terminatedAt || ''; }
+  else if (st === 'canceled') { agentStatus = 'Canceled'; left = (env && env.voidedAt) || file.updatedAt || ''; }
+  else if (st === 'offboarding') { agentStatus = 'Offboarding'; }
+  else if (st === 'active') { agentStatus = 'Active'; }
+  else { agentStatus = 'Onboarding'; }
+  var keepUntil = obKeepUntil_(left);
+  var ended = agentStatus === 'Left' || agentStatus === 'Canceled';
+  var locked = !(ended && keepUntil && todayYmd >= keepUntil);
+  return { agentStatus: agentStatus, leftAt: left, keepUntil: keepUntil, locked: locked, eligible: ended && !!keepUntil && !locked };
+}
+function obTcFiles_() {   // admin only; one Transaction Center call per request. null when the TC can't be reached (guards then fail closed)
+  if (CTX && CTX.obFiles !== undefined) return CTX.obFiles;
+  var files = null;
+  try {
+    var res = tcCall_({ action: 'obList', token: CTX.tcToken, asRole: 'admin' });
+    if (res && res.ok && res.data && res.data.files) { files = {}; res.data.files.forEach(function (f) { files[f.id] = f; }); }
+  } catch (e) { files = null; }
+  if (CTX) CTX.obFiles = files;
+  return files;
+}
+function obRecordInfo_(envId, env) {
+  var fid = prop_('OB_ENV_' + envId), files = obTcFiles_(), f = files && fid ? files[fid] : null;
+  var r = obRetention_(f || null, env || find_('Envelopes', envId));
+  if (f && f.isTest) r.locked = false;   // test records are exempt from the retention guard
+  r.fileId = fid || ''; r.file = f || null;
+  return r;
+}
+function obRecordBlock_(envId, how) {
+  var e = find_('Envelopes', String(envId || ''));
+  if (!e || !prop_('OB_ENV_' + e.id) || !obPacketSigned_(e)) return;
+  var r = obRecordInfo_(e.id, e);
+  if (!r.locked) return;
+  audit_('ob_record_delete_blocked', e.id, { how: how || '', keepUntil: r.keepUntil, status: r.agentStatus });
+  fail_('This is an agent record. It is kept ' + (r.keepUntil ? 'until ' + r.keepUntil : 'while the agent is with ENESMA and for ' + ES.OB_RETAIN_YEARS + ' years after they leave') + ' and cannot be deleted.', 'RETENTION');
+}
+
+(function () {   // regular lists never show agent records
+  var baseList = ACTIONS.listEnvelopes, baseDocs = ACTIONS.listDocuments, baseGet = ACTIONS.getEnvelope, baseDel = ACTIONS.deleteDocument;
+  ACTIONS.listEnvelopes = function (ctx) {
+    var out = baseList(ctx), ids = obRecordIds_();
+    out.envelopes = (out.envelopes || []).filter(function (e) { return !Object.prototype.hasOwnProperty.call(ids, e.id); });
+    return out;
+  };
+  ACTIONS.listDocuments = function (ctx) {
+    var out = baseDocs(ctx), ids = obRecordIds_();
+    out.documents = (out.documents || []).filter(function (d) { return !Object.prototype.hasOwnProperty.call(ids, d.envelopeId); });
+    return out;
+  };
+  ACTIONS.getEnvelope = function (ctx) {
+    var out = baseGet(ctx), id = out && out.envelope && out.envelope.id;
+    if (id && prop_('OB_ENV_' + id)) {
+      out.envelope.agentRecord = true;
+      if (ctx.user.role === 'admin') { var r = obRecordInfo_(id); out.envelope.keepUntil = r.keepUntil; out.envelope.recordLocked = r.locked; out.envelope.agentStatus = r.agentStatus; }
+    }
+    return out;
+  };
+  ACTIONS.deleteDocument = function (ctx) {
+    var d = find_('Documents', String(ctx.body.id || ''));
+    if (d) obRecordBlock_(d.envelopeId, 'deleteDocument');
+    return baseDel(ctx);
+  };
+})();
+var OB_BASE_PURGE_DOC_ = purgeDocument_;
+purgeDocument_ = function (d, by) {   // the daily 7-year purge (by = 'retention') never removes a signed agent record
+  var e = d && find_('Envelopes', d.envelopeId);
+  if (e && prop_('OB_ENV_' + e.id) && obPacketSigned_(e) && (!by || by === 'retention')) return;
+  return OB_BASE_PURGE_DOC_(d, by);
+};
+
+/** Admin, read-only. One entry per agent that has onboarding / offboarding envelopes. */
+ACTIONS.agentRecords = function (ctx) {
+  var ids = obRecordIds_(), files = obTcFiles_(), today = obYmd_(new Date()), groups = {}, order = [];
+  all_('Envelopes').forEach(function (e) {
+    if (e.deletedAt || !Object.prototype.hasOwnProperty.call(ids, e.id)) return;
+    var fid = ids[e.id] || '', f = files && files[fid] ? files[fid] : null, key = fid || e.id;
+    var recs = recipientsOf_(e.id), who = recs.filter(function (r) { return r.roleLabel === ES.OB_AGENT_ROLE; })[0] || recs[0] || {};
+    var signed = obPacketSigned_(e);
+    if (!groups[key]) {
+      var rt = obRetention_(f, e, today);
+      groups[key] = { fileId: fid, role: f ? (f.role || 'agent') : 'agent', roleLabel: f ? (f.roleLabel || 'Agent') : 'Agent', name: f ? f.name : (who.name || 'Unknown agent'), email: f ? f.email : (who.email || ''), dre: f ? (f.dre || '') : '', isTest: !!(f && f.isTest),
+        agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
+      order.push(key);
+    }
+    var g = groups[key];
+    var kind = /offboard/i.test(e.name) ? 'Offboarding' : 'Onboarding';
+    g.envelopes.push({ id: e.id, name: e.name, kind: kind, status: e.status, createdAt: e.createdAt, sentAt: e.sentAt, completedAt: e.completedAt, voidedAt: e.voidedAt,
+      signed: signed, hasSignedPdf: !!e.finalFileId, protected: signed && g.locked,
+      recipients: recs.map(function (r) { return { name: r.name, roleLabel: r.roleLabel, status: r.status }; }) });
+    if (g.agentStatus === 'Canceled' && !g.leftAt && e.voidedAt) { g.leftAt = e.voidedAt; g.keepUntil = obKeepUntil_(e.voidedAt); g.locked = !(g.keepUntil && today >= g.keepUntil); g.eligible = !g.locked; }
+  });
+  // TC / Admin have no packet but are still agent records (kept 3 years after they leave)
+  if (files) Object.keys(files).forEach(function (k) {
+    var f = files[k]; if (!f.staff || groups[k]) return;
+    var rt = obRetention_(f, null, today);
+    groups[k] = { fileId: k, role: f.role, roleLabel: f.roleLabel, name: f.name, email: f.email, dre: f.dre || '', isTest: !!f.isTest, agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
+    order.push(k);
+  });
+  var rank = { Onboarding: 0, Active: 0, Offboarding: 1, Left: 2, Canceled: 3, Unknown: 4 };
+  var list = order.map(function (k) { var g = groups[k]; g.envelopes.sort(function (a, b) { return String(b.createdAt) < String(a.createdAt) ? -1 : 1; }); return g; })
+    .sort(function (a, b) { return (rank[a.agentStatus] - rank[b.agentStatus]) || a.name.localeCompare(b.name); });
+  return { retentionYears: ES.OB_RETAIN_YEARS, today: today, tcReachable: !!files, agents: list };
+};
