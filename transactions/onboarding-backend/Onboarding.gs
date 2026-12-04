@@ -1,5 +1,5 @@
 /**
- * ENESMA Realty · Agent onboarding & offboarding (Transaction Center 1.10.1).
+ * ENESMA Realty · Agent onboarding & offboarding (Transaction Center 1.10.2).
  *
  * ADD this file to the existing Transaction Center Apps Script project as a NEW script file named "Onboarding",
  * placed AFTER RosterPublic and BEFORE Perf (Perf must stay last). It extends ACTIONS / TABLES / PUBLIC_ACTIONS from Code.gs. Nothing in
@@ -14,7 +14,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.10.1';
+TC.VERSION = '1.10.2';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -106,10 +106,11 @@ function obMail_(f, to, subject, html, text) {
   audit_('ob_mail_sent', '', '', { to: to, subject: subject, file: f ? f.id : '' });
   return true;
 }
-function obMailHtml_(heading, inner) {
+function obMailHtml_(heading, inner, logoSrc) {
+  logoSrc = logoSrc || 'https://app.enesmarealty.com/hub/assets/logo-red.png';
   return '<div style="background:#000007;padding:28px 12px;font-family:Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;background:#FBFBFB;border-radius:14px;overflow:hidden">' +
     '<div style="height:4px;background:#D5BE87;background-image:linear-gradient(90deg,#EAD59E,#D5BE87)"></div>' +
-    '<div style="padding:26px 28px 6px;text-align:center"><img src="https://app.enesmarealty.com/hub/assets/logo-red.png" width="200" alt="ENESMA Realty" style="width:200px;max-width:70%;height:auto;border:0"></div>' +
+    '<div style="padding:26px 28px 6px;text-align:center"><img src="' + logoSrc + '" width="200" alt="ENESMA Realty" style="width:200px;max-width:70%;height:auto;border:0"></div>' +
     '<div style="padding:6px 28px 28px;color:#000007;font-size:15px;line-height:1.55"><h2 style="font-size:19px;margin:10px 0 12px">' + heading + '</h2>' + inner +
     '<p style="font-size:12px;color:#5a5a60;margin-top:24px">ENESMA Realty · DRE# ' + OB.BROKER.corpDre + '</p></div></div></div>';
 }
@@ -221,7 +222,7 @@ function obWelcomeHtml_(f) {
     '<p style="margin:0 0 16px">After you submit the request, ENESMA’s designated officer certifies your affiliation in eLicensing. The responsible broker must notify the DRE within five days of retaining you. If your email is on file in eLicensing, you will receive a confirmation when certification is complete. A new license certificate is not issued automatically; you can print one from eLicensing if you want a copy.</p>' +
     '<p style="margin:0">If you are leaving another brokerage, your former responsible broker is required to notify the DRE that the prior affiliation has ended; they can do that in eLicensing. A salesperson without a responsible broker (license status “NBA”) cannot perform activities that require a real estate license.</p>' +
     '</div>';
-  return obMailHtml_('Congratulations &amp; welcome to ENESMA Realty, ' + first + '!', inner);
+  return obMailHtml_('Congratulations &amp; welcome to ENESMA Realty, ' + first + '!', inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
 function obWelcomeText_(f) {
   return [
