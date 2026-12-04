@@ -192,7 +192,7 @@ function obWelcomeHtml_(f) {
     '<p style="margin:0 0 28px">Your affiliation is confirmed. Here is everything you need to get started.</p>' +
     '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
     '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Getting started</p></td></tr></table>' +
-    '<div style="padding:22px 0 8px">' +
+    '<div style="padding:22px 0 0">' +
     '<p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#000007">1. Set up your Agent Hub password</p>' +
     '<div style="margin:0 0 18px">' + obBrandBtn_(OB.HUB_URL, 'Set Up Your Password', 'red') + '</div>' +
     '<ol style="margin:0 0 28px;padding-left:22px;line-height:1.6">' +
@@ -200,8 +200,12 @@ function obWelcomeHtml_(f) {
     '<li style="margin:0 0 8px">Choose <b>First time or forgot password?</b></li>' +
     '<li style="margin:0 0 8px">Enter your <b>Email</b> (<b>' + obEsc_(f.email) + '</b>) and choose <b>Email me a code</b>.</li>' +
     '<li style="margin:0 0 8px">Enter the <b>Code</b> we email you. It expires in 15 minutes.</li>' +
-    '<li style="margin:0 0 8px">Enter your <b>New password</b> and <b>Repeat new password</b>, then choose <b>Save password and sign in</b>.</li>' +
+    '<li style="margin:0">Enter your <b>New password</b> and <b>Repeat new password</b>, then choose <b>Save password and sign in</b>.</li>' +
     '</ol>' +
+    '</div>' +
+    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px;border-bottom:2px solid #D5BE87">' +
+    '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">Tutorials</p></td></tr></table>' +
+    '<div style="padding:22px 0 8px">' +
     obWelcomeCta_(OB.HUB_TUTORIAL_URL, 'Watch the Agent Hub Tutorial', 'red', 'A short walkthrough of the Agent Hub, from sign-in to everyday tools.') +
     obWelcomeCta_(OB.BOT_SETUP_DOC_URL, 'Grok Bot Setup Script', 'gold', 'Your private setup guide for the ENESMA Agent Bot, shared only with you.') +
     '</div>' +
@@ -242,6 +246,7 @@ function obWelcomeText_(f) {
     '4. Enter the Code we email you. It expires in 15 minutes.',
     '5. Enter your New password and Repeat new password, then choose Save password and sign in.',
     '',
+    'Tutorials',
     'Watch the Agent Hub Tutorial: ' + OB.HUB_TUTORIAL_URL,
     'Grok Bot Setup Script (shared only with you): ' + OB.BOT_SETUP_DOC_URL,
     '',
