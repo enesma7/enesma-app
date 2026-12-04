@@ -209,7 +209,6 @@ function obWelcomeHtml_(f) {
     '<div style="padding:18px 0 0">' +
     '<p style="margin:0 0 16px">Your responsible (employing) broker on file with the California Department of Real Estate must be ENESMA, corporation DRE# 02452262 (dba ENESMA Realty). Complete this in DRE eLicensing. The change is not effective until the new responsible broker certifies it.</p>' +
     '<div style="margin:0 0 22px">' + obBrandBtn_(OB.ELICENSING_URL, 'Open DRE eLicensing', 'red') + obBtnCaption_('Sign in at secure.dre.ca.gov/elicensing — register first if you are new to the site.') + '</div>' +
-    '<p style="margin:0 0 10px;font-weight:700">If you hold a salesperson license</p>' +
     '<ol style="margin:0 0 20px;padding-left:22px;line-height:1.6">' +
     '<li style="margin:0 0 8px">Sign in to <a href="' + OB.ELICENSING_URL + '" style="color:#B5121B">eLicensing</a>.</li>' +
     '<li style="margin:0 0 8px">Choose <b>Change Responsible Broker</b>.</li>' +
@@ -218,9 +217,7 @@ function obWelcomeHtml_(f) {
     '<li style="margin:0 0 8px">If the information is correct, choose <b>Save Broker Information</b>.</li>' +
     '<li style="margin:0 0 8px">The new broker must certify the affiliation. If the broker is available now, they can enter their eLicensing username and password and choose <b>Certify</b>. If not, you may enter the broker’s email so eLicensing can notify them, then choose <b>Finished</b>. If that email is skipped or mistyped, eLicensing will not let you go back to correct it — tell the broker so they can certify from their own menu.</li>' +
     '</ol>' +
-    '<p style="margin:0 0 16px">If you are a <b>broker associate</b> (a licensed broker working under another broker), also use eLicensing: enter corporation license number <b>02452262</b> and wait for the new responsible broker to certify. The affiliation takes effect on the date it is certified and then appears on DRE’s public license information.</p>' +
-    '<p style="margin:0 0 16px">After you submit the request, ENESMA’s designated officer certifies your affiliation in eLicensing. The responsible broker must notify the DRE within five days of retaining you. If your email is on file in eLicensing, you will receive a confirmation when certification is complete. A new license certificate is not issued automatically; you can print one from eLicensing if you want a copy.</p>' +
-    '<p style="margin:0">If you are leaving another brokerage, your former responsible broker is required to notify the DRE that the prior affiliation has ended; they can do that in eLicensing. A salesperson without a responsible broker (license status “NBA”) cannot perform activities that require a real estate license.</p>' +
+    '<p style="margin:0">After you submit the request, ENESMA’s designated officer certifies your affiliation in eLicensing. The responsible broker must notify the DRE within five days of retaining you. If your email is on file in eLicensing, you will receive a confirmation when certification is complete. A new license certificate is not issued automatically; you can print one from eLicensing if you want a copy.</p>' +
     '</div>';
   return obMailHtml_('Congratulations &amp; welcome to ENESMA Realty, ' + first + '!', inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
@@ -248,9 +245,7 @@ function obWelcomeText_(f) {
     '4. Enter license number 02452262, then Display Broker Information. If more than one license appears, select the ENESMA corporation license — not an individual broker license and not a DBA.',
     '5. If the information is correct, choose Save Broker Information.',
     '6. The new broker must certify the affiliation. If they are available now, they can sign in and choose Certify. If not, you may enter the broker’s email so eLicensing can notify them, then choose Finished. If that email is skipped or mistyped, eLicensing will not let you go back to correct it — tell the broker so they can certify from their own menu.',
-    'Broker associates also use eLicensing: enter 02452262 and wait for the new responsible broker to certify.',
-    'The responsible broker must notify the DRE within five days of retaining you. A new license certificate is not issued automatically; you can print one from eLicensing.',
-    'If you are leaving another brokerage, your former responsible broker is required to notify the DRE that the prior affiliation has ended (they can do that in eLicensing). A salesperson without a responsible broker (status NBA) cannot perform licensed activity.'
+    'After you submit the request, ENESMA’s designated officer certifies your affiliation in eLicensing. The responsible broker must notify the DRE within five days of retaining you. If your email is on file in eLicensing, you will receive a confirmation when certification is complete. A new license certificate is not issued automatically; you can print one from eLicensing if you want a copy.'
   ].join('\n');
 }
 
