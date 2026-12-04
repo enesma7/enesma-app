@@ -39,3 +39,28 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
 .obw-acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.obw-acts .btn.ghost{color:#FBFBFB!important;background:transparent!important;border:1px solid rgba(234,213,158,.6)!important}
 .obw-small{font-size:13px;color:#a9a8a2}
 @media(max-width:520px){.obw-card h1{font-size:34px}.obw-card h1 span{font-size:22px}}
+/* 1.11 · start form, DRE#, teams, packet preview, connect step */
+.obh3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#7a6a3f;margin:16px 0 6px;padding-bottom:4px;border-bottom:2px solid transparent;border-image:linear-gradient(90deg,#EAD59E,#D5BE87) 1}
+.obdre-box{border:1px solid rgba(213,190,135,.6);background:#fffbf1;border-radius:10px;padding:10px 12px 6px;margin:0 0 10px}
+.obdre-look{display:block;padding-top:8px}.obdre-link{font-weight:600;color:#9A0007}
+.obdre-hero{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 0;padding:8px 14px;border-radius:10px;background:#000007;color:#FBFBFB;border:1px solid rgba(213,190,135,.6)}
+.obdre-k{font-size:11px;letter-spacing:.14em;color:#EAD59E}.obdre-n{font-size:20px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.obdre-hero .obdre-link{color:#EAD59E}.obdre-ok{color:#8fd19e;font-size:13px}.obdre-no{color:#ff8a8d;font-size:13px}
+.obtiers.hidden,.obins.hidden{display:none}
+.obteams{margin:0 0 10px;padding-left:18px}.obteamadd{margin:10px 0;padding:10px 12px;border:1px dashed rgba(213,190,135,.9);border-radius:10px;background:#fffdf7}
+.obthumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:8px}
+.obthumb{position:relative;border:1px solid #ddd;border-radius:6px;overflow:hidden;background:#fff;line-height:0}.obthumb canvas{width:100%;height:auto}
+.obthumb-n{position:absolute;right:4px;bottom:4px;line-height:1;font-size:11px;background:#000007;color:#EAD59E;border-radius:4px;padding:2px 5px}
+.obtab{position:absolute;line-height:1;font-size:8px;font-weight:700;display:flex;align-items:center;justify-content:center;border-radius:2px;overflow:hidden}
+.obtab-A{background:rgba(239,2,7,.18);border:1px solid #EF0207;color:#9A0007}.obtab-B{background:rgba(213,190,135,.35);border:1px solid #b89a52;color:#5a4614}
+.obdone .obspin{width:34px;height:34px;margin:18px auto 6px;border-radius:50%;border:4px solid rgba(213,190,135,.35);border-top-color:#EF0207;animation:obspin 1s linear infinite}
+@keyframes obspin{to{transform:rotate(360deg)}}
+.obdone-acts{margin:14px 0}.btn.big{font-size:17px;padding:14px 28px;background:linear-gradient(90deg,#EF0207,#9A0007)!important;color:#fff!important}
+.obw-connect{margin:26px auto 0;max-width:500px;padding:20px 18px 14px;border-radius:14px;background:rgba(251,251,251,.04);border:1px solid rgba(213,190,135,.35);border-top:3px solid transparent;border-image:none}
+.obw-connect h2{margin:0 0 6px;font-size:22px;color:#FBFBFB}
+.obw-conn-list{list-style:none;padding:0;margin:12px 0 16px;display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left}
+.obw-conn-list li{padding:8px 10px;border-radius:8px;background:rgba(213,190,135,.08);border:1px solid rgba(213,190,135,.2);font-size:13px;color:#d9d8d2}
+.obw-conn-list b{display:block;color:#EAD59E;font-size:14px}
+.obw-connect .btn.red{background:linear-gradient(90deg,#EF0207,#9A0007)!important;color:#fff!important;border:0}
+.obw-fine{margin-top:10px;font-size:12px}
+@media(max-width:520px){.obw-conn-list{grid-template-columns:1fr}}
