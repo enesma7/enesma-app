@@ -20,7 +20,7 @@ No new script file. No new trigger. Drive and UrlFetchApp are already used; this
 ## 2. What this version does
 
 - Welcome email header uses the official black wordmark at `https://app.enesmarealty.com/hub/assets/logo-black.png` (same folder as the red logo). Other onboarding emails are unchanged.
-- The DRE eLicensing section no longer includes the broker-associate paragraph or the former-broker / NBA paragraph. The designated-officer certification paragraph stays.
+- The DRE eLicensing section is short and step-by-step: a one-line intro, the Open DRE eLicensing button (no helper caption), five brief steps, and the closing line “Once you submit, your responsible broker will certify your transfer request.”
 - The platforms list under the sign-in sentence has all five titles as clickable links (Agent Hub, Transaction Center, E-Sign, Phone apps, Policies & Procedures Manual) with no visible website addresses.
 - Welcome email (sent after Confirm DRE): Getting started buttons for the Agent Hub tutorial and the Grok Bot Setup Script; DRE eLicensing steps with a button to https://secure.dre.ca.gov/elicensing/.
 - Right before that email, a **real** onboarding shares the setup script doc (`19qnQwOY504PD5qZ7jR0-Z2Ie8FYBzVIZjpOIBkIX_Eo`) as **Viewer** with the agent’s email, with **no** Google notification. Test onboardings never share, even with the owner address.
