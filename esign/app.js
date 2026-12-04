@@ -280,22 +280,20 @@
   function gmailStatusLine() {
     var g = S.gmail || {};
     return g.connected ? h('div', { class: 'ok', id: 'gstatus' }, h('b', null, 'Connected'), ' · sending as ' + g.email + (g.connectedAt ? ' · since ' + fmtDate(g.connectedAt) : ''))
-      : h('div', { class: 'err', id: 'gstatus' }, h('b', null, g.error ? 'Needs reconnecting' : 'Not connected'), g.error ? ' · ' + g.error : ' · you can’t send envelopes yet');
+      : h('div', { class: 'err', id: 'gstatus' }, h('b', null, g.error ? 'Needs reconnecting' : 'Not connected'), g.error ? ' · ' + g.error : '');
   }
   function gmailCard(blocked) {
     var g = S.gmail || {};
     return h('div', { class: 'card connect cn-locked' }, h('span', { class: 'rule' }), h('h1', null, blocked ? 'Connect Your Email to Send' : 'Your Google Email'),
-      h('p', { class: 'sub' }, 'Invitations, reminders and completion emails go out from your own Gmail — ', h('b', null, S.user.email), ' — so clients see you as the sender and replies come straight to you.'),
       gmailStatusLine(), g.error ? errBox('Your connection stopped working: ' + g.error) : null,
-      h('p', { class: 'hint' }, 'Your Google account is connected once in the Agent Hub, and every ENESMA tool uses it. It is read-only here.'),
-      h('p', null, lockNote()), h('p', { class: 'hint', style: { marginTop: '12px' } }, h('a', { href: '#/' }, 'Back to envelopes'), blocked ? ' · you can’t send envelopes until it’s connected.' : ''));
+      h('p', null, lockNote()), h('p', { class: 'hint', style: { marginTop: '12px' } }, h('a', { href: '#/' }, 'Back to envelopes')));
   }
   ROUTES.connect = function (r) { add($app, [h('div', { class: 'auth' }, gmailCard(r && r.q && r.q.blocked))]); };
   ROUTES.profile = function () {
     add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Profile'))),
       h('div', { class: 'card cn-locked', style: { maxWidth: '640px' } }, h('h2', null, S.user.name), h('p', { class: 'hint' }, S.user.email + ' · ' + (isAdmin() ? 'Admin' : 'Agent')),
         h('h2', { style: { marginTop: '18px' } }, 'Sending Email'), gmailStatusLine(),
-        h('p', { class: 'hint' }, 'Every invitation, resend and completion email is sent through Gmail from your own address. E-Sign only has permission to send — it can’t read your mail. Files stay in ENESMA’s business Drive.'), h('p', null, lockNote()))]);
+        h('p', null, lockNote()))]);
   };
   function fmtDate(iso) { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return iso; } }
   /* An old Google return link (from before connections moved to the Agent Hub) just shows the read-only state. */

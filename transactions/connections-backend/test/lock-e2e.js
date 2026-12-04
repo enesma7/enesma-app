@@ -15,7 +15,6 @@ const FORBIDDEN_BTN = /^(connect|disconnect|reconnect|change|save mailbox|save|t
 (async () => {
   const W = build(); const T = W.tc.ctx;
   const P = W.tc.state.props; P.MSG_PHASE_TWILIO = '1'; P.MSG_PHASE_EMAIL = '1'; P.MSG_PHASE_NATIVE = '1'; P.MSG_PHASE_BULK = '1';
-  Object.assign(P, { TWILIO_ACCOUNT_SID: 'ACdemo000000000000000000000000000', TWILIO_AUTH_TOKEN: 'DEMO_TOKEN_NOT_REAL_0123456789' });
   const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
   const srv = http.createServer((q, s) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(APP, p); if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); return s.end('nf'); } s.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); s.end(fs.readFileSync(f)); }).listen(0);
   const BASE = 'http://127.0.0.1:' + srv.address().port;
@@ -50,7 +49,7 @@ const FORBIDDEN_BTN = /^(connect|disconnect|reconnect|change|save mailbox|save|t
 
   /* ---------- everything connected (Ana) ---------- */
   W.ok(W.ana, 'connMailboxSave', { sender: 'ana@brokerage.example', secret: 'abcd efgh ijkl mnop', provider: 'gmail', fromName: 'Ana Demo' });
-  W.ok(W.ana, 'connFeedSet', { on: true }); W.ok(W.owner, 'connTwilioAssign', { userId: W.ana.id, number: '9095550100' });
+  W.ok(W.ana, 'connFeedSet', { on: true }); W.ok(W.ana, 'connTwilioConnect', { accountSid: 'AC11111111111111111111111111111111', authToken: 'demo_auth_token_ana_000000000000', number: '+19095550100' });
   const ESa = W.esLogin(W.ana); W.google.email = 'ana.demo@example.com';
   const st = new URL(W.esCall(ESa, 'gmailStart', { via: 'hub' }).data.url).searchParams.get('state'); assert(W.esCall(ESa, 'gmailConnect', { code: 'demo', state: st }).ok);
   tc = await tcPage(W.ana); await tc.goto(BASE + '/transactions/#/connections'); await tc.waitForSelector('#emC'); await tc.waitForSelector('#twC');

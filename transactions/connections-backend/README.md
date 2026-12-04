@@ -4,7 +4,7 @@ One place per agent — **Agent Hub → My Profile → Connections** — for eve
 
 | File | Project | What it does |
 |---|---|---|
-| `Connections.gs` | Transaction Center | Phase 1: `AgentConn` sheet, `connList`, CRM mailbox + calendar-feed controls for the Hub, brokerage Twilio (request / assign / release), Grok Bot setup mark + setup-script link, `connRevokeAll_`, offboarding hooks. |
+| `Connections.gs` | Transaction Center | Phase 1: `AgentConn` sheet, `connList`, CRM mailbox + calendar-feed controls for the Hub, each agent's own Twilio account (validate, pick number, test text, disconnect), message-copy scrub, Grok Bot setup mark + setup-script link, `connRevokeAll_`, offboarding hooks. |
 | `GrokBotConnector.gs` | Transaction Center | Phase 2: per-agent API key, `hubApi` (11 scoped tools), optional signed webhook, event hooks. |
 | `mcp-worker/` | Cloudflare Worker | Tiny MCP / JSON adapter in front of `hubApi` (Apps Script cannot read an `Authorization` header). Holds no secrets. |
 | `../../esign/connections-backend/GoogleConnect.gs` | E-Sign | One Google connection = `gmail.send` + `calendar.events`; Hub return URL; Google-side revoke; `document.signed` notify. |
@@ -18,7 +18,7 @@ One place per agent — **Agent Hub → My Profile → Connections** — for eve
 | Google Calendar | not connected anywhere | Same Google consent adds `calendar.events`. Row shows "Reconnect" for agents who connected before. **No tool reads/writes the calendar yet** (CRM follow-ups still use the ICS feed). |
 | CRM mailbox (app password through the ENESMA relay) | Form on the Transaction Center Connections page | Form in the Hub row, same `msgSaveConnector` code path; TC page is read-only. |
 | CRM calendar feed (ICS link) | Modal on the CRM Calendar card | Hub row (`Turn on / New link / Turn off`, link shown once). TC card is read-only. |
-| Texting (Twilio) | Each agent pasted their **own** Twilio SID / token / number | One brokerage Twilio account in Script Properties; agent presses **Request a number**, the broker assigns one in the Hub, which writes the agent's CRM messaging connector (token sealed). Agents can no longer save a Twilio connector (`FORBIDDEN`). |
+| Texting (Twilio) | Each agent pasted their **own** Twilio SID / token / number into the CRM | Still their **own** account, now entered in Hub → Connections: Account SID + Auth Token (validated against Twilio, token masked afterwards) → pick a number from *their* account → **Connect**. **Send test text** goes to the agent's own phone only. No brokerage Twilio, no request, no assignment. The CRM form is closed (`msgSaveConnector` for Twilio → `FORBIDDEN`). |
 | Grok Bot | Onboarding setup script only | Hub row: setup-script link, "Mark as set up", **Generate Grok Bot key**, connector address, optional webhook. |
 | Phone apps / native Phone Text | Use the device's own SMS app, no connection UI | Unchanged; there was nothing to lock. |
 
@@ -32,12 +32,18 @@ One place per agent — **Agent Hub → My Profile → Connections** — for eve
 
 ## Security notes
 
-* Secrets stay in Apps Script (Google client secret, Twilio token, Google refresh tokens, key hashes, webhook secrets sealed with `msgSeal_`). The browser only ever receives status; the API key and webhook secret are shown once and held in page memory only.
+* Secrets stay in Apps Script (Google client secret, Google refresh tokens, key hashes, webhook secrets sealed with `msgSeal_`). An agent's Twilio Auth Token is sealed per agent with `CONN_ENC_KEY` (Script Property, generated on first use, never logged or returned) in that agent's own `MsgConnectors` row. The browser only ever receives status; the API key and webhook secret are shown once and held in page memory only.
 * Every `hubApi` tool resolves the user from the key and filters by that user id; another agent's lead / transaction / follow-up returns *not found* (tests cover read and write).
 * A Hub login token is **not** an API key and an API key is **not** a login (`hubApi` is the only action a key can call).
 * OAuth: fixed redirect allow-list, single-use `state`, wrong Google account refused, `gmail.send` mandatory, no `gmail.readonly` (restricted scope) requested.
-* Offboarding (`obOffboard` / `obCancel` wrappers + E-Sign `obRevokeGmail`): mailbox, Twilio row, feed token, key, webhook cleared; Google token revoked **at Google**. Test-agent offboarding is a dry run.
+* Offboarding (`obOffboard` / `obCancel` wrappers + E-Sign `obRevokeGmail`): mailbox, Twilio credentials, feed token, key, webhook cleared; Google token revoked **at Google**. Test-agent offboarding is a dry run.
 * `enesma7@gmail.com` stays blocked as a business sender.
+
+## No brokerage accounts, no message copies
+
+* Every connection is the agent's own: Google (own Gmail + calendar), CRM mailbox (own app password), calendar feed (own link), Twilio (own account + number), Grok Bot (own key). Not connected → the tool shows the lock "Managed in Agent Hub, then Connections" and does not send. The only brokerage-owned piece is the Google OAuth app (client ID / secret) and the Cloudflare adapter.
+* E-Sign's script-owner mailbox fallback is closed (`GMAIL_REQUIRED` forced on by `GoogleConnect.gs`). System notices such as sign-in codes remain outside Connections.
+* ENESMA stores only Transaction Center data, compliance documents and e-sign envelopes. Email/text bodies, inbox contents, Twilio message logs and calendar events stay in the agent's own accounts: `MsgLogs`, finished `MsgRecipients` / `MsgCampaigns` and CRM activity notes keep metadata only (who, when, channel, status). Run `connPurgeMessageCopies()` once (Apps Script editor) to clear copies stored before this change. The Worker has no storage and no logging.
 
 ## Known limits
 

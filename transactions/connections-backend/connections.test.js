@@ -7,6 +7,7 @@ if (!available()) { console.log('SKIP connections tests: missing sources:', need
 const ok = (...a) => console.log(' ✓', ...a);
 const W = build(), T = W.tc.ctx;
 const props = W.tc.state.props;
+const dumpDb = () => JSON.stringify(Object.keys(W.tc.state.sheets).map(k => Object.keys(W.tc.state.sheets[k].tabs).map(t => W.tc.state.sheets[k].tabs[t].rows)));
 const dumpConn = () => JSON.stringify(Object.keys(W.tc.state.sheets).map(k => W.tc.state.sheets[k].tabs.AgentConn && W.tc.state.sheets[k].tabs.AgentConn.rows));
 const hmacHex = (secret, text) => crypto.createHmac('sha256', secret).update(text).digest('hex');
 function seed() {
@@ -21,30 +22,57 @@ seed();
 /* ---------- ping / list ---------- */
 const ping = W.tc.post({ action: 'ping' }).data; assert(ping.features.includes('connections') && ping.features.includes('grokbot_connector')); ok('ping lists connections + grokbot_connector');
 let boot = W.ok(W.ana, 'connList');
-assert.strictEqual(boot.twilio.status, 'none'); assert.strictEqual(boot.mailbox.connected, false); assert.strictEqual(boot.calendarFeed.connected, false); assert.strictEqual(boot.grok.setUp, false);
+assert.strictEqual(boot.twilio.connected, false); assert.strictEqual(boot.mailbox.connected, false); assert.strictEqual(boot.calendarFeed.connected, false); assert.strictEqual(boot.grok.setUp, false);
 assert(/docs\.google\.com\/document/.test(boot.setupScriptUrl)); ok('connList: every row starts Not connected; setup script link is the onboarding link');
 assert.strictEqual(boot.isAdmin, false); assert.strictEqual(W.ok(W.owner, 'connList').isAdmin, true);
-assert.strictEqual(W.call(W.ana, 'connAdminList').code, 'FORBIDDEN'); assert.strictEqual(W.call(W.ana, 'connTwilioAssign', { userId: W.ana.id, number: '9095550100' }).code, 'FORBIDDEN'); ok('admin-only actions refuse agents');
+assert.strictEqual(W.call(W.ana, 'connPurgeMessageCopies').code, 'FORBIDDEN'); ok('admin-only actions refuse agents');
 
-/* ---------- Twilio: brokerage account, a number per agent ---------- */
-props.MSG_PHASE_TWILIO = '1'; props.MSG_PHASE_EMAIL = '1'; props.MSG_ENC_KEY = props.MSG_ENC_KEY || '';
-const TWTOKEN = 'DEMO_TWILIO_AUTH_TOKEN_0123456789';
-let r = W.ok(W.ana, 'connTwilioRequest', { areaCode: '909' }); assert.strictEqual(r.twilio.status, 'requested');
-const reqMail = W.tc.state.mails.filter(m => /requested a phone number/.test(m.subject)).pop(); assert(reqMail && /ana\.demo/.test(reqMail.body) && reqMail.to === 'enrique@enesmabroker.com'); ok('Request a number → status requested, broker emailed');
-assert.strictEqual(W.call(W.ana, 'msgSaveConnector', { channel: 'twilio', enabled: true, sender: '9095550101', secret: 'x', config: { accountSid: 'AC1' } }).code, 'FORBIDDEN'); ok('agents can no longer enter their own Twilio account in the CRM');
-let as = W.ok(W.owner, 'connTwilioAssign', { userId: W.ana.id, number: '(909) 555-0100' });
-assert.strictEqual(as.twilio.number, '+19095550100'); assert.strictEqual(as.applied, false); assert(/Script Properties/.test(as.note)); ok('assign without brokerage keys: number saved, clear note, messaging not switched on');
-Object.assign(props, { TWILIO_ACCOUNT_SID: 'ACdemo000000000000000000000000000', TWILIO_AUTH_TOKEN: TWTOKEN });
-as = W.ok(W.owner, 'connTwilioAssign', { userId: W.ana.id, number: '9095550100' }); assert.strictEqual(as.applied, true);
+/* ---------- Twilio: each agent links their OWN account ---------- */
+props.MSG_PHASE_TWILIO = '1'; props.MSG_PHASE_EMAIL = '1';
+const ANA_SID = 'AC11111111111111111111111111111111', ANA_TOK = 'demo_auth_token_ana_000000000000';
+['connTwilioRequest', 'connTwilioAssign', 'connTwilioRelease', 'connAdminList'].forEach(a => assert.strictEqual(W.call(W.owner, a, {}).error, 'Unknown action', a + ' is gone')); ok('no request / assign / release / broker list actions exist any more');
+assert(!/TWILIO_ACCOUNT_SID|TWILIO_AUTH_TOKEN|TWILIO_MESSAGING_SERVICE_SID|brokerage Twilio/.test(require('fs').readFileSync(require('path').join(__dirname, 'Connections.gs'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))); ok('no brokerage Twilio Script Properties are read by the code');
+assert.strictEqual(W.call(W.ana, 'msgSaveConnector', { channel: 'twilio', enabled: true, sender: '9095550101', secret: 'x', config: { accountSid: 'AC1' } }).code, 'FORBIDDEN'); assert.strictEqual(W.call(W.owner, 'msgSaveConnector', { channel: 'twilio', enabled: true, sender: '9095550101', secret: 'x', config: { accountSid: 'AC1' } }).code, 'FORBIDDEN'); ok('the CRM\'s own Twilio form is closed for everyone (Hub only)');
+assert.strictEqual(props.CONN_ENC_KEY, undefined);
+assert.strictEqual(W.call(W.ana, 'connTwilioConnect', { accountSid: 'nope', authToken: 'x' }).ok, false);
+assert(/rejected/.test(W.call(W.ana, 'connTwilioConnect', { accountSid: ANA_SID, authToken: 'wrong-token' }).error)); assert.strictEqual(props.CONN_ENC_KEY, undefined); ok('bad SID / bad token refused by Twilio validation; nothing saved');
+let tw = W.ok(W.ana, 'connTwilioConnect', { accountSid: ANA_SID, authToken: ANA_TOK });
+assert.strictEqual(tw.needNumber, true); assert.deepStrictEqual(tw.numbers.map(n => n.number), ['+19095550100', '+19095550101']); assert.strictEqual(tw.twilio.connected, false); ok('valid credentials with several numbers → the numbers on THEIR account are listed to pick from, nothing saved yet');
+assert(/not on this Twilio account/.test(W.call(W.ana, 'connTwilioConnect', { accountSid: ANA_SID, authToken: ANA_TOK, number: '+19095550177' }).error)); ok('a number that is not on the account is refused');
+tw = W.ok(W.ana, 'connTwilioConnect', { accountSid: ANA_SID, authToken: ANA_TOK, number: '(909) 555-0101' });
+assert.strictEqual(tw.twilio.connected, true); assert.strictEqual(tw.twilio.number, '+19095550101'); assert.strictEqual(tw.twilio.token, '••••••••'); assert(/^AC••••••••1111$/.test(tw.twilio.accountSid)); ok('connect: number picked → connected, SID and token returned masked only');
+assert(props.CONN_ENC_KEY && props.CONN_ENC_KEY.length > 40); ok('CONN_ENC_KEY generated on first use');
 T.CTX = { body: {}, user: null, cache: {} }; const conn = T.msgConn_(W.ana.id, 'twilio');
-assert(conn && String(conn.sender).replace(/^'/, '') === '+19095550100' && conn.enabled === '1' && conn.config.brokerage === true && conn.config.accountSid === props.TWILIO_ACCOUNT_SID);
-assert(conn.secret && conn.secret.indexOf(TWTOKEN) < 0 && T.msgOpen_(conn.secret) === TWTOKEN); ok('assigned number writes the agent\'s CRM messaging connector; token stored sealed, not plain');
-const everything = JSON.stringify([W.ok(W.ana, 'connList'), W.ok(W.owner, 'connList'), W.ok(W.owner, 'connAdminList'), W.ok(W.ana, 'msgBoot', {})]);
-assert(everything.indexOf(TWTOKEN) < 0 && !/"secret"/.test(everything)); ok('no Twilio secret in any response sent to a browser');
-assert.strictEqual(W.call(W.ben, 'connTwilioAssign', { userId: W.ben.id, number: '9095550100' }).code, 'FORBIDDEN');
-assert.strictEqual(W.call(W.owner, 'connTwilioAssign', { userId: W.ben.id, number: '9095550100' }).code, 'CONFLICT'); assert.strictEqual(W.call(W.owner, 'connTwilioAssign', { userId: W.ben.id, number: '123' }).ok, false); ok('duplicate or invalid numbers refused');
-assert.strictEqual(W.ok(W.ana, 'connList').twilio.connected, true);
-assert(W.call(W.ana, 'connTwilioRequest', {}).error.indexOf('already have') >= 0);
+assert(conn.secret.startsWith('c1~') && conn.secret.indexOf(ANA_TOK) < 0 && T.msgSecret_(conn) === ANA_TOK && conn.config.accountSid === ANA_SID && String(conn.sender).replace(/^'/, '') === '+19095550101'); ok('Auth Token stored sealed with CONN_ENC_KEY on the agent\'s own row (not plain)');
+const wholeDb = dumpDb(); assert(wholeDb.indexOf(ANA_TOK) < 0 && wholeDb.indexOf(props.CONN_ENC_KEY) < 0); ok('the token (and the key) appear nowhere in any sheet');
+const everything = JSON.stringify([W.ok(W.ana, 'connList'), W.ok(W.owner, 'connList'), W.ok(W.ana, 'msgBoot', {}), tw]);
+assert(everything.indexOf(ANA_TOK) < 0 && everything.indexOf('c1~') < 0 && !/"secret"/.test(everything)); ok('no token or sealed token in any response to a browser');
+assert.strictEqual(W.call(W.ben, 'connTwilioTest').ok, false); ok('Send test text refuses when Twilio is not connected');
+let t = W.ok(W.ana, 'connTwilioTest'); assert.strictEqual(t.sent, true); const sent = W.twilio.sent[W.twilio.sent.length - 1];
+assert.strictEqual(sent.to, '+19095550100'); assert.strictEqual(sent.from, '+19095550101'); assert.strictEqual(sent.sid, ANA_SID); assert.strictEqual(t.to, '••••0100'); ok('Send test text goes to the agent\'s own phone only, from their own number and account');
+W.call(W.ana, 'connTwilioTest', { to: '+19095559999' }); assert.strictEqual(W.twilio.sent[W.twilio.sent.length - 1].to, '+19095550100'); ok('a "to" sent by the browser is ignored');
+const cl = W.anaLead;
+const send = W.call(W.ana, 'msgSendTwilio', { clientId: cl.id, confirmed: true, body: 'Hi, this is a demo text with a secret phrase PURPLE-ELEPHANT.' });
+assert(send.ok, JSON.stringify(send)); const last = W.twilio.sent[W.twilio.sent.length - 1]; assert.strictEqual(last.sid, ANA_SID); assert.strictEqual(last.from, '+19095550101'); assert.strictEqual(last.to, '+19095550111'); assert(/PURPLE-ELEPHANT/.test(last.body)); ok('CRM texting sends through the agent\'s own Twilio account and number');
+assert(dumpDb().indexOf('PURPLE-ELEPHANT') < 0, 'text body must not be stored'); ok('the text body is NOT stored anywhere in the ENESMA database (message log, CRM note, campaign rows)');
+assert(T.all_('MsgLogs').some(l => l.clientId === cl.id && l.status === 'sent' && l.channel === 'sms' && !l.body && !l.subject) && T.all_('CRM_Notes').some(n => n.clientId === cl.id && n.text === 'Text sent')); ok('only metadata is kept: who / when / channel / status ("Text sent")');
+W.ok(W.ana, 'connTwilioConnect', { accountSid: '', authToken: '', number: '+19095550100' }); T.CTX = { body: {}, user: null, cache: {} }; assert.strictEqual(T.msgSecret_(T.msgConn_(W.ana.id, 'twilio')), ANA_TOK); assert.strictEqual(W.ok(W.ana, 'connList').twilio.number, '+19095550100'); ok('changing the number keeps the stored account (blank fields = keep)');
+const BEN_SID = 'AC22222222222222222222222222222222'; assert.strictEqual(W.ok(W.ben, 'connTwilioConnect', { accountSid: BEN_SID, authToken: 'demo_auth_token_ben_000000000000' }).twilio.number, '+19095550199'); ok('one number on the account → picked automatically');
+W.ok(W.ben, 'connTwilioDisconnect'); assert.strictEqual(W.ok(W.ben, 'connList').twilio.connected, false); ok('disconnect clears the row');
+assert(W.fetches.filter(f => /api\.twilio\.com/.test(f.url)).every(f => /AC1111|AC2222/.test(f.url))); ok('every Twilio call used an agent-entered account SID');
+
+/* ---------- no copies of message content ---------- */
+T.CTX = { body: {}, user: null, cache: {} };
+T.insert_('MsgLogs', { id: 'LEG1', clientId: W.anaLead.id, userId: W.ana.id, channel: 'email', status: 'sent', subject: 'Old subject LEGACY-SUBJECT', body: 'Old body LEGACY-BODY', createdAt: new Date().toISOString() });
+T.insert_('MsgRecipients', { id: 'LEGR1', campaignId: 'LEGC1', clientId: W.anaLead.id, status: 'sent', subject: 'LEGACY-SUBJECT', body: 'LEGACY-BODY' });
+T.insert_('MsgRecipients', { id: 'LEGR2', campaignId: 'LEGC2', clientId: W.anaLead.id, status: 'queued', subject: 'KEEP-SUBJECT', body: 'KEEP-BODY' });
+T.insert_('MsgCampaigns', { id: 'LEGC1', userId: W.ana.id, status: 'completed', subject: 'LEGACY-SUBJECT', body: 'LEGACY-BODY', fallbacks: { x: 'LEGACY-FALLBACK' } });
+T.insert_('MsgCampaigns', { id: 'LEGC2', userId: W.ana.id, status: 'running', subject: 'KEEP-SUBJECT', body: 'KEEP-BODY', fallbacks: {} });
+T.insert_('CRM_Notes', { id: 'LEGN1', clientId: W.anaLead.id, text: 'Email sent: Old subject\nLEGACY-NOTE-BODY', createdAt: new Date().toISOString(), createdBy: W.ana.id });
+const pr = W.ok(W.owner, 'connPurgeMessageCopies'); assert(pr.logs >= 1 && pr.recipients === 1 && pr.campaigns === 1 && pr.notes === 1, JSON.stringify(pr));
+const after = dumpDb(); assert(after.indexOf('LEGACY-') < 0 && after.indexOf('KEEP-BODY') >= 0); ok('one-time purge removes stored subjects/bodies of finished messages (and old note text); queued/running campaigns keep what they still must send');
+assert.strictEqual(W.ok(W.owner, 'connPurgeMessageCopies').notes, 0); ok('purge is repeatable');
+assert.strictEqual(W.es.ctx.prop_('GMAIL_REQUIRED'), '1'); ok('E-Sign / TC mail never falls back to the script owner\'s mailbox (GMAIL_REQUIRED is always on)');
 
 /* ---------- CRM mailbox + calendar feed driven from the Hub ---------- */
 let mb = W.ok(W.ana, 'connMailboxSave', { sender: 'ana@brokerage.example', secret: 'abcd efgh ijkl mnop', provider: 'gmail', fromName: 'Ana Demo' });
@@ -82,7 +110,7 @@ assert.strictEqual(W.hub(KEY, 'get_transaction', { id: W.benTxn.id }).ok, false)
 const note = W.hub(KEY, 'add_lead_note', { id: W.anaLead.id, text: 'Called, wants 3 bed.' }); assert(note.ok);
 assert.strictEqual(W.hub(KEY, 'update_lead_status', { id: W.anaLead.id, status: 'Contacted' }).data.result.status, 'Contacted'); assert.strictEqual(W.hub(KEY, 'update_lead_status', { id: W.anaLead.id, status: 'Hacked' }).ok, false);
 const fu = W.hub(KEY, 'add_followup', { id: W.anaLead.id, dueAt: new Date(Date.now() + 2 * 864e5).toISOString().replace('Z', '+00:00'), note: 'Send listings' }); assert(fu.ok, JSON.stringify(fu));
-const gl = W.hub(KEY, 'get_lead', { id: W.anaLead.id }).data.result; assert.strictEqual(gl.notes.length, 1); assert.strictEqual(gl.followups.length, 1);
+const gl = W.hub(KEY, 'get_lead', { id: W.anaLead.id }).data.result; assert(gl.notes.length >= 1 && JSON.stringify(gl.notes).indexOf('LEGACY') < 0); assert.strictEqual(gl.followups.length, 1);
 const cal = W.hub(KEY, 'list_calendar', { from: new Date().toISOString().slice(0, 10), to: new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10) }).data.result; assert(cal.events.some(e => e.type === 'followup') && cal.events.some(e => e.type === 'transaction_date'));
 assert(W.hub(KEY, 'complete_followup', { id: fu.data.result.id }).ok);
 const benFu = (T.CTX = { body: {}, user: null, cache: {} }, T.insert_('CRM_Reminders', { id: 'RBEN1', clientId: W.benLead.id, ownerId: W.ben.id, dueAt: new Date().toISOString(), note: 'x', done: '', createdAt: '', createdBy: W.ben.id }));
@@ -130,7 +158,7 @@ W.ok(W.ana, 'connMailboxSave', { sender: 'ana@brokerage.example', secret: 'pw pw
 const KEYN = W.ok(W.ana, 'connGrokKeyCreate').key; assert(W.hub(KEYN, 'tools/list').ok);
 const off = W.ok(W.owner, 'obOffboard', { id: file.id, reason: 'Left the brokerage' });
 const line = off.log.filter(l => l.step === 'connections')[0]; assert(line && /Grok Bot API key/.test(line.text) && /Twilio/.test(line.text) && /CRM mailbox/.test(line.text) && /Calendar feed/.test(line.text) && /webhook/.test(line.text), JSON.stringify(line)); ok('offboarding log: ' + line.text);
-assert.strictEqual(W.hub(KEYN, 'tools/list').ok, false); assert.strictEqual(W.ok(W.owner, 'connAdminList').twilio.length, 0);
+assert.strictEqual(W.hub(KEYN, 'tools/list').ok, false);
 T.CTX = { body: {}, user: null, cache: {} }; assert.strictEqual(T.msgConn_(W.ana.id, 'twilio'), null); assert.strictEqual(T.msgConn_(W.ana.id, 'email'), null);
 const n1 = W.fetches.length; W.ok(W.owner, 'setStatus', { id: W.anaTxn.id, status: 'In Escrow' }); assert.strictEqual(W.fetches.length, n1); ok('after offboarding: key dead, Twilio + mailbox cleared, feed off, webhook gone');
 const KEYB = W.ok(W.ben, 'connGrokKeyCreate').key; assert(W.hub(KEYB, 'tools/list').ok);

@@ -323,7 +323,7 @@
     logs.forEach(function (n) {
       var fail = n.status === 'failed', inb = n.status === 'received';
       var del = canDel && n.id ? ' <button type="button" class="msg-del" data-lid="' + h(n.id) + '" title="Delete" aria-label="Delete this ' + (n.channel === 'email' ? 'email' : 'text') + '">' + TRASH + '</button>' : '';
-      bits.push('<div class="msg-row' + (inb ? ' msg-in' : '') + '" data-row="' + h(n.id || '') + '"><div class="msg-bub' + (fail ? ' msg-fail' : '') + '">' + (n.subject ? '<b>' + h(n.subject) + '</b>' : '') + '<p>' + h(n.body) + '</p></div></div><div class="msg-meta' + (inb ? ' msg-in' : '') + '" data-meta="' + h(n.id || '') + '">' + h(n.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(statusWord(n.status)) + ' · ' + h(A().fmtTs(n.sentAt || n.createdAt)) + (n.error ? ' · ' + h(n.error) : '') + del + '</div>');
+      bits.push('<div class="msg-row' + (inb ? ' msg-in' : '') + '" data-row="' + h(n.id || '') + '"><div class="msg-bub' + (fail ? ' msg-fail' : '') + '">' + (n.subject ? '<b>' + h(n.subject) + '</b>' : '') + '<p>' + h(n.body || (fail ? 'Not sent' : inb ? 'Text received' : n.channel === 'email' ? 'Email sent' : 'Text sent')) + '</p></div></div><div class="msg-meta' + (inb ? ' msg-in' : '') + '" data-meta="' + h(n.id || '') + '">' + h(n.channel === 'email' ? 'Email' : 'Text') + ' · ' + h(statusWord(n.status)) + ' · ' + h(A().fmtTs(n.sentAt || n.createdAt)) + (n.error ? ' · ' + h(n.error) : '') + del + '</div>');
     });
     return '<div class="msg-thread">' + bits.join('') + '</div>';
   }
@@ -555,7 +555,7 @@
     var emState = em.id && em.sender && em.enabled ? 'Connected · ' + h(em.sender) + (em.verifiedAt ? ' · Tested' : '') : 'Not connected';
     var twState = tw.id && tw.enabled && tw.sender ? 'Connected · ' + h(String(tw.sender).replace(/^'/, '')) : 'Not connected';
     connShell('<div class="msg-grid2">' + calCard() +
-      (phase('twilio') ? lockCard('twC', 'Texting number', 'Your ENESMA number from the brokerage Twilio account. Read-only here.', twState) : '') +
+      (phase('twilio') ? lockCard('twC', 'Twilio', 'Your own Twilio account and number. Read-only here.', twState) : '') +
       (phase('email') ? lockCard('emC', 'Mailbox', 'The business mailbox your CRM email sends from. Read-only here.', emState) : '') +
       '</div>' + (A().isAdmin() ? '<form class="card gb msg-sec" id="phF"><h2>Switches ' + info('Switches', 'Turns a piece off for every agent without changing the rest of the CRM.') + '</h2><div class="msg-picks">' +
         [['native', 'Phone'], ['bulk', 'Campaigns'], ['twilio', 'Twilio'], ['email', 'Mailbox']].map(function (x) { return '<label class="msg-perm"><input type="checkbox" data-ph="' + x[0] + '"' + (phase(x[0]) ? ' checked' : '') + '> ' + x[1] + '</label>'; }).join('') +

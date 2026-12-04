@@ -77,3 +77,10 @@ function gcNotifyTc_(e) {
   if (!base) return;
   finishFiledEnvelope_ = function (e) { var r = base.apply(this, arguments); gcNotifyTc_(e); return r; };
 })();
+
+/* Every agent connects their OWN Google account. The old emergency switch (GMAIL_REQUIRED = '0') made E-Sign fall back to sending
+   from the script owner's mailbox; that fallback is closed, whatever the Script Property says. */
+(function () {
+  var baseProp = prop_;
+  prop_ = function (key) { return key === 'GMAIL_REQUIRED' ? '1' : baseProp.apply(this, arguments); };
+})();

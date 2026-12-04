@@ -28,8 +28,8 @@ PUBLIC_ACTIONS.hubApi = true; READ_ACTIONS.hubApi = true;
 })();
 
 /* ------------------------------ keys ------------------------------ */
-function gbHash_(secret) { return hmac_('hubkey:' + secret); }
-function gbRandom_(n) { return bytesToB64_(randomBytes_()).replace(/[^A-Za-z0-9]/g, '').slice(0, n || 32); }
+function gbHash_(secret) { return 'h1.' + hmac_('hubkey:' + secret).replace(/[^A-Za-z0-9]/g, 'x'); }   // never starts with + - = (a sheet would read it as a formula)
+function gbRandom_(n) { var o = ''; n = n || 32; while (o.length < n) o += bytesToB64_(randomBytes_()).replace(/[^A-Za-z0-9]/g, ''); return o.slice(0, n); }
 function gbKeyRow_(userId) { return connRow_(userId, 'grokkey'); }
 function gbKeyPub_(row) {
   if (!row || row.status !== 'active') return { hasKey: false, revokedAt: row ? (connData_(row).revokedAt || '') : '' };

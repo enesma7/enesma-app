@@ -6,14 +6,15 @@
  * like Onboarding.gs it only extends ACTIONS / TABLES / READ_ACTIONS and wraps three existing actions.
  *
  * What it owns (one place per agent for every connection the Hub tools use):
- *   AgentConn sheet   one row per (agent, key): 'twilio' (brokerage number), 'grok' (setup status).
+ *   AgentConn sheet   one row per (agent, key): 'grok' (setup status).
  *                     Phase 2 (GrokBotConnector.gs) adds 'grokkey' and 'webhook' rows to the same sheet.
- *   connList          one read for the Hub tab: CRM mailbox, calendar feed, brokerage Twilio number, Grok Bot setup.
+ *   connList          one read for the Hub tab: CRM mailbox, calendar feed, the agent's own Twilio account, Grok Bot setup.
  *                     Google email/calendar is the E-Sign project's OAuth (see esign/connections-backend/GoogleConnect.gs).
- *   Twilio            ONE brokerage Twilio account (Script Properties TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN) with a number
- *                     per agent. The agent asks (connTwilioRequest); the broker assigns (connTwilioAssign); assigning writes the
- *                     agent's MsgConnectors twilio row, so the CRM messaging module sends from that number with no agent setup.
- *                     The auth token never leaves Script Properties except sealed inside that row (msgSeal_), and is never sent to a browser.
+ *   Twilio            Each agent links their OWN Twilio account (Account SID, Auth Token, a number from that account). The token is sealed with
+ *                     CONN_ENC_KEY (Script Properties, generated on first use, never logged or returned) on the agent's own MsgConnectors row.
+ *                     No brokerage Twilio account and no fallback to one.
+ *   No message copies ENESMA keeps no copy of email, text or calendar content: message bodies/subjects are not stored in MsgLogs, MsgRecipients
+ *                     (after sending), MsgCampaigns (after completion) or CRM activity notes. See the "no message copies" section.
  *   Offboarding       obOffboard / obCancel are wrapped: after the original runs, every connection of that agent is revoked and cleared.
  */
 var CONN = {
@@ -27,8 +28,7 @@ TABLES.AgentConn = ['id', 'userId', 'key', 'status', 'data', 'secret', 'lastUsed
 if (typeof NEW_TABLES_170_ !== 'undefined') NEW_TABLES_170_.AgentConn = true;   // sheet_ creates the tab on first use
 if (typeof JSON_COLS !== 'undefined') JSON_COLS.data = true;
 
-READ_ACTIONS.connList = true; READ_ACTIONS.connAdminList = true;
-['connAdminList', 'connTwilioAssign', 'connTwilioRelease'].forEach(function (a) { ADMIN_ACTIONS[a] = true; });
+READ_ACTIONS.connList = true;
 
 (function () {
   var basePing = ACTIONS.ping;
@@ -61,13 +61,6 @@ function connMailboxPub_(userId) {
 function connFeedPub_(userId) {
   var f = all_('CRM_Feeds').filter(function (x) { return x.userId === userId && x.tokenHash && !x.revokedAt; })[0];
   return { connected: !!f, since: f ? f.createdAt : '' };
-}
-function connTwilioPub_(userId) {
-  var row = connRow_(userId, 'twilio'), d = connData_(row);
-  var status = d.status || 'none';
-  var c = typeof msgConn_ === 'function' ? msgConn_(userId, 'twilio') : null;
-  return { status: status, number: status === 'assigned' ? (d.number || '') : '', requestedAt: d.requestedAt || '', assignedAt: d.assignedAt || '', areaCode: d.areaCode || '',
-    connected: status === 'assigned' && !!d.number, applied: !!(c && msgOn_(c.enabled) && c.sender === d.number), brokerageReady: connTwilioConfigured_() };
 }
 function connGrokPub_(userId) {
   var d = connData_(connRow_(userId, 'grok'));
@@ -109,80 +102,114 @@ ACTIONS.connFeedSet = function (ctx) {
   return { calendarFeed: connFeedPub_(ctx.user.id), token: on ? r.token : '' };   // the token is shown once, as part of the feed link
 };
 
-/* ------------------------------ Twilio: one brokerage account, a number per agent ------------------------------ */
-function connTwilioConfigured_() { var p = props_(); return !!(p.getProperty('TWILIO_ACCOUNT_SID') && p.getProperty('TWILIO_AUTH_TOKEN')); }
+/* ------------------------------ Twilio: each agent links their OWN Twilio account ------------------------------
+   Account SID + Auth Token + one of the numbers on that account. The Auth Token is sealed with CONN_ENC_KEY (Script Properties, generated on
+   first use, never logged or returned) and stored on the agent's own MsgConnectors row, so CRM texting sends from the agent's own account.
+   There is no brokerage Twilio account and no fallback to one. */
 function connE164_(v) {
   var d = String(v || '').replace(/\D/g, '');
   if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
   return d.length === 10 ? '+1' + d : '';
 }
-ACTIONS.connTwilioRequest = function (ctx) {
-  var u = ctx.user, row = connRow_(u.id, 'twilio'), d = connData_(row);
-  if (d.status === 'assigned') fail_('You already have a number: ' + d.number + '.');
-  var area = String(ctx.body.areaCode || '').replace(/\D/g, '').slice(0, 3);
-  var now = connNow_();
-  connUpsert_(u.id, 'twilio', { status: 'requested', data: { status: 'requested', requestedAt: d.requestedAt || now, areaCode: area } });
-  audit_('conn_twilio_requested', '', '', { areaCode: area });
-  try {
-    var owner = typeof obOwner_ === 'function' ? obOwner_() : null, to = (owner && owner.email) || 'enrique@enesmabroker.com';
-    MailApp.sendEmail({ to: to, subject: 'ENESMA Hub: ' + displayName_(u) + ' requested a phone number', name: 'ENESMA Realty',
-      body: displayName_(u) + ' (' + u.email + ') asked for a text-messaging number' + (area ? ' with area code ' + area : '') + '.\n\nAssign one in Agent Hub → My Profile → Connections (admin list), or run connTwilioAssign.\n' + CONN.HUB_CONNECTIONS_URL });
-  } catch (e) { console.error('conn twilio mail: ' + (e && e.message)); }
-  return { twilio: connTwilioPub_(u.id) };
-};
-/** Write the agent's CRM messaging connector from the brokerage account + assigned number. Secrets stay server-side (sealed). */
-function connTwilioApply_(userId, number) {
-  if (typeof msgReady_ === 'function') msgReady_();
-  var p = props_(), sid = p.getProperty('TWILIO_ACCOUNT_SID') || '', tok = p.getProperty('TWILIO_AUTH_TOKEN') || '';
-  if (!sid || !tok || typeof msgSeal_ !== 'function') return { applied: false, reason: 'brokerage Twilio account is not configured' };
-  var cfg = { accountSid: sid, serviceSid: p.getProperty('TWILIO_MESSAGING_SERVICE_SID') || '', a2p: p.getProperty('TWILIO_A2P_REGISTERED') === '1', gapSec: 2, brokerage: true };
-  var row = { enabled: '1', label: 'ENESMA number', sender: number, secret: msgSeal_(tok), config: cfg, status: 'brokerage', deleted: '', updatedAt: connNow_() };
-  var c = msgConn_(userId, 'twilio');
-  if (c) update_('MsgConnectors', c, row); else insert_('MsgConnectors', Object.assign({ id: newId_('MX'), userId: userId, channel: 'twilio', createdAt: connNow_() }, row));
-  return { applied: true };
+function connKey_() {
+  var p = props_(), k = p.getProperty('CONN_ENC_KEY');
+  if (!k) { k = bytesToB64_(randomBytes_()) + bytesToB64_(randomBytes_()); p.setProperty('CONN_ENC_KEY', k); }
+  return k;
+}
+function connMac_(msg) { return Utilities.computeHmacSha256Signature(String(msg), connKey_(), Utilities.Charset.UTF_8); }
+/** Sealed form: "c1~nonce.cipher.mac" (HMAC-SHA256 keystream + MAC; same scheme as msgSeal_, own key). */
+function connSeal_(plain) {
+  var nonce = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid(), Utilities.Charset.UTF_8).slice(0, 16), nb = bytesToB64_(nonce);
+  var data = Utilities.newBlob(String(plain)).getBytes(), out = [], off = 0, ctr = 0, blk, i;
+  while (off < data.length) { blk = connMac_(nb + ':' + ctr); for (i = 0; i < blk.length && off < data.length; i++, off++) out.push((data[off] ^ blk[i]) & 255); ctr++; }
+  var cb = bytesToB64_(out);
+  return 'c1~' + nb + '.' + cb + '.' + bytesToB64_(connMac_(nb + '.' + cb));
+}
+function connOpen_(token) {
+  var t = String(token || ''); if (t.indexOf('c1~') !== 0) return '';
+  var p = t.slice(3).split('.');
+  if (p.length !== 3 || bytesToB64_(connMac_(p[0] + '.' + p[1])) !== p[2]) return '';
+  var data = Utilities.base64DecodeWebSafe(p[1]), out = [], off = 0, ctr = 0, blk, i;
+  while (off < data.length) { blk = connMac_(p[0] + ':' + ctr); for (i = 0; i < blk.length && off < data.length; i++, off++) out.push((data[off] ^ blk[i]) & 255); ctr++; }
+  return Utilities.newBlob(out).getDataAsString();
+}
+/* Messaging.gs opens connector secrets through msgSecret_; tokens sealed here carry the "c1~" prefix. */
+(function () {
+  if (typeof msgSecret_ !== 'function') return;
+  var base = msgSecret_;
+  msgSecret_ = function (c) { return c && c.secret && String(c.secret).indexOf('c1~') === 0 ? connOpen_(c.secret) : base(c); };
+})();
+function connTwilioGet_(path, sid, token) {
+  var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + path, { method: 'get', muteHttpExceptions: true, headers: { Authorization: 'Basic ' + Utilities.base64Encode(sid + ':' + token) } });
+  var json = {}; try { json = JSON.parse(res.getContentText() || '{}'); } catch (e) { }
+  return { code: res.getResponseCode(), json: json };
+}
+/** Validate the agent's credentials against their own Twilio account; returns the SMS-capable numbers on it. */
+function connTwilioNumbers_(sid, token) {
+  var acct = connTwilioGet_('.json', sid, token);
+  if (acct.code === 401 || acct.code === 403 || acct.code === 404) fail_('Twilio rejected that Account SID or Auth Token.', 'AUTH_TWILIO');
+  if (acct.code >= 300) fail_('Twilio could not be reached. Try again.', 'UPSTREAM');
+  if (acct.json.status && acct.json.status !== 'active') fail_('That Twilio account is ' + acct.json.status + '.');
+  var list = connTwilioGet_('/IncomingPhoneNumbers.json?PageSize=100', sid, token);
+  if (list.code >= 300) fail_('Twilio could not list the numbers on that account.', 'UPSTREAM');
+  return (list.json.incoming_phone_numbers || []).filter(function (n) { return !n.capabilities || n.capabilities.sms !== false; })
+    .map(function (n) { return { number: n.phone_number, label: n.friendly_name || n.phone_number }; });
+}
+function connTwilioPub_(userId) {
+  var c = typeof msgConn_ === 'function' ? msgConn_(userId, 'twilio') : null, on = !!(c && msgOn_(c.enabled) && c.sender && c.secret);
+  var sid = on && c.config ? String(c.config.accountSid || '') : '';
+  return { connected: on, number: on ? String(c.sender).replace(/^'/, '') : '', accountSid: sid ? sid.slice(0, 2) + '••••••••' + sid.slice(-4) : '', token: on ? '••••••••' : '' };
 }
 function connTwilioClear_(userId) {
   var c = typeof msgConn_ === 'function' ? msgConn_(userId, 'twilio') : null;
-  if (c) update_('MsgConnectors', c, { deleted: '1', enabled: '', secret: '', sender: '' });
+  if (c) update_('MsgConnectors', c, { deleted: '1', enabled: '', secret: '', sender: '', config: {}, updatedAt: connNow_() });
+  var row = connRow_(userId, 'twilio');
+  if (row) update_('AgentConn', row, { status: 'none', secret: '', data: {}, updatedAt: connNow_() });
 }
-ACTIONS.connTwilioAssign = function (ctx) {
-  var b = ctx.body, u = get_('Users', String(b.userId || '')), num = connE164_(b.number);
-  if (!u) fail_('Agent not found.', 'NOT_FOUND');
-  if (!num) fail_('Enter a 10-digit US number.');
-  var clash = all_('AgentConn').filter(function (r) { return r.key === 'twilio' && r.userId !== u.id && connData_(r).number === num && connData_(r).status === 'assigned'; })[0];
-  if (clash) fail_('That number is already assigned to another agent.', 'CONFLICT');
-  var prev = connData_(connRow_(u.id, 'twilio'));
-  var res = connTwilioApply_(u.id, num);
-  connUpsert_(u.id, 'twilio', { status: 'assigned', data: { status: 'assigned', number: num, requestedAt: prev.requestedAt || '', assignedAt: connNow_(), assignedBy: ctx.user.id, applied: res.applied } });
-  audit_('conn_twilio_assigned', '', '', { target: u.id, number: num, applied: res.applied });
-  return { twilio: connTwilioPub_(u.id), applied: res.applied, note: res.applied ? '' : 'Number saved. Add TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN to Script Properties, then assign again to switch on messaging.' };
+ACTIONS.connTwilioConnect = function (ctx) {
+  if (typeof msgReady_ === 'function') msgReady_();
+  if (typeof msgPhase_ === 'function') msgPhase_('twilio');
+  var b = ctx.body, u = ctx.user, sid = String(b.accountSid || '').trim(), token = String(b.authToken || '').trim(), num = connE164_(b.number);
+  var cur = msgConn_(u.id, 'twilio');
+  if (!sid && cur && cur.config) sid = String(cur.config.accountSid || '');   // already connected: keep the stored account, e.g. to change the number
+  if (!/^AC[0-9a-fA-F]{32}$/.test(sid)) fail_('Enter your Twilio Account SID (it starts with AC).');
+  if (!token && cur && cur.config && cur.config.accountSid === sid && cur.secret) token = msgSecret_(cur);   // same account: keep the stored token
+  if (!token) fail_('Enter your Twilio Auth Token.');
+  var numbers = connTwilioNumbers_(sid, token);
+  if (!num && numbers.length === 1) num = numbers[0].number;
+  if (!num) { if (!numbers.length) fail_('There are no SMS-capable numbers on that Twilio account.'); return { twilio: connTwilioPub_(u.id), numbers: numbers, needNumber: true }; }
+  if (!numbers.some(function (n) { return n.number === num; })) fail_('That number is not on this Twilio account.');
+  var row = { enabled: '1', label: 'My Twilio', sender: num, secret: connSeal_(token), config: { accountSid: sid, gapSec: 2, a2p: true, own: true }, status: 'own_account', deleted: '', updatedAt: connNow_() };
+  if (cur) update_('MsgConnectors', cur, row); else insert_('MsgConnectors', Object.assign({ id: newId_('MX'), userId: u.id, channel: 'twilio', createdAt: connNow_() }, row));
+  audit_('conn_twilio_connected', '', '', {});
+  return { twilio: connTwilioPub_(u.id), numbers: numbers };
 };
-ACTIONS.connTwilioRelease = function (ctx) {
-  var uid = String(ctx.body.userId || '');
-  connTwilioClear_(uid);
-  if (connRow_(uid, 'twilio')) connUpsert_(uid, 'twilio', { status: 'none', data: { status: 'none', releasedAt: connNow_() } });
-  audit_('conn_twilio_released', '', '', { target: uid });
-  return { twilio: connTwilioPub_(uid) };
+ACTIONS.connTwilioDisconnect = function (ctx) {
+  connTwilioClear_(ctx.user.id);
+  audit_('conn_twilio_disconnected', '', '', {});
+  return { twilio: connTwilioPub_(ctx.user.id) };
 };
-ACTIONS.connAdminList = function (ctx) {
-  var rows = all_('AgentConn').filter(function (r) { return r.key === 'twilio' && ['requested', 'assigned'].indexOf(connData_(r).status) >= 0; });
-  return { twilio: rows.map(function (r) {
-    var u = get_('Users', r.userId) || {}, d = connData_(r);
-    return { userId: r.userId, name: displayName_(u), email: u.email || '', status: d.status, number: d.number || '', areaCode: d.areaCode || '', requestedAt: d.requestedAt || '', assignedAt: d.assignedAt || '' };
-  }), brokerageReady: connTwilioConfigured_(), agents: all_('Users').filter(function (u) { return u.active === '1' && connIsAgent_(u); }).map(function (u) { return { userId: u.id, name: displayName_(u) }; }) };
+/** Send test text: goes to the signed-in agent's own phone (Users.phone) only, from their own Twilio number. */
+ACTIONS.connTwilioTest = function (ctx) {
+  var c = msgConn_(ctx.user.id, 'twilio');
+  if (!c || !msgOn_(c.enabled) || !c.secret) fail_('Connect Twilio first.');
+  var to = connE164_(ctx.user.phone);
+  if (!to) fail_('Add your mobile number to My Profile first.');
+  msgTwilioSend_(c, msgSecret_(c), to, 'ENESMA test text');
+  return { sent: true, to: '••••' + to.slice(-4) };
 };
 
-/* Agents can no longer type their own Twilio account into the CRM: the number is managed here. */
+/* Twilio is linked in the Hub only: the CRM's own save / delete of a Twilio connector is closed for everyone. */
 (function () {
   if (typeof MSG_ACTIONS === 'undefined') return;
   var save = MSG_ACTIONS.msgSaveConnector, del = MSG_ACTIONS.msgDeleteConnector;
   if (save) MSG_ACTIONS.msgSaveConnector = function (ctx) {
-    if (ctx.body && ctx.body.channel === 'twilio' && ctx.role !== 'admin') fail_('Your texting number is managed in Agent Hub → My Profile → Connections.', 'FORBIDDEN');
+    if (ctx.body && ctx.body.channel === 'twilio') fail_('Managed in Agent Hub, then Connections.', 'FORBIDDEN');
     return save(ctx);
   };
   if (del) MSG_ACTIONS.msgDeleteConnector = function (ctx) {
     var c = get_('MsgConnectors', String(ctx.body && ctx.body.id || ''));
-    if (c && c.channel === 'twilio' && ctx.role !== 'admin') fail_('Your texting number is managed in Agent Hub → My Profile → Connections.', 'FORBIDDEN');
+    if (c && c.channel === 'twilio') fail_('Managed in Agent Hub, then Connections.', 'FORBIDDEN');
     return del(ctx);
   };
 })();
@@ -209,7 +236,7 @@ function connRevokeAll_(userId) {
   if (!userId) return done;
   // CRM mailbox (sealed app password) and Twilio row
   try { var mb = typeof msgConn_ === 'function' ? msgConn_(userId, 'email') : null; if (mb) { update_('MsgConnectors', mb, { deleted: '1', enabled: '', secret: '' }); done.push('CRM mailbox'); } } catch (e1) { }
-  try { var tw = typeof msgConn_ === 'function' ? msgConn_(userId, 'twilio') : null; if (tw) { connTwilioClear_(userId); done.push('Twilio number'); } } catch (e2) { }
+  try { var tw = typeof msgConn_ === 'function' ? msgConn_(userId, 'twilio') : null; if (tw) { connTwilioClear_(userId); done.push('Twilio credentials'); } } catch (e2) { }
   // Calendar feed
   all_('CRM_Feeds').forEach(function (f) { if (f.userId === userId && f.tokenHash && !f.revokedAt) { update_('CRM_Feeds', f, { tokenHash: '', revokedAt: connNow_() }); if (done.indexOf('Calendar feed') < 0) done.push('Calendar feed'); } });
   // Hub rows: twilio, grok setup status, API key, webhook (phase 2 clears secrets through the same loop)
@@ -217,7 +244,7 @@ function connRevokeAll_(userId) {
     if (r.userId !== userId) return;
     var had = !!(r.secret || (r.status && r.status !== 'revoked' && r.status !== 'none'));
     update_('AgentConn', r, { status: r.key === 'grokkey' || r.key === 'webhook' ? 'revoked' : 'none', secret: '', data: r.key === 'grokkey' ? { prefix: connData_(r).prefix || '', revokedAt: connNow_() } : { status: 'none' }, updatedAt: connNow_() });
-    var label = r.key === 'grokkey' ? 'Grok Bot API key' : r.key === 'webhook' ? 'Grok Bot webhook' : r.key === 'grok' ? 'Grok Bot setup status' : 'Twilio number';
+    var label = r.key === 'grokkey' ? 'Grok Bot API key' : r.key === 'webhook' ? 'Grok Bot webhook' : r.key === 'grok' ? 'Grok Bot setup status' : 'Twilio credentials';
     if (had && done.indexOf(label) < 0) done.push(label);
   });
   audit_('conn_revoked_all', '', '', { target: userId, items: done.join(',') });
@@ -227,7 +254,7 @@ function connRevokeAll_(userId) {
   var off = ACTIONS.obOffboard, cancel = ACTIONS.obCancel;
   if (off) ACTIONS.obOffboard = function (ctx) {
     var r = off(ctx), f = r && r.file ? obFile_(ctx.body.id) : null, test = f && f.isTest === '1';
-    if (f && test) r.log.push({ step: 'connections', dryRun: true, text: 'Would revoke and clear every Hub connection (Google, CRM mailbox, Twilio number, calendar feed, Grok Bot key and webhook).' });
+    if (f && test) r.log.push({ step: 'connections', dryRun: true, text: 'Would revoke and clear every Hub connection (Google, CRM mailbox, Twilio credentials, calendar feed, Grok Bot key and webhook).' });
     else if (f) { var items = connRevokeAll_(f.userId); r.log.push({ step: 'connections', text: items.length ? 'Revoked Hub connections: ' + items.join(', ') + '. E-Sign revokes the Google token in its own step.' : 'No Hub connections to revoke.' }); }
     return r;
   };
@@ -237,3 +264,45 @@ function connRevokeAll_(userId) {
     return r;
   };
 })();
+
+/* ------------------------------ No message copies ------------------------------
+   ENESMA keeps no copy of email, text or calendar content: it lives in the agent's own accounts (Gmail, Twilio, calendar app).
+   Only metadata is kept (who, when, channel, status). Transaction Center data, compliance documents and e-sign envelopes are not touched. */
+var CONN_RECIP_DONE_ = { sent: 1, failed: 1, skipped: 1, canceled: 1, user_confirmed_sent: 1 };
+var CONN_CAMP_DONE_ = { completed: 1, canceled: 1 };
+(function () {
+  if (typeof msgLogRow_ === 'function') {
+    var baseLog = msgLogRow_;
+    msgLogRow_ = function (row) { return baseLog(Object.assign({}, row, { subject: '', body: '' })); };
+  }
+  if (typeof msgActivity_ === 'function') {
+    msgActivity_ = function (ctx, client, channel, status) {
+      if (status !== 'user_confirmed_sent' && status !== 'sent') return;
+      var line = channel === 'sms' && status === 'user_confirmed_sent' ? 'Phone Text' : (channel === 'email' ? 'Email sent' : 'Text sent');
+      if (typeof crmAddNoteRow_ === 'function') crmAddNoteRow_(ctx, client, line);
+      audit_('msg_sent', '', '', { clientId: client.id, channel: channel, status: status });
+    };
+  }
+  var baseUpdate = update_;
+  update_ = function (name, o, patch) {
+    if (patch && name === 'MsgRecipients' && CONN_RECIP_DONE_[patch.status]) patch = Object.assign({}, patch, { subject: '', body: '' });
+    else if (patch && name === 'MsgCampaigns' && CONN_CAMP_DONE_[patch.status]) patch = Object.assign({}, patch, { subject: '', body: '', fallbacks: {} });
+    return baseUpdate.call(this, name, o, patch);
+  };
+})();
+/** One-time clean-up of copies stored before this change. Run from the Apps Script editor (or the admin action). Returns counts. */
+function connPurgeMessageCopies() {
+  CTX = CTX || { body: {}, user: null, cache: {} };
+  var n = { logs: 0, recipients: 0, campaigns: 0, notes: 0 };
+  all_('MsgLogs').forEach(function (l) { if (l.subject || l.body) { update_('MsgLogs', l, { subject: '', body: '' }); n.logs++; } });
+  all_('MsgRecipients').forEach(function (r) { if (CONN_RECIP_DONE_[r.status] && (r.subject || r.body)) { update_('MsgRecipients', r, { subject: '', body: '' }); n.recipients++; } });
+  all_('MsgCampaigns').forEach(function (c) { if (CONN_CAMP_DONE_[c.status] && (c.subject || c.body)) { update_('MsgCampaigns', c, { subject: '', body: '', fallbacks: {} }); n.campaigns++; } });
+  all_('CRM_Notes').forEach(function (x) {
+    var m = /^(Phone Text|Text sent|Email sent)(?::[^\n]*)?\n[\s\S]*$/.exec(String(x.text || x.body || x.note || ''));
+    if (m) { var f = x.text !== undefined ? 'text' : x.body !== undefined ? 'body' : 'note', patch = {}; patch[f] = m[1]; update_('CRM_Notes', x, patch); n.notes++; }
+  });
+  audit_('conn_purge_message_copies', '', '', n);
+  return n;
+}
+ADMIN_ACTIONS.connPurgeMessageCopies = true;
+ACTIONS.connPurgeMessageCopies = function () { return connPurgeMessageCopies(); };
