@@ -176,7 +176,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         // Optional. An older Transaction Center that does not read these keys still starts the onboarding.
         var body = Object.assign({ role: role.value, firstName: first.value, middleName: middle.value, lastName: last.value, suffix: suffix.value, email: email.value, phone: phone.value, isTest: isTest() }, staff() ? {} : T.values());
         ob('obStart', body).then(function (r) {
-          function done(msg) { A.closeModal(); toast(msg); A.go('#/onboarding/' + r.file.id); }
+          function done(msg) { A.closeModal(); toast(msg); A.go('#/'); }
           if (!r.file.staff) return done(r.file.isTest ? 'Test onboarding started. Email sent to you only.' : 'Invite sent to ' + r.file.email + '.');
           go.textContent = 'Preparing…';
           return queuePacket(r.file.id, function (m) { go.textContent = m; }).then(function () { done(r.file.isTest ? 'Test packet sent to you only.' : 'Packet sent to ' + r.file.email + '.'); })
