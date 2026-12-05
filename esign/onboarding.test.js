@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.1'/.test(tc) && /ES\.VERSION = '1\.7\.0'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.13\.2'/.test(tc) && /ES\.VERSION = '1\.7\.0'/.test(es), 'versions');
 // DRE#: exactly 8 digits, leading zeros kept, on both sides
 assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
@@ -29,4 +29,10 @@ assert(!/A\.api\(|ob\(/.test(cs), 'connect step makes no API calls (cannot affec
 // Invite email: black logo, gradients, no office address
 assert(/obInviteHtml_[\s\S]*logo-black\.png/.test(tc) && !/obInviteHtml_[\s\S]{0,3000}(Haven Ave|Cerritos)/.test(tc), 'invite email brand');
 assert(js.includes('Resend invitation') && tc.includes('obResendInvite') && tc.includes('This invitation'), 'resend invite');
+assert(tc.includes("ENESMA Realty – Complete Your Onboarding") && tc.includes("Complete your onboarding, ") && tc.includes("Complete Your Intake"), 'invite subject and heading');
+const inviteSrc = tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('ACTIONS.obResendInvite'));
+assert(inviteSrc.length > 200 && !/Welcome|Congratulations/i.test(inviteSrc), 'invite copy has no Welcome or Congratulations');
+assert(/obSendWelcome_\(fw\);\s*var due =/.test(tc) && tc.includes('is fully executed.') && !tc.includes('receives the welcome email'), 'welcome on execution; DRE mail does not wait on welcome');
+const app = R('esign/app.js');
+assert(app.includes('X.welcome && X.completed && window.ESAPP'), 'congratulations screen only after the packet is fully executed');
 console.log('onboarding.test.js: all checks passed');
