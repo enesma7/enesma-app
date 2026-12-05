@@ -35,7 +35,7 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.7.0';
+ES.VERSION = '1.7.1';
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -48,6 +48,9 @@ ES.OB_BROKER_ROLE = 'Broker';
 var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSaveIntake: 1, obUploadInsurance: 1, obExhibitB: 1, obPacketData: 1,
   obVerifyLicense: 1, obConfirmDre: 1, obOffboard: 1, obChecklist: 1, obCancel: 1, obReferrals: 1, obPurgeTest: 1, obDeleteRecord: 1, obResendInvite: 1, obMine: 1, obTeams: 1, obTeamAdd: 1, obSetRole: 1 };
 WRITE_ACTIONS.obRevokeGmail = true; WRITE_ACTIONS.obRetryHook = true; WRITE_ACTIONS.obPacketPrepare = true; WRITE_ACTIONS.obPacketQueue = true;
+PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true;
+PUBLIC_ACTIONS.obIntakePrepare = true; PUBLIC_ACTIONS.obIntakeQueue = true; PUBLIC_ACTIONS.obIntakeStatus = true;
+WRITE_ACTIONS.obIntakeSave = true; WRITE_ACTIONS.obIntakeUpload = true; WRITE_ACTIONS.obIntakePrepare = true; WRITE_ACTIONS.obIntakeQueue = true;
 ADMIN_ACTIONS.agentRecords = true; ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
 var OB_TERM_KEYS = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate'];
 
@@ -189,6 +192,56 @@ function obClearPrep_(fid) {
   if (p && p.exFileId) { try { DriveApp.getFileById(p.exFileId).setTrashed(true); } catch (e) { } }
   ['OBP_', 'OBQ_'].forEach(function (k) { props_().deleteProperty(k + fid); });
 }
+
+
+/* ---------- no-login intake (invite token) ---------- */
+function obIntakeTc_(action, body) {
+  var payload = {}; Object.keys(body || {}).forEach(function (k) { payload[k] = body[k]; });
+  payload.action = action;
+  var res = tcCall_(payload);
+  if (!res.ok) { var e = new Error(res.error || 'Transaction Center error.'); e.code = res.code || 'TC'; if (res.fields) e.fields = res.fields; throw e; }
+  return res.data || {};
+}
+ACTIONS.obIntakeGet = function (ctx) { return obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken }); };
+ACTIONS.obIntakeSave = function (ctx) { return obIntakeTc_('obIntakeSave', { intakeToken: ctx.body.intakeToken, values: ctx.body.values, submit: ctx.body.submit }); };
+ACTIONS.obIntakeUpload = function (ctx) { return obIntakeTc_('obIntakeUpload', { intakeToken: ctx.body.intakeToken, mime: ctx.body.mime, base64: ctx.body.base64 }); };
+ACTIONS.obIntakePrepare = function (ctx) {
+  var src = obIntakeTc_('obIntakePacketSource', { intakeToken: ctx.body.intakeToken });
+  var f = src.file || {}, fid = f.id;
+  if (!fid || !/^OBT?[A-Z0-9]+$/.test(fid)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  var bytes = Utilities.base64Decode(src.exhibitPdf || '');
+  if (!bytes.length) fail_(src.staff ? 'The disclosure could not be generated.' : 'Exhibit B could not be generated.', 'TC');
+  obClearPrep_(fid);
+  var exFileId = saveFile_('System', 'Onboarding prep – Exhibit B (' + fid + ').pdf', bytes);
+  obSetJson_('OBP_' + fid, { exFileId: exFileId, by: 'intake:' + fid, at: Date.now(), stamp: src.stamp || {}, broker: src.broker || {}, test: !!src.test,
+    prev: src.previousEnvelopeId || '', staff: !!src.staff, role: src.role || '', agent: { name: f.name, email: f.email, firstName: f.firstName }, notes: f.brokerNotes || '' });
+  return { pdf: src.exhibitPdf, needles: src.staff ? (OB_STAFF_NEEDLES[src.role] || OB_STAFF_NEEDLES.admin) : ['Agent Name', 'Enrique Esparza', 'Initials'], id: fid };
+};
+ACTIONS.obIntakeQueue = function (ctx) {
+  var got = obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken });
+  var fid = (got.file || {}).id;
+  if (!fid) fail_('Onboarding file not found.', 'NOT_FOUND');
+  var prep = obJsonProp_('OBP_' + fid);
+  if (!prep || prep.by !== ('intake:' + fid) || Date.now() - Number(prep.at) > 30 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
+  obSetJson_('OBQ_' + fid, { hits: obCleanHits_(ctx.body.hits), at: Date.now(), by: 'intake:' + fid });
+  obSetJson_('OBS_' + fid, { state: 'queued', at: Date.now(), agentEmail: String(prep.agent.email || '').toLowerCase(), by: 'intake:' + fid });
+  obScheduleRun_();
+  return { state: 'queued' };
+};
+ACTIONS.obIntakeStatus = function (ctx) {
+  var got = obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken });
+  var fid = (got.file || {}).id;
+  if (!fid) fail_('Onboarding file not found.', 'NOT_FOUND');
+  var st = obJsonProp_('OBS_' + fid);
+  if (!st) return { state: 'none' };
+  if (st.state === 'queued' && Date.now() - Number(st.at) > 90 * 1000) obScheduleRun_();
+  var out = { state: st.state, envelopeId: st.envelopeId || '', error: st.error || '', replaced: st.replaced || '', parts: st.parts || [], warn: st.warn || [] };
+  if (st.state === 'ready') {
+    var tok = CacheService.getScriptCache().get('obsign_' + fid);
+    if (tok) out.signUrl = ES.APP_URL + '#/sign/' + tok;
+  }
+  return out;
+};
 
 /** Step 1 (browser of the agent who just submitted, or the broker): TC fills Exhibit B; we keep it + the stamp values. */
 ACTIONS.obPacketPrepare = function (ctx) {

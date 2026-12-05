@@ -90,7 +90,7 @@
         if (!j.ok) {
           var err = Object.assign(new Error(j.error || 'Something went wrong.'), { code: j.code });
           if (j.code === 'GMAIL' && action !== 'gmailConnect') { S.gmail = null; }
-          if (j.code === 'AUTH' && action !== 'login' && action !== 'loginWithToken' && action !== 'verifyLoginOtp' && action !== 'resendLoginOtp' && !/^sign/.test(action)) { setSession(null); S.afterLogin = location.hash; go('#/login'); }
+          if (j.code === 'AUTH' && action !== 'login' && action !== 'loginWithToken' && action !== 'verifyLoginOtp' && action !== 'resendLoginOtp' && !/^sign/.test(action) && !/^obIntake/.test(action)) { setSession(null); S.afterLogin = location.hash; go('#/login'); }
           throw err;
         }
         return j.data;
@@ -162,7 +162,7 @@
   /* ---------- chrome / router ---------- */
   var $nav = document.getElementById('nav'), $user = document.getElementById('userBtn'), $new = document.getElementById('newBtn');
   function chrome() {
-    var inApp = !!(S.token && S.user) && S.route !== 'sign';
+    var inApp = !!(S.token && S.user) && S.route !== 'sign' && !(S.route === 'intake' && isIntakeTok((parseRoute().arg)));
     $nav.classList.toggle('hidden', !inApp); $user.classList.toggle('hidden', !inApp); $new.classList.toggle('hidden', !inApp);
     document.body.classList.toggle('signing', S.route === 'sign');
     if (inApp) $user.textContent = initials(S.user.name) || '?';
@@ -178,6 +178,7 @@
     document.body.appendChild(m); setTimeout(function () { document.addEventListener('click', function z(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', z); } }); });
   });
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+  function isIntakeTok(arg) { return !!arg && !/^OBT?[A-Z0-9]{10,16}$/.test(arg); }
   function parseRoute() {
     var raw = location.hash.replace(/^#\/?/, ''), q = {}, qi = raw.indexOf('?');
     if (qi >= 0) { raw.slice(qi + 1).split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) q[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || ''); }); raw = raw.slice(0, qi); }
@@ -196,6 +197,7 @@
     $app.className = ''; clear($app); window.scrollTo(0, 0);
     if (!API) { S.section = ''; chrome(); return comingSoon(); }
     if (r.name === 'sign') { S.section = ''; chrome(); return ROUTES.sign(r); }
+    if (r.name === 'intake' && isIntakeTok(r.arg)) { S.section = ''; chrome(); return ROUTES.intake(r); }
     if (!S.token || r.name === 'login') { S.section = ''; S.route = 'login'; chrome(); if (S.token && r.name === 'login') return go('#/'); return ROUTES.login(r); }
     if ((r.name === 'onboarding' || r.name === 'records') && !isAdmin()) { S.section = 'envelopes'; chrome(); return go('#/'); }
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
@@ -1138,7 +1140,7 @@
   }
   /* ---------- onboarding module hook (onboarding.js loads first and defines window.ES_ONB) ---------- */
   window.ESAPP = { h: h, add: add, clear: clear, api: api, S: S, toast: toast, loading: loading, fatal: fatal, busy: busy, errBox: errBox, openModal: openModal, closeModal: closeModal,
-    ROUTES: ROUTES, go: go, fmt: fmt, badge: badge, downloadPdf: downloadPdf, isAdmin: isAdmin, testBar: testBar, b64FromBytes: b64FromBytes, bytesFromB64: bytesFromB64, readFile: readFile, $app: $app };
+    ROUTES: ROUTES, go: go, fmt: fmt, badge: badge, downloadPdf: downloadPdf, isAdmin: isAdmin, isIntakeTok: isIntakeTok, testBar: testBar, b64FromBytes: b64FromBytes, bytesFromB64: bytesFromB64, readFile: readFile, $app: $app };
   if (typeof window.ES_ONB === 'function') { try { window.ES_ONB(window.ESAPP); } catch (e) { console.error(e); } }
   if (typeof window.ES_REC === 'function') { try { window.ES_REC(window.ESAPP); } catch (e) { console.error(e); } }
   /* ---------- boot ---------- */

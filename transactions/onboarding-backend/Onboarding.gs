@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.2';
+TC.VERSION = '1.13.3';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -64,7 +64,7 @@ TABLES.AgentFile = ['id', 'userId', 'agentType', 'teamId', 'teamRole', 'status',
   'photosFolderId', 'signatureFolderId', 'intakeSubmittedAt', 'welcomeSentAt', 'offboardStartedAt', 'terminatedAt',
   'termReason', 'checklist', 'createdAt', 'createdBy', 'updatedAt',
   'agentReferral', 'agentSignedAt',
-  'onboardRole'];   // 1.12.0: appended (agent | team_leader | tc | admin; blank = agent)   // 1.11.0: appended (existing columns keep their positions)
+  'onboardRole', 'intakeTokenHash', 'intakeTokenExpires'];   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
 NEW_TABLES_170_.AgentFile = true;            // sheet_ creates the tab on first use
 JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
@@ -86,6 +86,7 @@ var OB_SOCIAL_KEYS = ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtu
 /* ------------------------------ registration ------------------------------ */
 PUBLIC_ACTIONS.obSignedHook = true;
 PUBLIC_ACTIONS.obPacketSource = true; PUBLIC_ACTIONS.obPacketLinked = true; PUBLIC_ACTIONS.obAgentSigned = true;   // E-Sign server only (HMAC)
+PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakePacketSource = true;   // invite-token intake, no login
 ['obList', 'obGet', 'obStart', 'obSaveAdmin', 'obExhibitB', 'obPacketData', 'obPacketSent', 'obVerifyLicense', 'obConfirmDre',
   'obOffboard', 'obChecklist', 'obCancel', 'obReferrals', 'obPurgeTest', 'obResendInvite', 'obTeams', 'obTeamAdd'].forEach(function (a) { ADMIN_ACTIONS[a] = true; });
 READ_ACTIONS.obTeams = true; READ_ACTIONS.obList = true; READ_ACTIONS.obGet = true; READ_ACTIONS.obReferrals = true; READ_ACTIONS.obMine = true; READ_ACTIONS.profileGet = true;
@@ -222,7 +223,7 @@ function obUnshareBotSetupDoc_(emails, test) {
 function obWelcomeHtml_(f) {
   var first = obEsc_(f.firstName || 'there');
   var inner =
-    '<p style="margin:0 0 28px">Your affiliation is confirmed. Here is everything you need to get started.</p>' +
+    '<p style="margin:0 0 28px">Your agreement packet is complete. Here is everything you need to get started.</p>' +
     obSectionHead_('Getting started') +
     '<div style="padding:22px 0 0">' +
     '<p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#000007">1. Set up your Agent Hub password</p>' +
@@ -442,29 +443,48 @@ function obTermsFrom_(b, f, required) {
   }
   return t;
 }
-function obInviteHtml_(f) {
-  var link = OB.ESIGN_URL + '#/intake/' + f.id;
-  var step = function (n, title, body, btn) {
-    return '<p style="margin:22px 0 10px;font-size:15px;font-weight:700;color:#000007">' + n + '. ' + title + '</p>' + (body ? '<p style="margin:0 0 14px">' + body + '</p>' : '') + (btn || '');
-  };
-  var inner = '<p style="margin:0 0 22px">You’re invited to join <b>ENESMA Realty</b>. Two short steps and you’re done: complete your intake, then review and sign your agreement packet right away.</p>' +
-    obSectionHead_('Getting started') +
-    (f.userId ? step(1, 'Set up your Agent Hub password', 'Choose <b>First time or forgot password?</b>, enter <b>' + obEsc_(f.email) + '</b> and choose <b>Email me a code</b>. The same login works in E-Sign.', '<div style="margin:0 0 6px">' + obBrandBtn_(OB.HUB_URL, 'Set Up Your Password', 'red') + '</div>')
-      : step(1, 'Test onboarding', 'You’re signed in with your admin login; the intake opens directly.', '')) +
-    step(2, 'Complete your intake', 'License, contact, emergency contact and vehicle insurance. About 10 minutes.', '<div style="margin:0 0 6px">' + obBrandBtn_(link, 'Complete Your Intake', 'red') + '</div>') +
-    step(3, 'Review &amp; sign your agreement', 'As soon as you submit the intake, your packet opens for signature on the same screen: Independent Contractor Agreement, Exhibit B, Policies &amp; Procedures acknowledgment and W-9, in one envelope. We also email you the signing link.', '') +
-    '<p style="margin:22px 0 0;color:#5a5a60;font-size:13px">Questions? Reply to this email or call ' + OB.BROKER.phone + '.</p>';
+var OB_INTAKE_DAYS = 90;
+function obIntakeHash_(t) { return hmac_('obintake:' + t); }
+function obIssueIntakeToken_(f) {
+  var now = Date.now(), raw = '';
+  try { raw = String(props_().getProperty('OB_ITOK_' + f.id) || ''); } catch (e) { raw = ''; }
+  if (raw && f.intakeTokenHash && f.intakeTokenHash === obIntakeHash_(raw) && Number(f.intakeTokenExpires || 0) > now) {
+    update_('AgentFile', f, { intakeTokenExpires: String(now + OB_INTAKE_DAYS * 864e5) });
+    return raw;
+  }
+  raw = randomToken_();
+  try { props_().setProperty('OB_ITOK_' + f.id, raw); } catch (e) { }
+  update_('AgentFile', f, { intakeTokenHash: obIntakeHash_(raw), intakeTokenExpires: String(now + OB_INTAKE_DAYS * 864e5) });
+  return raw;
+}
+function obClearIntakeToken_(f) {
+  if (!f) return;
+  try { props_().deleteProperty('OB_ITOK_' + f.id); } catch (e) { }
+  if (f.intakeTokenHash || f.intakeTokenExpires) update_('AgentFile', f, { intakeTokenHash: '', intakeTokenExpires: '' });
+}
+function obFileByIntakeToken_(token) {
+  token = String(token || '');
+  if (token.length < 40) fail_('This onboarding link is not valid.', 'LINK');
+  var h = obIntakeHash_(token);
+  var f = all_('AgentFile').filter(function (x) { return x.intakeTokenHash && x.intakeTokenHash === h; })[0];
+  if (!f) fail_('This onboarding link is not valid.', 'LINK');
+  if (Number(f.intakeTokenExpires || 0) < Date.now()) fail_('This onboarding link expired. Ask the broker to resend it.', 'LINK');
+  if (f.status === 'canceled' || f.status === 'terminated') fail_('This onboarding is no longer available.', 'LINK');
+  return f;
+}
+function obInviteLink_(f, tok) { return OB.ESIGN_URL + '#/intake/' + (tok || obIssueIntakeToken_(f)); }
+function obInviteHtml_(f, tok) {
+  var inner = '<p style="margin:0 0 22px">Complete your information and e-sign your agreement packet.</p>' +
+    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'Complete Your Intake', 'red') + '</div>';
   return obMailHtml_('Complete your onboarding, ' + obEsc_(f.firstName), inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
-function obInviteText_(f) {
-  var link = OB.ESIGN_URL + '#/intake/' + f.id;
-  return ['Complete your onboarding, ' + (f.firstName || '') + '.', '', 'You’re invited to join ENESMA Realty. Two short steps:', '',
-    f.userId ? '1. Set up your Agent Hub password: ' + OB.HUB_URL + ' (First time or forgot password?, then ' + f.email + ')' : '1. Test onboarding: you are signed in with your admin login.',
-    '2. Complete your intake: ' + link,
-    '3. Review & sign your agreement packet: it opens right after you submit the intake (we also email the signing link).', '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
+function obInviteText_(f, tok) {
+  return ['Complete your onboarding, ' + (f.firstName || '') + '.', '', 'Complete your information and e-sign your agreement packet.', '',
+    'Complete Your Intake: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
 }
 function obSendInvite_(f) {
-  return obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'ENESMA Realty – Complete Your Onboarding', obInviteHtml_(f), obInviteText_(f));
+  var tok = obIssueIntakeToken_(f);
+  return obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'ENESMA Realty – Complete Your Onboarding', obInviteHtml_(f, tok), obInviteText_(f, tok));
 }
 ACTIONS.obResendInvite = function (ctx) {
   var f = obFile_(ctx.body.id);
@@ -479,38 +499,43 @@ ACTIONS.obMine = function (ctx) {
   var f = all_('AgentFile').filter(function (x) { return x.userId === ctx.user.id && x.status !== 'canceled'; }).pop();
   return { file: f ? obOut_(f, true) : null };
 };
-ACTIONS.obSaveIntake = function (ctx) {
-  var b = ctx.body, f = obFile_(b.id);
-  if (!obCanSeeFile_(ctx, f)) fail_('Onboarding file not found.', 'NOT_FOUND');
-  if (!obIsAdmin_(ctx) && ['invited', 'intake'].indexOf(f.status) < 0) fail_('Your intake is locked while your packet is out for signature.', 'LOCKED');
+function obApplyIntake_(f, b, admin) {
+  if (!admin && ['invited', 'intake'].indexOf(f.status) < 0) fail_('Your intake is locked while your packet is out for signature.', 'LOCKED');
   var v = b.values || {}, p = { updatedAt: obNow_() };
   ['middleName', 'suffix', 'shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip', 'licenseType', 'otherNames', 'mlsId', 'board',
     'emergencyFirst', 'emergencyLast', 'emergencyRelation', 'insCarrier', 'insPolicy'].forEach(function (k) { if (v[k] !== undefined) p[k] = obLine_(v[k], 150); });
   if (v.phone !== undefined) p.phone = v.phone ? cleanPhone_(v.phone) : '';
   if (v.emergencyPhone !== undefined) p.emergencyPhone = v.emergencyPhone ? cleanPhone_(v.emergencyPhone) : '';
   if (v.emergencyEmail !== undefined) { var ee = String(v.emergencyEmail || '').trim().toLowerCase(); if (ee && !validEmail_(ee)) fail_('Enter a valid emergency contact email.'); p.emergencyEmail = ee; }
-  if (v.dre !== undefined && (obIsAdmin_(ctx) || !f.dre)) p.dre = obDre_(v.dre);   // the broker's DRE# is read-only for the agent
+  if (v.dre !== undefined && (admin || !f.dre)) p.dre = obDre_(v.dre);   // the broker's DRE# is read-only for the agent
   if (v.agentReferral !== undefined && !f.referredById) p.agentReferral = obLine_(v.agentReferral, 120);   // only when the broker left Referred by blank
   ['birthDate', 'licenseExp', 'insExpires'].forEach(function (k) { if (v[k] !== undefined) p[k] = obDate_(v[k]); });
   if (v.drivesClients !== undefined) p.drivesClients = v.drivesClients ? '1' : '';
   if (v.socials) { var s = {}; OB_SOCIAL_KEYS.forEach(function (k) { var u = obLine_(v.socials[k], 300); if (u) s[k] = u; }); p.socials = s; }
   if (p.mailingState) p.mailingState = p.mailingState.toUpperCase().slice(0, 2);
   if (p.licenseType && ['Salesperson', 'Broker'].indexOf(p.licenseType) < 0) fail_('License type is Salesperson or Broker.');
-  if (obIsAdmin_(ctx) && v.firstName) p.firstName = cleanName_(v.firstName, 'First name');
-  if (obIsAdmin_(ctx) && v.lastName) p.lastName = cleanName_(v.lastName, 'Last name');
+  if (admin && v.firstName) p.firstName = cleanName_(v.firstName, 'First name');
+  if (admin && v.lastName) p.lastName = cleanName_(v.lastName, 'Last name');
   update_('AgentFile', f, p);
   if (b.submit) {
     var miss = obMissing_(f);
     if (miss.length) { var e = new Error('Please complete: ' + miss.join(', ') + '.'); e.code = 'INCOMPLETE'; e.fields = miss; throw e; }
     update_('AgentFile', f, { status: f.status === 'invited' ? 'intake' : f.status, intakeSubmittedAt: obNow_() });
     audit_('ob_intake_submitted', '', '', { file: f.id });
-    if (!obIsAdmin_(ctx)) obMail_(f, (obOwner_() || {}).email || TC.OWNER_EMAIL, (obIsTest_(f) ? '[TEST] ' : '') + 'Onboarding intake submitted: ' + obShortName_(f),
+    if (!admin) obMail_(f, (obOwner_() || {}).email || TC.OWNER_EMAIL, (obIsTest_(f) ? '[TEST] ' : '') + 'Onboarding intake submitted: ' + obShortName_(f),
       obMailHtml_('Intake submitted', '<p>' + obEsc_(obName_(f)) + ' submitted the onboarding intake. The agreement packet is built from your terms and sent to the agent automatically; you countersign after the agent signs.</p>' +
         (f.agentReferral ? '<p>The agent says they were referred by <b>' + obEsc_(f.agentReferral) + '</b>. Add the referring agent in the onboarding if a cap-reduction credit applies.</p>' : '') +
         obBtn_(OB.ESIGN_URL + '#/onboarding/' + f.id, 'Open the onboarding')));
   }
   return { file: obOut_(f, true) };
+}
+ACTIONS.obSaveIntake = function (ctx) {
+  var f = obFile_(ctx.body.id);
+  if (!obCanSeeFile_(ctx, f)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  return obApplyIntake_(f, ctx.body, obIsAdmin_(ctx));
 };
+ACTIONS.obIntakeGet = function (ctx) { return { file: obOut_(obFileByIntakeToken_(ctx.body.intakeToken), true) }; };
+ACTIONS.obIntakeSave = function (ctx) { return obApplyIntake_(obFileByIntakeToken_(ctx.body.intakeToken), ctx.body, false); };
 function obMissing_(f) {
   var need = { phone: 'phone', mailingAddress: 'mailing address', mailingCity: 'city', mailingState: 'state', mailingZip: 'ZIP', dre: 'DRE license #',
     licenseType: 'license type', licenseExp: 'license expiration', mlsId: 'MLS ID', emergencyFirst: 'emergency contact first name',
@@ -523,9 +548,7 @@ function obMissing_(f) {
   }
   return miss;
 }
-ACTIONS.obUploadInsurance = function (ctx) {
-  var b = ctx.body, f = obFile_(b.id);
-  if (!obCanSeeFile_(ctx, f)) fail_('Onboarding file not found.', 'NOT_FOUND');
+function obApplyInsurance_(f, b) {
   var mime = String(b.mime || '').toLowerCase();
   if (['application/pdf', 'image/jpeg', 'image/png'].indexOf(mime) < 0) fail_('Upload a PDF, JPG or PNG.');
   var bytes = Utilities.base64Decode(String(b.base64 || '').replace(/\s/g, ''));
@@ -537,7 +560,13 @@ ACTIONS.obUploadInsurance = function (ctx) {
   update_('AgentFile', f, { insProofFileId: file.getId(), insReminded: '', updatedAt: obNow_() });
   audit_('ob_insurance_uploaded', '', '', { file: f.id });
   return { file: obOut_(f, true) };
+}
+ACTIONS.obUploadInsurance = function (ctx) {
+  var f = obFile_(ctx.body.id);
+  if (!obCanSeeFile_(ctx, f)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  return obApplyInsurance_(f, ctx.body);
 };
+ACTIONS.obIntakeUpload = function (ctx) { return obApplyInsurance_(obFileByIntakeToken_(ctx.body.intakeToken), ctx.body); };
 
 /* ------------------------------ admin: plan / split / cap / referral ------------------------------ */
 ACTIONS.obSaveAdmin = function (ctx) {
@@ -732,12 +761,16 @@ ACTIONS.obPacketSource = function (ctx) {
   var b = ctx.body, f = obHookFile_(b, 'OBSRC');
   var caller = get_('Users', String(b.callerId || ''));
   if (!caller || caller.active !== '1' || (!hasRole_(caller, 'admin') && caller.id !== f.userId)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  return obPacketSourceData_(f);
+};
+function obPacketSourceData_(f) {
   if (!f.intakeSubmittedAt && !obIsTest_(f) && !obIsStaff_(f)) fail_('Submit the intake first.', 'INCOMPLETE');
   var data = obPacketData_(f);
   var ex = obIsStaff_(f) ? obStaffDisclosure_(f) : ACTIONS.obExhibitB({ body: { id: f.id, refill: true, pdf: true } });
   data.exhibitPdf = ex.pdf; data.exhibitDocId = ex.docId; data.previousEnvelopeId = f.packetEnvelopeId || '';
   return data;
-};
+}
+ACTIONS.obIntakePacketSource = function (ctx) { return obPacketSourceData_(obFileByIntakeToken_(ctx.body.intakeToken)); };
 /** E-Sign created (or replaced) the envelope. */
 ACTIONS.obPacketLinked = function (ctx) {
   var b = ctx.body, f = obHookFile_(b, 'OBLNK'), env = obLine_(b.envelopeId, 40);
@@ -926,6 +959,7 @@ ACTIONS.obCancel = function (ctx) {
   if (['signed', 'active', 'offboarding', 'terminated'].indexOf(f.status) >= 0) fail_('Use Offboard for a signed agent.');
   var u = f.userId ? get_('Users', f.userId) : null;
   if (u && u.owner !== '1') { update_('Users', u, { active: '' }); revokeSessions_(u.id, null); }
+  obClearIntakeToken_(f);
   update_('AgentFile', f, { status: 'canceled', referralActive: '', updatedAt: obNow_() });
   audit_('ob_canceled', '', '', { file: f.id });
   return { file: obOut_(f, true), esignEnvelopeId: f.packetEnvelopeId, agentName: obShortName_(f) };
@@ -934,6 +968,7 @@ ACTIONS.obCancel = function (ctx) {
 ACTIONS.obPurgeTest = function (ctx) {
   var f = obFile_(ctx.body.id);
   if (!obIsTest_(f) || f.userId) fail_('Only a test onboarding can be deleted.', 'FORBIDDEN');
+  obClearIntakeToken_(f);
   var fo = folderById_(f.folderId); if (fo) fo.setTrashed(true);
   sheet_('AgentFile').deleteRow(f._row); if (CTX) delete CTX.cache.AgentFile;
   audit_('ob_test_purged', '', '', { file: f.id });
@@ -982,6 +1017,7 @@ ACTIONS.obDeleteRecord = function (ctx) {
     try { CacheService.getScriptCache().remove('pc_' + uid); } catch (e) { }
     try { if (typeof props_ === 'function') props_().deleteProperty('OB_CAPBASE_' + uid); } catch (e) { }
   }
+  obClearIntakeToken_(f);
   var others = uid ? all_('AgentFile').filter(function (x) { return x.id !== f.id && x.userId === uid; }) : [];
   var userDeleted = false;
   if (u && !others.length) { sheet_('Users').deleteRow(u._row); if (CTX) delete CTX.cache.Users; userDeleted = true; }
