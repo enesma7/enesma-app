@@ -338,16 +338,17 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     }
     function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
     /** prepare → label positions → queue → poll. Resolves with the status (envelopeId, signUrl for the agent). */
-    async function queuePacket(id, onMsg) {
+    async function queuePacket(id, onMsg, intakeToken) {
       onMsg = onMsg || function () { };
       onMsg('Preparing your documents…');
-      var prep = await A.api('obPacketPrepare', { id: id });
+      var prep = intakeToken ? await A.api('obIntakePrepare', { intakeToken: intakeToken }) : await A.api('obPacketPrepare', { id: id });
       var t = await findText(A.bytesFromB64(prep.pdf), prep.needles || ['Agent Name', 'Enrique Esparza', 'Initials']);
-      await A.api('obPacketQueue', { id: id, hits: t.hits });
+      if (intakeToken) await A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits });
+      else await A.api('obPacketQueue', { id: id, hits: t.hits });
       onMsg('Building your packet… (usually under a minute)');
       for (var i = 0; i < 90; i++) {
         await sleep(i < 5 ? 2000 : 4000);
-        var st = await A.api('obPacketStatus', { id: id });
+        var st = intakeToken ? await A.api('obIntakeStatus', { intakeToken: intakeToken }) : await A.api('obPacketStatus', { id: id });
         if (st.state === 'ready') return st;
         if (st.state === 'error') throw new Error(st.error || 'The packet could not be built.');
       }
@@ -375,13 +376,14 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     /* ================= intake (agent; admin for any file) ================= */
     A.ROUTES.intake = function (r) {
       A.loading('Loading your onboarding…');
-      var p = r.arg && A.isAdmin() ? ob('obGet', { id: r.arg }) : ob('obMine');
+      var tok = (A.isIntakeTok && A.isIntakeTok(r.arg)) ? r.arg : '';
+      var p = tok ? A.api('obIntakeGet', { intakeToken: tok }) : (r.arg && A.isAdmin() ? ob('obGet', { id: r.arg }) : ob('obMine'));
       p.then(function (d) {
-        if (!d.file) { clear($app); return $app.appendChild(h('div', { class: 'auth' }, h('div', { class: 'card' }, h('h1', null, 'No onboarding found'), h('p', { class: 'sub' }, 'There is no open onboarding for ' + (S.user && S.user.email) + '. If you were invited with another email, sign in with that one.')))); }
-        intakeForm(d.file);
+        if (!d.file) { clear($app); return $app.appendChild(h('div', { class: 'auth' }, h('div', { class: 'card' }, h('h1', null, 'No onboarding found')))); }
+        intakeForm(d.file, tok);
       }).catch(function (e) { A.fatal(e, function () { A.ROUTES.intake(r); }); });
     };
-    function intakeForm(f) {
+    function intakeForm(f, intakeToken) {
       clear($app);
       var locked = !A.isAdmin() && ['invited', 'intake'].indexOf(f.status) < 0, I = {}, so = f.socials || {};
       function t(k, label, attrs) { I[k] = inp(f[k], Object.assign({ disabled: locked, maxlength: 150 }, attrs || {})); return fld(label, I[k]); }
@@ -396,7 +398,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       var up = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png', disabled: locked, onchange: function () {
         var file = up.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) return toast('Choose a file under 10 MB.');
         proofState.textContent = 'Uploading…';
-        A.readFile(file).then(function (u8) { return ob('obUploadInsurance', { id: f.id, mime: file.type, base64: A.b64FromBytes(u8) }); }).then(function () { proofState.textContent = 'Proof on file ✓ (' + file.name + ')'; f.insProof = true; })
+        A.readFile(file).then(function (u8) { return intakeToken ? A.api('obIntakeUpload', { intakeToken: intakeToken, mime: file.type, base64: A.b64FromBytes(u8) }) : ob('obUploadInsurance', { id: f.id, mime: file.type, base64: A.b64FromBytes(u8) }); }).then(function () { proofState.textContent = 'Proof on file ✓ (' + file.name + ')'; f.insProof = true; })
           .catch(function (e) { proofState.textContent = ''; toast(e.message); });
       } });
       var ai = f.autoIns || {};
@@ -410,7 +412,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       function save(submit, b) {
         clear(err); if (submit && !yes.checked && !no.checked) { err.appendChild(errBox('Answer the vehicle question.')); return; }
         busy(b, true, submit ? 'Submitting…' : 'Saving…');
-        ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit }).then(function (d) { busy(b, false); if (submit) done(d.file); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
+        var saveP = intakeToken ? A.api('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
+        saveP.then(function (d) { busy(b, false); if (submit) done(d.file); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
       function done(file) {
         clear($app);
@@ -418,7 +421,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         $app.appendChild(h('div', { class: 'done-hero obdone' }, h('h1', null, 'Thank you, ' + file.firstName + '!'),
           h('p', null, 'Your intake is in. Last step: review and sign your agreement packet (Independent Contractor Agreement, Exhibit B, Policies & Procedures acknowledgment and W-9, all in one envelope).'),
           spin, msg, acts, A.isAdmin() ? h('a', { class: 'btn ghost', href: '#/onboarding/' + file.id }, 'Back to the onboarding') : null));
-        queuePacket(file.id, function (m) { msg.textContent = m; }).then(function (st) {
+        queuePacket(file.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
           spin.remove();
           msg.textContent = 'Your packet is ready. We also emailed you the signing link.';
           if (st.signUrl) acts.appendChild(h('a', { class: 'btn red big', href: st.signUrl }, 'Review & sign now'));

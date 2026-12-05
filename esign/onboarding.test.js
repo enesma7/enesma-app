@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.2'/.test(tc) && /ES\.VERSION = '1\.7\.0'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.13\.3'/.test(tc) && /ES\.VERSION = '1\.7\.1'/.test(es), 'versions');
 // DRE#: exactly 8 digits, leading zeros kept, on both sides
 assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
@@ -13,7 +13,7 @@ assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') 
 // Intake: referral only when the broker left it blank; DRE read-only
 assert(/!f\.referredById \? section\('Who referred you\? \(optional\)'/.test(js), 'intake referral question');
 assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 'referral saved only when blank');
-assert(tc.includes("(obIsAdmin_(ctx) || !f.dre)"), 'agent cannot change the broker DRE#');
+assert(tc.includes("(admin || !f.dre)"), 'agent cannot change the broker DRE#');
 // Packet: built on the server, agent first, one envelope with the four documents
 assert(!/async function icaPart\(|async function w9Part\(|createEnvelope', \{ obFileId/.test(js), 'no browser-built packet');
 ['obIcaPart_', 'obExhibitPart_', 'obAckPart_', 'obW9Part_'].forEach(f => assert(es.includes('async function ' + f), f));
@@ -35,4 +35,8 @@ assert(inviteSrc.length > 200 && !/Welcome|Congratulations/i.test(inviteSrc), 'i
 assert(/obSendWelcome_\(fw\);\s*var due =/.test(tc) && tc.includes('is fully executed.') && !tc.includes('receives the welcome email'), 'welcome on execution; DRE mail does not wait on welcome');
 const app = R('esign/app.js');
 assert(app.includes('X.welcome && X.completed && window.ESAPP'), 'congratulations screen only after the packet is fully executed');
+assert(inviteSrc.length > 200 && !/password|Email me a code|Set Up Your Password|Getting started|Agent Hub/i.test(inviteSrc), 'invite has no password or login steps');
+assert((tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('function obInviteText_')).match(/Complete Your Intake/g) || []).length === 1, 'invite html has one Complete Your Intake button');
+assert(tc.includes('obIssueIntakeToken_') && es.includes('ACTIONS.obIntakeGet') && js.includes('obIntakeGet') && app.includes('isIntakeTok'), 'no-login intake token');
+assert(tc.includes("1. Set up your Agent Hub password") && tc.includes('Set Up Your Password') && /function obWelcomeHtml_[\s\S]*Email me a code/.test(tc), 'welcome email has password setup');
 console.log('onboarding.test.js: all checks passed');
