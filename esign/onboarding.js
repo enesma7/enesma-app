@@ -26,6 +26,18 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     function section(title, sub, body, cls) { return h('section', { class: 'card obs ' + (cls || '') }, h('h2', null, title), sub ? h('p', { class: 'sub' }, sub) : null, body); }
 
+    function canResend(f) { return !f.staff && !f.agentSignedAt && ['invited', 'intake', 'packet_sent'].indexOf(f.status) >= 0; }
+    function resendBtn(f, cls) {
+      if (!canResend(f)) return null;
+      return h('button', { class: cls || 'btn plain sm', type: 'button', onclick: function (e) {
+        e.stopPropagation();
+        if (!confirm('Resend invitation?')) return;
+        var b = e.currentTarget; busy(b, true);
+        ob('obResendInvite', { id: f.id }).then(function (r) { busy(b, false); toast(r.sent ? 'Invitation sent' : 'Invitation not sent'); })
+          .catch(function (er) { busy(b, false); toast(er.message); });
+      } }, 'Resend invitation');
+    }
+
     /* ================= admin list ================= */
     A.ROUTES.onboarding = function (r) {
       if (!A.isAdmin()) return A.go('#/');
@@ -34,12 +46,13 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       ob('obList').then(function (d) {
         A.clear($app);
         var test = d.files.filter(function (f) { return f.isTest; });
-        var rows = d.files.length ? h('div', { class: 'ob-wrap' }, h('table', { class: 'ob-table obt' }, h('thead', null, h('tr', null, ['Name', 'Role', 'Status', 'Plan', 'Started', 'Updated'].map(function (x) { return h('th', null, x); }))),
+        var rows = d.files.length ? h('div', { class: 'ob-wrap obt-wrap' }, h('table', { class: 'ob-table obt' }, h('thead', null, h('tr', null, ['Name', 'Role', 'Status', 'Plan', 'Started', 'Updated', ''].map(function (x) { return h('th', null, x); }))),
           h('tbody', null, d.files.map(function (f) {
             return h('tr', { onclick: function () { A.go('#/onboarding/' + f.id); }, tabindex: 0, onkeydown: function (e) { if (e.key === 'Enter') A.go('#/onboarding/' + f.id); } },
-              h('td', null, h('b', null, f.name), h('div', { class: 'm' }, f.email)), h('td', null, f.roleLabel || roleLabel(f.role)), h('td', null, pill(f.status, f.isTest)),
-              h('td', null, f.staff ? '' : (f.planMode === 'manual' ? 'Manual ' : 'Standard ') + f.splitPct + '/' + (100 - Number(f.splitPct)) + ' · cap ' + money(f.capEffective || f.capBase)),
-              h('td', null, A.fmt(f.createdAt, false)), h('td', null, A.fmt(f.updatedAt, false)));
+              h('td', { 'data-l': 'Name' }, h('div', null, h('b', null, f.name), h('div', { class: 'm' }, f.email))), h('td', { 'data-l': 'Role' }, f.roleLabel || roleLabel(f.role)), h('td', { 'data-l': 'Status' }, pill(f.status, f.isTest)),
+              h('td', { 'data-l': 'Plan' }, f.staff ? '' : (f.planMode === 'manual' ? 'Manual ' : 'Standard ') + f.splitPct + '/' + (100 - Number(f.splitPct)) + ' · cap ' + money(f.capEffective || f.capBase)),
+              h('td', { 'data-l': 'Started' }, A.fmt(f.createdAt, false)), h('td', { 'data-l': 'Updated' }, A.fmt(f.updatedAt, false)),
+              h('td', { 'data-l': '', class: 'obt-act', onclick: function (e) { e.stopPropagation(); } }, resendBtn(f, 'btn plain sm')));
           })))) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'None yet')));
         add($app, [A.testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Agent Onboarding')),
           h('div', { class: 'toolbar', style: { margin: 0 } }, h('button', { class: 'btn red', type: 'button', onclick: function () { startModal(d); } }, 'Start Onboarding'))),
@@ -182,7 +195,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       var f = d.file; clear($app);
       var head = h('div', { class: 'head' }, h('div', null, h('a', { class: 'link', href: '#/onboarding' }, '← All onboardings'), h('span', { class: 'rule' }),
         h('h1', null, f.name || '(no name)'), h('p', { class: 'sub' }, pill(f.status, f.isTest), ' ', f.email, f.folderUrl ? [' · ', h('a', { href: f.folderUrl, target: '_blank', rel: 'noopener' }, 'Agent folder')] : null),
-        f.dre ? h('div', { class: 'obdre-hero' }, h('span', { class: 'obdre-k' }, 'DRE#'), h('b', { class: 'obdre-n' }, f.dre), dreLink(f.dre), f.licenseVerifiedAt ? h('span', { class: 'obdre-ok' }, '✓ Verified ' + A.fmt(f.licenseVerifiedAt, false)) : h('span', { class: 'obdre-no' }, 'Not verified')) : null));
+        f.dre ? h('div', { class: 'obdre-hero' }, h('span', { class: 'obdre-k' }, 'DRE#'), h('b', { class: 'obdre-n' }, f.dre), dreLink(f.dre), f.licenseVerifiedAt ? h('span', { class: 'obdre-ok' }, '✓ Verified ' + A.fmt(f.licenseVerifiedAt, false)) : h('span', { class: 'obdre-no' }, 'Not verified')) : null), canResend(f) ? h('div', { class: 'toolbar', style: { margin: '8px 0 0' } }, resendBtn(f, 'btn plain sm')) : null);
       add($app, [A.testBar(),
         head, f.staff ? null : stepper(f), roleCard(f), f.staff ? null : planCard(f, d), f.staff ? null : intakeCard(f, d), packetCard(f, d), f.staff ? null : exhibitCard(f), f.staff ? null : dreCard(f), offboardCard(f), dangerCard(f)]);
     }
@@ -208,8 +221,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           !f.referredById ? ['Agent says referred by', f.agentReferral ? f.agentReferral : (miss ? '' : 'Left blank')] : null,
           ['Emergency contact', [f.emergencyFirst, f.emergencyLast].join(' ').trim() + (f.emergencyPhone ? ' · ' + f.emergencyPhone : '')],
           ['Vehicle use', f.drivesClients ? 'Drives clients / branded vehicle · ' + (f.insCarrier || '?') + ' · renews ' + (f.insExpires || '?') + (f.insProof ? ' · proof on file' : ' · NO PROOF') : 'No client driving or branding']]),
-        h('div', { class: 'toolbar' }, h('a', { class: 'btn ghost sm', href: '#/intake/' + f.id }, miss ? 'Fill intake' : 'Edit intake'),
-          f.status === 'invited' ? h('button', { class: 'btn plain sm', type: 'button', onclick: function (e) { var b = e.target; busy(b, true); ob('obResendInvite', { id: f.id }).then(function (r) { busy(b, false); toast(r.sent ? 'Invite re-sent.' : 'Invite not sent (mail allowlist).'); }).catch(function (er) { busy(b, false); toast(er.message); }); } }, 'Resend invite') : null)));
+        h('div', { class: 'toolbar' }, h('a', { class: 'btn ghost sm', href: '#/intake/' + f.id }, miss ? 'Fill intake' : 'Edit intake'), resendBtn(f, 'btn plain sm'))));
     }
 
     function planCard(f, d) {

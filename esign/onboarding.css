@@ -69,3 +69,17 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
 
 .obdre-box .f{margin:0 0 4px}.obdre-row{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:2px 0 4px}
 .arec{padding:12px 0;border-top:1px solid rgba(0,0,7,.08)}.arec:first-child{border-top:0;padding-top:0}
+
+.obt .obt-act{white-space:nowrap;text-align:right}
+@media(max-width:640px){
+  .obt-wrap{overflow:visible}
+  .obt thead{display:none}
+  .obt,.obt tbody,.obt tr,.obt td{display:block;width:100%;box-sizing:border-box}
+  .obt tr{border:1px solid rgba(0,0,7,.12);border-radius:10px;margin:0 0 12px;padding:12px 14px;background:#fff}
+  .obt td{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:4px 0;border:0;white-space:normal;overflow-wrap:break-word}
+  .obt td:before{content:attr(data-l);flex:0 0 72px;color:var(--soft);font-size:12px;font-weight:600}
+  .obt td[data-l=""]{display:block;padding-top:10px}
+  .obt td[data-l=""]:before{display:none}
+  .obt td.obt-act{text-align:left}
+  .obt .obt-act .btn{width:100%}
+}
