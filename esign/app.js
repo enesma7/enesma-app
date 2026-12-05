@@ -783,7 +783,7 @@
     function doneView(justSigned, all) {
       var dl = h('button', { class: 'btn red', type: 'button', onclick: function () { busy(dl, true, 'Preparing…'); api('signDownload', { token: token }).then(function (d) { busy(dl, false); downloadPdf(d.name + ' - Signed', d.pdf); }).catch(function (e) { busy(dl, false); toast(e.message); }); } }, 'Download Signed PDF');
       var dc = h('button', { class: 'btn ghost', type: 'button', onclick: function () { busy(dc, true, 'Preparing…'); api('signDownload', { token: token, certificate: true }).then(function (d) { busy(dc, false); downloadPdf(d.name + ' - Certificate', d.pdf); }).catch(function (e) { busy(dc, false); toast(e.message); }); } }, 'Certificate PDF');
-      if (X.welcome && window.ESAPP && window.ESAPP.welcome) return window.ESAPP.welcome(X, dl, dc, justSigned);
+      if (X.welcome && X.completed && window.ESAPP && window.ESAPP.welcome) return window.ESAPP.welcome(X, dl, dc, justSigned);
       if (X.completed) return hero('All signed', '“' + docFirst(X.envelope.name) + '” is complete. Download the signed copy and its Certificate of Completion.', h('div', { class: 'acts-row' }, dl, dc));
       hero(justSigned ? 'Thank you, ' + X.signer.name.split(' ')[0] + '!' : 'You already signed', all ? 'Everyone has signed. You’ll get an email with the signed PDF and Certificate of Completion in a minute or two.' : 'Your signature is saved. When everyone has signed, you’ll get an email with the final signed PDF.');
     }

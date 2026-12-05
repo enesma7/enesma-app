@@ -3,7 +3,7 @@
  *         (terms editable until the agent signs, packet status + preview, DRE confirm, offboarding)
  * Agent:  #/intake (own file) → on submit the server builds ONE packet (ICA + Exhibit B + P&P ack + W-9) and the
  *         "Review & sign" button appears on the same screen. Admin can open #/intake/<id> for any file.
- * Signing page: the Associate-Licensee sees the "Congratulations & Welcome" screen, then an optional
+ * Signing page: after the packet is fully executed, the Associate-Licensee sees the "Congratulations & Welcome" screen, then an optional
  *         "Connect your accounts" step (Agent Hub → Connections). It is links only: the signature is already saved.
  * Data lives in the Transaction Center (owner-only); E-Sign only proxies through action "ob". */
 (function () {
@@ -278,7 +278,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         busy(go, true, 'Confirming…');
         ob('obConfirmDre', { id: f.id, date: date.value }).then(function (r) {
           clear(out); var p = r.publish || {};
-          add(out, [h('p', { class: 'ok' }, 'Active. ' + (p.dryRun ? 'DRY RUN – would publish “' + p.wouldPublish.name + '” (/agents/profile/?a=' + p.wouldPublish.slug + ') to ' + p.to.join(' and ') + '. Nothing was published.' : 'Published as /agents/profile/?a=' + p.slug + '.') + (r.welcomeSent ? ' Welcome email sent.' : ' Welcome email skipped (allowlist).'))]);
+          add(out, [h('p', { class: 'ok' }, 'Active. ' + (p.dryRun ? 'DRY RUN – would publish “' + p.wouldPublish.name + '” (/agents/profile/?a=' + p.wouldPublish.slug + ') to ' + p.to.join(' and ') + '. Nothing was published.' : 'Published as /agents/profile/?a=' + p.slug + '.') )]);
           setTimeout(function () { reload(f.id); }, 2500);
         }).catch(function (e) { busy(go, false); toast(e.message); });
       };
@@ -427,7 +427,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
       var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, onclick: function () { save(true, sb); } }, 'Submit intake');
       add($app, [f.isTest ? h('div', { class: 'obtestbar' }, h('b', null, 'TEST onboarding'), ' · filled by the admin; nothing is published.') : null,
-        h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Welcome to ENESMA Realty'))),
+        h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Complete your onboarding'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
         section('About you', null, h('div', null, h('div', { class: 'row2' }, fld('Legal first name', inp(f.firstName, { disabled: true })), fld('Legal last name', inp(f.lastName, { disabled: true }))),
           h('div', { class: 'row2' }, t('middleName', 'Middle name'), t('suffix', 'Suffix', { maxlength: 10 })), h('div', { class: 'row2' }, t('phone', 'Mobile phone', { type: 'tel' }), t('birthDate', 'Birth date', { type: 'date' })),
@@ -453,7 +453,6 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           h('p', { class: 'obw-kicker' }, justSigned ? 'Signed · ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Your onboarding packet is signed'),
           h('h1', null, 'Congratulations', h('br'), h('span', null, '& Welcome to ENESMA Realty')),
           h('p', { class: 'obw-lead' }, (first ? first + ', y' : 'Y') + 'ou’re officially part of the family. We’re proud to have you.'),
-          h('ol', { class: 'obw-next' }, h('li', null, h('b', null, 'DRE affiliation'), ' – the broker files it with the DRE within 5 days.'), h('li', null, h('b', null, 'Welcome email'), ' – your tools, logins and the Agent Hub arrive as soon as it’s confirmed.'), h('li', null, h('b', null, 'Orientation'), ' – book it with the broker within 30 days.')),
           h('div', { class: 'obw-acts' }, X.completed ? [dl, dc] : h('p', { class: 'obw-small' }, 'Your signature is saved. The broker countersigns next; the fully signed copy and Certificate of Completion are emailed to you.')),
           connectStep())));
     };

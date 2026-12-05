@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.1';
+TC.VERSION = '1.13.2';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -324,7 +324,7 @@ function obOut_(f, full) {
     agentReferral: f.agentReferral || '', teamName: obTeamName_(f.teamId), dre: f.dre, dreLookupUrl: obDreUrl_(f.dre), licenseVerifiedAt: f.licenseVerifiedAt,
     agentSignedAt: f.agentSignedAt || '', termsLocked: obTermsLocked_(f), brokerNotes: f.brokerNotes || '', intakeSubmittedAt: f.intakeSubmittedAt,
     effectiveDate: f.effectiveDate, createdAt: f.createdAt, updatedAt: f.updatedAt, packetEnvelopeId: f.packetEnvelopeId,
-    signedAt: f.signedAt, dreConfirmedAt: f.dreConfirmedAt, terminatedAt: f.terminatedAt, insExpires: f.insExpires, drivesClients: f.drivesClients === '1' };
+    signedAt: f.signedAt, dreConfirmedAt: f.dreConfirmedAt, terminatedAt: f.terminatedAt, insExpires: f.insExpires, drivesClients: f.drivesClients === '1', welcomeSentAt: f.welcomeSentAt || '' };
   if (full) {
     OB_INTAKE_KEYS.forEach(function (k) { o[k] = f[k] || ''; });
     o.drivesClients = f.drivesClients === '1';
@@ -454,17 +454,17 @@ function obInviteHtml_(f) {
     step(2, 'Complete your intake', 'License, contact, emergency contact and vehicle insurance. About 10 minutes.', '<div style="margin:0 0 6px">' + obBrandBtn_(link, 'Complete Your Intake', 'red') + '</div>') +
     step(3, 'Review &amp; sign your agreement', 'As soon as you submit the intake, your packet opens for signature on the same screen: Independent Contractor Agreement, Exhibit B, Policies &amp; Procedures acknowledgment and W-9, in one envelope. We also email you the signing link.', '') +
     '<p style="margin:22px 0 0;color:#5a5a60;font-size:13px">Questions? Reply to this email or call ' + OB.BROKER.phone + '.</p>';
-  return obMailHtml_('Welcome aboard, ' + obEsc_(f.firstName) + '!', inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
+  return obMailHtml_('Complete your onboarding, ' + obEsc_(f.firstName), inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
 function obInviteText_(f) {
   var link = OB.ESIGN_URL + '#/intake/' + f.id;
-  return ['Welcome aboard, ' + (f.firstName || '') + '!', '', 'You’re invited to join ENESMA Realty. Two short steps:', '',
+  return ['Complete your onboarding, ' + (f.firstName || '') + '.', '', 'You’re invited to join ENESMA Realty. Two short steps:', '',
     f.userId ? '1. Set up your Agent Hub password: ' + OB.HUB_URL + ' (First time or forgot password?, then ' + f.email + ')' : '1. Test onboarding: you are signed in with your admin login.',
     '2. Complete your intake: ' + link,
     '3. Review & sign your agreement packet: it opens right after you submit the intake (we also email the signing link).', '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
 }
 function obSendInvite_(f) {
-  return obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'Welcome to ENESMA Realty – complete your intake and sign', obInviteHtml_(f), obInviteText_(f));
+  return obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'ENESMA Realty – Complete Your Onboarding', obInviteHtml_(f), obInviteText_(f));
 }
 ACTIONS.obResendInvite = function (ctx) {
   var f = obFile_(ctx.body.id);
@@ -783,15 +783,17 @@ ACTIONS.obSignedHook = function (ctx) {
     if (patch.referralActive) cap = obApplyReferrerCap_(f.referredById);
   }
   audit_('ob_signed', '', '', { file: f.id, envelope: b.envelopeId, referralCredit: !!patch.referralActive, test: obIsTest_(f) });
+  var fw = get_('AgentFile', f.id) || f;
+  obSendWelcome_(fw);
   var due = Utilities.formatDate(new Date(Date.now() + OB.DRE_DUE_DAYS * 864e5), 'America/Los_Angeles', 'EEE MMM d');
   obMail_(f, (obOwner_() || {}).email || TC.OWNER_EMAIL, (obIsTest_(f) ? '[TEST] ' : '') + 'Action needed: add ' + obShortName_(f) + ' in DRE eLicensing (due ' + due + ')',
-    obMailHtml_('Packet signed – confirm the DRE affiliation', '<p>' + obEsc_(obName_(f)) + ' (DRE# ' + obEsc_(f.dre) + ') signed the onboarding packet.</p>' +
-      '<p>Within 5 days (10 CCR §2752): in <a href="https://secure.dre.ca.gov/elicensing/">DRE eLicensing</a>, complete the salesperson/broker-associate affiliation with ENESMA, corp DRE# ' + OB.BROKER.corpDre + '. Then mark it confirmed so the agent goes live on the website and Agent Hub and receives the welcome email.</p>' +
+    obMailHtml_('Packet signed – confirm the DRE affiliation', '<p>The onboarding packet for ' + obEsc_(obName_(f)) + ' (DRE# ' + obEsc_(f.dre) + ') is fully executed.</p>' +
+      '<p>Within 5 days (10 CCR §2752): in <a href="https://secure.dre.ca.gov/elicensing/">DRE eLicensing</a>, complete the salesperson/broker-associate affiliation with ENESMA, corp DRE# ' + OB.BROKER.corpDre + '. Then mark it confirmed so the agent goes live on the website and Agent Hub.</p>' +
       obBtn_(OB.ESIGN_URL + '#/onboarding/' + f.id, 'Confirm DRE affiliation')));
   return { ok: true, referrer: cap ? { reduction: cap.reduction, cap: cap.cap } : null };
 };
 
-/* ------------------------------ DRE confirmed -> active, roster, welcome ------------------------------ */
+/* ------------------------------ DRE confirmed -> active, roster (welcome already sent on execution; guard still runs) ------------------------------ */
 ACTIONS.obConfirmDre = function (ctx) {
   var f = obFile_(ctx.body.id);
   if (f.status !== 'signed') fail_('Confirm the DRE affiliation after the packet is signed.');
