@@ -449,8 +449,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       }
       function showQueued(msg) {
         queuePacket(f.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
-          var url = String(st.signUrl || ''), hash = url.indexOf('#') >= 0 ? url.slice(url.indexOf('#')) : '';
-          if (hash) { A.go(hash); return; }
+          if (st && st.signUrl) { A.go('#/onboarding'); return; }
           msg.textContent = '';
           $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
         }).catch(function (e) { msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
@@ -463,8 +462,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         packetHold = true;
         if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
         openIntake(intakeToken).then(function (url) {
-          var hash = String(url || ''), cut = hash.indexOf('#');
-          if (cut >= 0) { A.go(hash.slice(cut)); return; }
+          if (url) { A.go('#/onboarding'); return; }
           msg.textContent = '';
           $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
         }).catch(function (e) {
