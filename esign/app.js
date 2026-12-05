@@ -168,8 +168,6 @@
     if (inApp) $user.textContent = initials(S.user.name) || '?';
     var onb = $nav.querySelector('a[data-r="onboarding"]');
     if (onb) onb.hidden = !isAdmin();
-    var rec = $nav.querySelector('a[data-r="records"]');
-    if (rec) rec.hidden = !isAdmin();
     Array.prototype.forEach.call($nav.querySelectorAll('a'), function (a) { a.classList.toggle('on', a.dataset.r === S.section); });
   }
   $user.addEventListener('click', function (e) {
@@ -203,7 +201,7 @@
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
     if (r.name === 'new' && S.gmail && !S.gmail.connected) { S.section = 'envelopes'; S.afterConnect = location.hash; chrome(); return ROUTES.connect({ q: { blocked: '1' } }); }
     var fn = ROUTES[r.name || 'envelopes'] || ROUTES.envelopes;
-    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', records: 'records', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
+    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', records: 'onboarding', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
     chrome(); fn(r);
   }
   function loading(msg) { clear($app).appendChild(h('div', { class: 'loading' }, msg || 'Loading…')); }
@@ -382,7 +380,7 @@
         h('dt', null, 'Sent'), h('dd', null, fmt(e.sentAt)), e.completedAt ? [h('dt', null, 'Completed'), h('dd', null, fmt(e.completedAt))] : null, e.voidedAt ? [h('dt', null, 'Voided'), h('dd', null, fmt(e.voidedAt) + (e.voidReason ? ' · ' + e.voidReason : ''))] : null,
         e.agentRecord ? [h('dt', null, 'Agent record'), h('dd', null, e.keepUntil ? 'Keep until ' + e.keepUntil : (e.agentStatus || 'Active'))] : null,
         h('dt', null, 'Pages'), h('dd', null, e.pages + ' · ' + e.fields + ' fields'), h('dt', null, 'Original SHA-256'), h('dd', { class: 'hash' }, e.originalHash), e.finalHash ? [h('dt', null, 'Signed SHA-256'), h('dd', { class: 'hash' }, e.finalHash)] : null);
-      add($app, [h('a', { class: 'back', href: e.agentRecord ? '#/records' : '#/' }, e.agentRecord ? '‹ Agent Records' : '‹ Envelopes'), h('div', { class: 'head' }, h('div', { style: { minWidth: 0 } }, h('span', { class: 'rule' }), h('h1', { style: { wordBreak: 'break-word' } }, e.name), h('p', { class: 'sub' }, badge(e.status), ' ', e.subject)), acts),
+      add($app, [h('a', { class: 'back', href: e.agentRecord ? '#/onboarding' : '#/' }, e.agentRecord ? '‹ Onboarding' : '‹ Envelopes'), h('div', { class: 'head' }, h('div', { style: { minWidth: 0 } }, h('span', { class: 'rule' }), h('h1', { style: { wordBreak: 'break-word' } }, e.name), h('p', { class: 'sub' }, badge(e.status), ' ', e.subject)), acts),
         e.mailError ? h('div', { class: 'err mailerr' }, 'An email could not be sent from your Gmail: ' + e.mailError + ' — check ', h('a', { href: '#/profile' }, 'your Google connection'), ', then use Resend.') : null,
         e.status === 'finalizing' && e.finalizeError ? h('div', { class: 'err' }, 'The signed PDF could not be filed on the Transaction Center checklist: ' + e.finalizeError) : null,
         e.status === 'finalizing' && !e.finalizeError ? h('div', { class: 'ok' }, 'Everyone signed. The signed PDF and certificate are being prepared and emailed to all parties — usually within a minute.') : null,

@@ -27,26 +27,27 @@
           e.status === 'completed' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: function (ev) { pdf(ev.currentTarget, e, 'cert'); } }, 'Certificate') : null));
     }
     function card(g) {
-      return h('section', { class: 'card obs arec' },
+      return h('div', { class: 'arec' },
         h('div', { class: 'arec-h' }, h('div', null, h('h2', null, g.name || 'Unknown agent'), h('div', { class: 'm' }, [g.roleLabel || 'Agent', g.email, g.dre ? 'DRE# ' + g.dre : ''].filter(Boolean).join(' · '))),
           h('div', null, h('span', { class: 'obp obp-' + (PILL[g.agentStatus] || 'x') }, g.agentStatus), g.isTest ? h('span', { class: 'obp obp-test' }, 'TEST') : null, g.eligible ? h('span', { class: 'obp obp-signed' }, 'Eligible for review') : null)),
         h('dl', { class: 'obkv' }, h('dt', null, 'Date left'), h('dd', null, g.leftAt ? A.fmt(g.leftAt, false) : '—'), h('dt', null, 'Keep until'), h('dd', null, keepText(g)),
           g.fileId ? [h('dt', null, 'Onboarding file'), h('dd', null, h('a', { href: '#/onboarding/' + g.fileId }, g.fileId))] : null),
         h('div', { class: 'list' }, g.envelopes.length ? g.envelopes.map(envRow) : h('div', { class: 'empty' }, 'None yet')));
     }
-    A.ROUTES.records = function () {
-      if (!A.isAdmin()) return A.go('#/');
+    A.renderAgentRecords = function () {
       var q = '', data = null, listEl = h('div');
       function draw() {
         clear(listEl); if (!data) return;
         var rows = data.agents.filter(function (g) { return !q || (g.name + ' ' + g.email + ' ' + g.dre + ' ' + g.agentStatus).toLowerCase().indexOf(q) >= 0; });
-        if (!rows.length) return listEl.appendChild(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'None yet'))));
+        if (!rows.length) return listEl.appendChild(h('p', { class: 'hint' }, 'None yet'));
         add(listEl, rows.map(card));
       }
-      var search = h('input', { type: 'search', placeholder: 'Search agents', 'aria-label': 'Search', oninput: function () { q = search.value.toLowerCase(); draw(); } });
-      add($app, [A.testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Agent Records'))), h('div', { class: 'toolbar' }, search), listEl]);
-      listEl.appendChild(h('div', { class: 'loading' }, 'Loading…'));
+      var search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search', oninput: function () { q = search.value.toLowerCase(); draw(); } });
+      var box = h('div', null, h('div', { class: 'toolbar', style: { margin: '0 0 8px' } }, search), listEl);
+      listEl.appendChild(h('p', { class: 'hint' }, 'None yet'));
       A.api('agentRecords').then(function (d) { data = d; draw(); }).catch(function (e) { clear(listEl).appendChild(errBox(e.message)); });
+      return h('section', { class: 'card obs' }, h('h2', null, 'Agent Records'), box);
     };
+    A.ROUTES.records = function () { A.go('#/onboarding'); };
   };
 })();
