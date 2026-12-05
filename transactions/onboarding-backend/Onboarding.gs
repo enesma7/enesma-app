@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.3';
+TC.VERSION = '1.13.5';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -474,13 +474,13 @@ function obFileByIntakeToken_(token) {
 }
 function obInviteLink_(f, tok) { return OB.ESIGN_URL + '#/intake/' + (tok || obIssueIntakeToken_(f)); }
 function obInviteHtml_(f, tok) {
-  var inner = '<p style="margin:0 0 22px">Complete your information and e-sign your agreement packet.</p>' +
-    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'Complete Your Intake', 'red') + '</div>';
-  return obMailHtml_('Complete your onboarding, ' + obEsc_(f.firstName), inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
+  var inner = '<p style="margin:0 0 22px">Complete your information and Sign the Onboarding Documents.</p>' +
+    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'ONBOARDING', 'red') + '</div>';
+  return obMailHtml_('You have been invited to join ENESMA Realty, ' + obEsc_(f.firstName), inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
 function obInviteText_(f, tok) {
-  return ['Complete your onboarding, ' + (f.firstName || '') + '.', '', 'Complete your information and e-sign your agreement packet.', '',
-    'Complete Your Intake: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
+  return ['You have been invited to join ENESMA Realty, ' + (f.firstName || '') + '.', '', 'Complete your information and Sign the Onboarding Documents.', '',
+    'ONBOARDING: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
 }
 function obSendInvite_(f) {
   var tok = obIssueIntakeToken_(f);
@@ -670,6 +670,15 @@ function obFillExhibitB_(docId, f) {
     var head = String(t.getCell(0, 0).getText() || '').trim().toLowerCase();
     if (/^agent name/i.test(head)) { t.getCell(0, 0).setText('Agent Name: ' + obName_(f)); return; }
     if (head === 'team name' && t.getNumRows() > 1) { t.getCell(1, 0).setText(obTeamName_(f.teamId)); return; }
+    if (head === 'other terms' && t.getNumRows() > 1) {
+      var extra = String(f.brokerNotes || '').trim();
+      if (extra) {
+        var cell = t.getCell(1, 0);
+        var base = String(cell.getText() || '').replace(/\s+$/, '');
+        cell.setText(base + '\n\n' + extra);
+      }
+      return;
+    }
     var m = maps[head]; if (!m) return;
     for (var r = 1; r < t.getNumRows() - 1; r++) {
       var row = t.getRow(r);

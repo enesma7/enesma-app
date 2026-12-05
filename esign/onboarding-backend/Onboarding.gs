@@ -35,7 +35,7 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.7.1';
+ES.VERSION = '1.7.2';
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -495,8 +495,7 @@ async function obBuildAndSend_(fid, prep, q) {
   if (prev && obAgentHasSigned_(prev)) fail_('The agent already signed the current packet; it can’t be replaced.', 'LOCKED');
   var replacing = !!prev && !!find_('Envelopes', prev);
   var msg = (prep.staff ? 'One envelope, three documents: the ' + (prep.role === 'tc' ? 'TC' : 'Staff') + ' Confidentiality, IP & Client Data Disclosure, the Policies & Procedures acknowledgment and an IRS W-9. You sign first; the broker countersigns.' : 'One envelope, four documents: Independent Contractor Agreement, Exhibit B (commission terms), Policies & Procedures acknowledgment and IRS W-9. You sign first; the broker countersigns.') +
-    (replacing ? '\n\nThis UPDATED packet replaces the one we sent earlier (the earlier link no longer works). Please review and sign this version.' : '') +
-    (prep.notes ? '\n\nNote from the broker: ' + prep.notes : '');
+    (replacing ? '\n\nThis UPDATED packet replaces the one we sent earlier (the earlier link no longer works). Please review and sign this version.' : '');
   CTX.user = { id: broker.userId, email: String(broker.email).toLowerCase(), name: broker.name || ES.BRAND, role: 'admin' };
   var origToken = randomToken_, captured = [];
   randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
