@@ -146,7 +146,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         h('div', { class: 'row2' }, fld('Agent split %', T.split), fld('Annual cap ($)', T.cap)),
         h('div', { class: 'row2' }, fld('Team (optional)', T.team), fld('Effective date', T.eff)),
         h('div', { class: 'obref' }, fld('Referred by (optional)', T.ref), tiers),
-        fld('Notes (optional)', T.notes)];
+        fld('Other Terms', T.notes)];
       return T;
     }
     function startModal(d) {
@@ -238,7 +238,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           busy(save, true, 'Rebuilding packet…');
           return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt; ' + f.firstName + ' was emailed the updated version and the old one was deleted.'); reload(f.id); });
         }).catch(function (e) { busy(save, false); err.appendChild(errBox(e.message)); });
-      } }, locked ? 'Save notes' : 'Save terms');
+      } }, locked ? 'Save Other Terms' : 'Save terms');
       add(out, [T.dom, err, h('div', { class: 'actions' }, save)]);
       return section('1 · License & terms', null, out);
     }
