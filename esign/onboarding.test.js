@@ -5,7 +5,7 @@ const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.8'/.test(tc) && /ES\.VERSION = '1\.7\.5'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=14') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(R('esign/index.html').includes('onboarding.js?v=15') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
@@ -34,7 +34,9 @@ assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 're
 assert(tc.includes("(admin || !f.dre)"), 'agent cannot change the broker DRE#');
 // Packet: the server builds the official PDF. Submit does not upload one. Admin rebuilds stay on prepare/queue/poll.
 assert(!/createEnvelope', \{ obFileId/.test(js), 'browser does not call createEnvelope');
-assert(js.includes('async function openIntake') && js.includes("'Opening your documents…'") && js.includes("A.api('obIntakeOpen', { intakeToken: intakeToken })"), 'submit opens the signer');
+assert(js.includes('async function openIntake') && js.includes("'Opening your documents…'") && js.includes("A.api('obIntakeOpen', { intakeToken: intakeToken })"), 'submit still finalizes the packet');
+assert(/openIntake\(intakeToken\)\.then\(function \(url\) \{\s*if \(url\) \{ A\.go\('#\/onboarding'\); return; \}/.test(js), 'sign-link submit returns to the onboarding list');
+assert(/if \(st && st\.signUrl\) \{ A\.go\('#\/onboarding'\); return; \}/.test(js), 'queued submit returns to the onboarding list');
 assert(!js.includes('obIntakeStage') && !/obIntakeOpen[\s\S]{0,180}pdf:/.test(js), 'submit does not send a pdf');
 assert(!es.includes('ACTIONS.obIntakeStage') && !es.includes('ACTIONS.obIntakeExhibitPositions') && !/ctx\.body\.pdf/.test(es), 'server does not accept a client pdf or layout');
 assert(es.includes('async function obBuildOfficial_') && es.includes('return await obBuildPacket_'), 'envelope pdf comes from the server packet build');
@@ -73,7 +75,7 @@ assert(!tc.includes('Complete your information and Sign the Onboarding Documents
 assert(js.includes('async function retryNet(fn, n)') && js.includes("e.code !== 'NET'"), 'retry helper');
 assert((js.slice(js.indexOf('async function queuePacket'), js.indexOf('async function packetPreview')).match(/retryNet\(/g) || []).length === 3, 'prepare, queue, and status retry a dropped connection');
 assert(js.includes('Open your invite link again and tap Submit intake to finish.') && !js.includes('The broker has been notified'), 'dropped packet does not claim the broker was notified');
-assert(js.includes('embedded: true') && js.includes('A.go(hash)') && !js.includes('Review & sign now') && !js.includes('email the signing link') && !js.includes('We also emailed'), 'sign on this screen, no signer-invite copy');
+assert(js.includes('embedded: true') && !js.includes('A.go(hash)') && !js.includes('Review & sign now') && !js.includes('email the signing link') && !js.includes('We also emailed'), 'no signer-invite copy and intake does not follow the sign link');
 assert(/obIntakeQueue', \{ intakeToken: intakeToken, hits: t\.hits, embedded: true \}\) : A\.api\('obPacketQueue', \{ id: id, hits: t\.hits \}\)/.test(js), 'embedded only on the agent intake');
 assert(js.includes('was emailed the updated version') && js.includes("Packet sent to ' + f.firstName") && js.includes("Packet sent to ' + r.file.email"), 'admin packet toasts say it was sent');
 assert(es.includes('function obHasHits_') && es.includes('function obCreateEmbedded_') && es.includes('packetBody.embedded = true') && es.includes('function obArmPacket_'), 'onboarding create skips the signer invite');
