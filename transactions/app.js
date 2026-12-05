@@ -38,6 +38,7 @@ function needsDre(roles) { return !roles || roles.indexOf('agent') >= 0 || roles
 /* DRE # is saved with its own call (setUserDre) after create/update; an older backend without it is skipped. */
 function saveDre(userId, dre) { return api('setUserDre', { userId: userId, dre: dre }).catch(function (e) { if (/unknown action/i.test(e.message || '')) return null; throw e; }); }
 function rolesOf(u) { if (!u) return []; if (u.role === 'admin') return ['admin']; return (u.roles && u.roles.length) ? u.roles : [u.role === 'tc' ? 'tc' : 'agent']; }
+var TC_AGR = '<div class="f"><label class="tcagr" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tcAgr"> Written TC agreement on file</label></div>';
 function roleLabel(u) { var r = rolesOf(u); if (r[0] === 'admin') return 'Admin'; return r.map(function (x) { return x === 'tc' ? 'Transaction Coordinator' : 'Agent'; }).join(' · '); }
 function setRole(r) { S.asRole = r; sessionStorage.setItem('tc_role', r); S.scope = 'personal'; S.filter = ''; S.dash = null; S.txn = null; S.crm = null; if (location.hash && location.hash !== '#/') location.hash = '#/'; else route(); }
 var SEARCH_ICON = '<svg viewBox="0 0 24 24"><defs><linearGradient id="sgr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EAD59E"/><stop offset="1" stop-color="#D5BE87"/></linearGradient></defs><g fill="none" stroke="url(#sgr)" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></g></svg>';
@@ -1155,12 +1156,12 @@ function newView(type) {
     if (users) {
       var act = users.filter(function (u) { return u.active; });
       people = '<div class="card gb"><h3>Agent' + (S.tcApi ? ' &amp; coordinator' : '') + '</h3><div class="fgrid"><div class="f w2"><label>File belongs to</label><select id="agentId">' + act.filter(function (u) { return !S.tcApi || rolesOf(u).indexOf('tc') < 0 || rolesOf(u).length > 1; }).map(function (u) { return '<option value="' + h(u.id) + '"' + (u.id === me ? ' selected' : '') + '>' + h(uName(u)) + (u.role === 'admin' ? ' (admin)' : '') + '</option>'; }).join('') + '</select></div>' +
-        (S.tcApi ? '<div class="f"><label>Transaction coordinator</label><select id="tcId">' + tcOpts(act.filter(function (u) { return rolesOf(u).indexOf('tc') >= 0; })) + '</select></div>' : '') + '</div></div>';
+        (S.tcApi ? '<div class="f"><label>Transaction coordinator</label><select id="tcId">' + tcOpts(act.filter(function (u) { return rolesOf(u).indexOf('tc') >= 0; })) + '</select></div>' : '') + '</div>' + (S.tcApi ? TC_AGR : '') + '</div>';
     } else if (ppl && tcMode) {
       var ags = ppl.agents.filter(function (u) { return u.id !== me; });
       people = '<div class="card gb"><h3>Agent</h3><p class="sub" style="margin:0 0 12px">Pick the agent this file belongs to. It shows up in their files as their own, with you as the coordinator.</p><div class="fgrid"><div class="f w2"><label>Agent <span class="req">*</span></label><select id="agentId" required><option value="">Choose the agent…</option>' + ags.map(function (u) { return '<option value="' + h(u.id) + '">' + h(uName(u)) + '</option>'; }).join('') + '</select></div></div></div>';
     } else if (ppl) {
-      people = '<div class="card gb"><h3>Transaction Coordinator</h3><p class="sub" style="margin:0 0 12px">Is there a TC on this file? They can upload and edit details but can’t approve anything. Optional.</p><div class="fgrid"><div class="f w2"><label>TC</label><select id="tcId">' + tcOpts(ppl.tcs.filter(function (u) { return u.id !== me; })) + '</select></div></div></div>';
+      people = '<div class="card gb"><h3>Transaction Coordinator</h3><p class="sub" style="margin:0 0 12px">Is there a TC on this file? They can upload and edit details but can’t approve anything. Optional.</p><div class="fgrid"><div class="f w2"><label>TC</label><select id="tcId">' + tcOpts(ppl.tcs.filter(function (u) { return u.id !== me; })) + '</select></div></div>' + TC_AGR + '</div>';
     }
     var inner = '<h1>New Transaction</h1><p class="sub">Choose the type, then answer the intake questions. The checklist unlocks once intake is complete.</p>' +
       '<div class="types">' + TYPES.map(function (t) { return '<button class="type' + (type === t.k ? ' sel' : '') + '" data-t="' + t.k + '">' + t.l + '<small>' + t.d + '</small></button>'; }).join('') + '</div>' +
@@ -1174,9 +1175,10 @@ function newView(type) {
       form.onsubmit = function (e) {
         e.preventDefault(); var r = readForm(form);
         if (tcMode && qs('#agentId') && !qs('#agentId').value) r.missing.unshift('Agent');
+        if (qs('#tcId') && qs('#tcId').value && qs('#tcAgr') && !qs('#tcAgr').checked) r.missing.push('Written TC agreement on file');
         if (r.missing.length) { qs('#ne').innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; qs('#ne').scrollIntoView({ behavior: 'smooth' }); return; }
         var b = qs('#nb'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Creating folder…';
-        api('createTransaction', { type: type, intake: r.intake, agentId: qs('#agentId') ? qs('#agentId').value : undefined, tcId: qs('#tcId') && qs('#tcId').value ? qs('#tcId').value : undefined }).then(function (d) { toast('Transaction created. Checklist unlocked.'); location.hash = '#/t/' + d.id; })
+        api('createTransaction', { type: type, intake: r.intake, agentId: qs('#agentId') ? qs('#agentId').value : undefined, tcId: qs('#tcId') && qs('#tcId').value ? qs('#tcId').value : undefined, tcAgreementOnFile: qs('#tcId') && qs('#tcId').value ? true : undefined }).then(function (d) { toast('Transaction created. Checklist unlocked.'); location.hash = '#/t/' + d.id; })
           .catch(function (err) { b.disabled = false; b.textContent = 'Create & Open Checklist'; qs('#ne').innerHTML = '<div class="err">' + h(err.message) + '</div>'; qs('#ne').scrollIntoView({ behavior: 'smooth' }); });
       };
     });
@@ -1434,10 +1436,11 @@ function tcModal() {
     if (t.tcId && !tcs.some(function (u) { return u.id === t.tcId; })) tcs.unshift({ id: t.tcId, name: t.tcName || 'Current TC', active: false });
     var cur = t.tcId || '';
     var m = modal('<h2>Transaction Coordinator</h2><p class="sub">The TC sees this file, can upload documents and edit details, but can’t review or approve anything. Changes are recorded in the activity log.</p><div id="te"></div><div class="f"><label for="tcSel">TC</label><select id="tcSel"><option value=""' + (cur ? '' : ' selected') + '>None</option>' +
-      tcs.map(function (u) { return '<option value="' + h(u.id) + '"' + (u.id === cur ? ' selected' : '') + '>' + h(uName(u) + (u.active === false ? ' (account off)' : '')) + '</option>'; }).join('') + '</select></div>' +
+      tcs.map(function (u) { return '<option value="' + h(u.id) + '"' + (u.id === cur ? ' selected' : '') + '>' + h(uName(u) + (u.active === false ? ' (account off)' : '')) + '</option>'; }).join('') + '</select></div>' + TC_AGR +
       '<div class="actions">' + (cur ? '<button class="ub red" id="tcRm" type="button">Remove TC</button>' : '') + '<button class="btn" id="tcSave">Save</button></div>');
     var save = function (id) {
-      return api('setTransactionTc', { id: t.id, tcId: id }).then(function () { m.close(); toast(id ? 'Coordinator updated.' : 'TC removed.'); refresh(); });
+      if (id && !qs('#tcAgr', m).checked) return Promise.reject(new Error('Check “Written TC agreement on file”.'));
+      return api('setTransactionTc', { id: t.id, tcId: id, tcAgreementOnFile: id ? true : undefined }).then(function () { m.close(); toast(id ? 'Coordinator updated.' : 'TC removed.'); refresh(); });
     };
     var fail = function (e) { qs('#te', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; };
     var askRemove = function () {

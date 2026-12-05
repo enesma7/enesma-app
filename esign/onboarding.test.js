@@ -1,0 +1,31 @@
+// Static checks for onboarding 1.11 (TC 1.11.0 + E-Sign 1.5.0 + esign/onboarding.js). Run: node esign/onboarding.test.js
+// The full end-to-end runs (GAS mock + Chrome) live with the deploy notes; these guard the main contracts in the repo.
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
+[js, es, tc].forEach(src => new Function(src));   // all three parse
+assert(/TC\.VERSION = '1\.12\.0'/.test(tc) && /ES\.VERSION = '1\.6\.0'/.test(es), 'versions');
+// DRE#: exactly 8 digits, leading zeros kept, on both sides
+assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
+assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
+// Setup form fields
+['Agent DRE license #', 'Agent split %', 'Annual cap ($)', 'Team (optional)', 'Effective date', 'Referred by (optional)', 'Notes (optional)', 'None / No team', '+ Add a team…'].forEach(t => assert(js.includes(t), 'setup form: ' + t));
+// Intake: referral only when the broker left it blank; DRE read-only
+assert(/!f\.referredById \? section\('Who referred you\? \(optional\)'/.test(js), 'intake referral question');
+assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 'referral saved only when blank');
+assert(tc.includes("(obIsAdmin_(ctx) || !f.dre)"), 'agent cannot change the broker DRE#');
+// Packet: built on the server, agent first, one envelope with the four documents
+assert(!/async function icaPart\(|async function w9Part\(|createEnvelope', \{ obFileId/.test(js), 'no browser-built packet');
+['obIcaPart_', 'obExhibitPart_', 'obAckPart_', 'obW9Part_'].forEach(f => assert(es.includes('async function ' + f), f));
+assert(/roleLabel: ES\.OB_AGENT_ROLE, order: 1 \}, \{ key: 'B'[^\n]*order: 2/.test(es), 'agent signs first, broker countersigns');
+// Lock + auto-delete
+assert(tc.includes("fail_(f.agentSignedAt ? 'The agent already signed.") && es.includes("ACTIONS.signSubmit = function"), 'terms lock when the agent signs');
+assert(es.includes("if (obPacketSigned_(e) && !opt.force) return { kept: true") && es.includes("audit_('ob_packet_deleted'"), 'only unsigned packets are deleted; one audit line');
+assert(/ACTIONS\.obCanceledCount = function \(\) \{\s*var rows = all_\('Envelopes'\)/.test(es) && !/obCanceledCount[\s\S]{0,600}(deleteRow|setTrashed)/.test(es), 'count is read-only');
+// Connect your accounts: optional, links only, after the signature
+assert(js.includes("'https://agent.enesmarealty.com/#/connections'") && js.includes('Connect now') && js.includes('Skip for now'), 'connect step');
+const cs = js.slice(js.indexOf('function connectStep()'), js.indexOf('function connectStep()') + 2000);
+assert(!/A\.api\(|ob\(/.test(cs), 'connect step makes no API calls (cannot affect the packet)');
+// Invite email: black logo, gradients, no office address
+assert(/obInviteHtml_[\s\S]*logo-black\.png/.test(tc) && !/obInviteHtml_[\s\S]{0,3000}(Haven Ave|Cerritos)/.test(tc), 'invite email brand');
+console.log('onboarding.test.js: all checks passed');
