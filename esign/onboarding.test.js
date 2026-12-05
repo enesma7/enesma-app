@@ -5,7 +5,10 @@ const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.6'/.test(tc) && /ES\.VERSION = '1\.7\.3'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=11') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(R('esign/index.html').includes('onboarding.js?v=12') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+// Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
+assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
+assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
 // Middle name and Suffix: optional, no helper text, carried into the legal name and the user/profile rows.
 assert(js.includes("fld('Middle name'") && js.includes("fld('Suffix'") && !/Middle name \(/.test(js) && !/Suffix \(/.test(js), 'labels only');
 assert(/firstName: first\.value, middleName: middle\.value, lastName: last\.value, suffix: suffix\.value/.test(js), 'start sends middle and suffix');
