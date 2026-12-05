@@ -35,7 +35,7 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.7.4';   // intake opens the signer immediately; the sign link is not a 10-minute cache entry
+ES.VERSION = '1.7.5';   // official packet is built on the server; submit returns the sign link
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -50,9 +50,9 @@ var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSave
 WRITE_ACTIONS.obRevokeGmail = true; WRITE_ACTIONS.obRetryHook = true; WRITE_ACTIONS.obPacketPrepare = true; WRITE_ACTIONS.obPacketQueue = true;
 PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true;
 PUBLIC_ACTIONS.obIntakePrepare = true; PUBLIC_ACTIONS.obIntakeQueue = true; PUBLIC_ACTIONS.obIntakeStatus = true;
-PUBLIC_ACTIONS.obIntakeAssets = true; PUBLIC_ACTIONS.obIntakeExhibitPositions = true; PUBLIC_ACTIONS.obIntakeStage = true; PUBLIC_ACTIONS.obIntakeOpen = true;
+PUBLIC_ACTIONS.obIntakeWarm = true; PUBLIC_ACTIONS.obIntakeOpen = true;
 WRITE_ACTIONS.obIntakeSave = true; WRITE_ACTIONS.obIntakeUpload = true; WRITE_ACTIONS.obIntakePrepare = true; WRITE_ACTIONS.obIntakeQueue = true;
-WRITE_ACTIONS.obIntakeExhibitPositions = true; WRITE_ACTIONS.obIntakeStage = true; WRITE_ACTIONS.obIntakeOpen = true;
+WRITE_ACTIONS.obIntakeWarm = true; WRITE_ACTIONS.obIntakeOpen = true;
 ADMIN_ACTIONS.agentRecords = true; ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
 var OB_TERM_KEYS = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate'];
 
@@ -260,72 +260,244 @@ function obSignUrl_(fid) {
   obRememberSign_(fid, tok);
   return ES.APP_URL + '#/sign/' + tok;
 }
-ACTIONS.obIntakeAssets = function (ctx) {
-  var kit = obIntakeTc_('obIntakeExhibitKit', { intakeToken: ctx.body.intakeToken });
-  var t = obIcaTemplate_(), ica = null;
-  if (t) ica = { pdf: Utilities.base64Encode(DriveApp.getFileById(t.pdfFileId).getBlob().getBytes()), fields: json_(t.fields, []), roles: json_(t.roles, []) };
-  return { exhibitPdf: kit.cleanPdf || '', markerPdf: kit.markerPdf || '', positions: kit.positions || null, ica: ica };
-};
-ACTIONS.obIntakeExhibitPositions = function (ctx) {
-  return obIntakeTc_('obIntakeExhibitPositions', { intakeToken: ctx.body.intakeToken, positions: ctx.body.positions });
-};
-ACTIONS.obIntakeStage = function (ctx) {
-  var got = obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken });
-  var fid = (got.file || {}).id;
-  if (!fid || !/^OBT?[A-Z0-9]+$/.test(fid)) fail_('Onboarding file not found.', 'NOT_FOUND');
-  var bytes = Utilities.base64Decode(String(ctx.body.pdf || ''));
-  if (!bytes || bytes.length < 1000) fail_('The packet is empty.', 'BAD_REQUEST');
-  var fields = Array.isArray(ctx.body.fields) ? ctx.body.fields.slice(0, 80) : [];
-  var fileId = saveFile_('System', 'Onboarding packet (' + fid + ').pdf', bytes);
-  var book = obJsonProp_('OBST_' + fid) || {}, ids = Array.isArray(book.ids) ? book.ids : [];
-  ids.push(fileId);
-  var packed = { ids: ids.slice(-5), fileId: fileId, fields: fields, pages: parseInt(ctx.body.pages, 10) || 0, at: Date.now() };
+/** pdf-lib is async. The web app handler is sync, so yield with sleep: V8 runs the promise microtasks once the stack is in native code. */
+function obAwait_(p) {
+  var state = { done: false };
+  Promise.resolve(p).then(function (v) { state.v = v; state.done = true; }, function (e) { state.e = e; state.done = true; });
+  var n = 0;
+  while (!state.done && n < 400) { Utilities.sleep(50); n++; }
+  if (state.e) throw state.e;
+  if (!state.done) { var e = new Error('The packet could not be built in time.'); e.code = 'TIMEOUT'; throw e; }
+  return state.v;
+}
+function obHexText_(h) {
+  var bytes = '', uni = '', zeros = 0, i, cu;
+  for (i = 0; i + 1 < h.length; i += 2) { var c = parseInt(h.substr(i, 2), 16); if (!isNaN(c)) bytes += String.fromCharCode(c); }
+  if (h.length >= 8 && h.length % 4 === 0) {
+    for (i = 0; i < h.length; i += 4) { cu = parseInt(h.substr(i, 4), 16); if (cu) uni += String.fromCharCode(cu); else zeros++; }
+    if (zeros > h.length / 16) return uni;
+  }
+  return bytes;
+}
+/** Text shows in one content stream. y is PDF points from the bottom. */
+function obParseShows_(text) {
+  var items = [], i = 0, x = 0, y = 0, n = text.length;
+  while (i < n) {
+    var rest = text.slice(i), tm = rest.match(/^(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+Tm\b/);
+    if (tm) { x = Number(tm[5]); y = Number(tm[6]); i += tm[0].length; continue; }
+    if (rest.charAt(0) === '(') {
+      var s = '', j = 1, esc = false;
+      while (j < rest.length) { var ch = rest.charAt(j); if (esc) { s += ch; esc = false; } else if (ch === '\\') esc = true; else if (ch === ')') break; else s += ch; j++; }
+      if (s) items.push({ str: s, x: x, y: y });
+      i += j + 1; continue;
+    }
+    if (rest.charAt(0) === '<') {
+      var end = rest.indexOf('>');
+      if (end > 1) { var hx = obHexText_(rest.slice(1, end).replace(/\s+/g, '')); if (hx) items.push({ str: hx, x: x, y: y }); i += end + 1; continue; }
+    }
+    var act = rest.match(/^\/ActualText\s*\(([^)]*)\)/);
+    if (act) { if (act[1]) items.push({ str: act[1], x: x, y: y }); i += act[0].length; continue; }
+    i++;
+  }
+  return items;
+}
+function obPagePlain_(L, doc, page) {
+  var node = page.node.Contents(), refs = [], out = '', k;
+  if (!node) return '';
+  if (node.array) refs = node.array; else refs = [node];
+  for (k = 0; k < refs.length; k++) {
+    var stream = doc.context.lookup(refs[k]);
+    if (!stream || typeof L.decodePDFRawStream !== 'function') continue;
+    var dec = L.decodePDFRawStream(stream), parts = [], guard = 0, before;
+    while (dec && !dec.eof && guard < 10000) {
+      guard++; before = dec.pos;
+      dec.decode();
+      if (dec.bufferLength) { var slice = dec.buffer.subarray(0, dec.bufferLength), c; for (c = 0; c < slice.length; c++) parts.push(String.fromCharCode(slice[c])); dec.bufferLength = 0; }
+      else if (dec.pos === before) break;
+      if (dec.eof) break;
+    }
+    out += parts.join('');
+  }
+  return out;
+}
+async function obPdfFind_(L, bytes, needles) {
+  var doc = await L.PDFDocument.load(toU8_(bytes), { ignoreEncryption: true }), pages = doc.getPages(), found = {}, p, t, items, n, it;
+  for (p = 0; p < pages.length; p++) {
+    var W = pages[p].getWidth(), H = pages[p].getHeight(), plain = obPagePlain_(L, doc, pages[p]);
+    items = obParseShows_(plain);
+    for (t = 0; t < items.length; t++) {
+      it = items[t];
+      for (n = 0; n < needles.length; n++) {
+        if (it.str.indexOf(needles[n]) < 0) continue;
+        (found[needles[n]] = found[needles[n]] || []).push({ page: p + 1, x: it.x / W, y: 1 - it.y / H, W: W, H: H });
+      }
+    }
+  }
+  return found;
+}
+var OB_MARK_LIST = ['ZQAN', 'ZQTM', 'ZQNT', 'ZQFN', 'ZQMN', 'ZQLN', 'ZQXS', 'ZQPH', 'ZQEM', 'ZQBD', 'ZQSH', 'ZQAD', 'ZQIG', 'ZQTT', 'ZQFB', 'ZQXH', 'ZQDRE', 'ZQMLS', 'ZQBRD', 'ZQEFN', 'ZQELN', 'ZQEPH', 'ZQEEM', 'ZQSP', 'ZQCAP'];
+function obReadExhibitPos_() {
+  var raw = props_().getProperty('OB_EXHIBIT_POS');
+  if (!raw) return null;
+  try { var p = JSON.parse(raw); if (p && p.marks && p.marks.ZQAN && p.marks.ZQSP) return p; } catch (e) { }
+  return null;
+}
+/** First successful server measurement wins. An intake token cannot replace it. */
+async function obEnsureExhibitPos_(intakeToken) {
+  var have = obReadExhibitPos_();
+  if (have) return have;
+  var kit = obIntakeTc_('obIntakeExhibitKit', { intakeToken: intakeToken });
+  var L = loadPdfLib_();
+  var marksFound = await obPdfFind_(L, Utilities.base64Decode(kit.markerPdf || ''), OB_MARK_LIST);
+  var marks = {}, i;
+  OB_MARK_LIST.forEach(function (tok) { if (marksFound[tok] && marksFound[tok][0]) marks[tok] = { page: marksFound[tok][0].page, x: marksFound[tok][0].x, y: marksFound[tok][0].y }; });
+  if (!marks.ZQAN || !marks.ZQSP) fail_('Could not read the Exhibit B layout.', 'SETUP');
+  var cleanFound = kit.cleanPdf ? await obPdfFind_(L, Utilities.base64Decode(kit.cleanPdf), ['Enrique Esparza', 'Initials']) : {};
+  var pos = { marks: marks, broker: (cleanFound['Enrique Esparza'] || [])[0] || null, initials: cleanFound['Initials'] || [] };
+  if (obReadExhibitPos_()) return obReadExhibitPos_();
+  props_().setProperty('OB_EXHIBIT_POS', JSON.stringify(pos));
+  return pos;
+}
+async function obStampExhibit_(L, stamp, pos) {
+  var bytes = Utilities.base64Decode(pos._cleanPdf || '');
+  if (!bytes || !bytes.length) fail_('Exhibit B template is not cached.', 'SETUP');
+  var doc = await L.PDFDocument.load(toU8_(bytes), { ignoreEncryption: true });
+  var font = await doc.embedFont(L.StandardFonts.Helvetica), pages = doc.getPages();
+  function put(token, text, cover) {
+    var h = pos.marks[token]; if (!h || !text) return;
+    var page = pages[h.page - 1]; if (!page) return;
+    text = obWinAnsi_(text);
+    var W = page.getWidth(), H = page.getHeight(), x = h.x * W, base = (1 - h.y) * H, size = 9, maxW = Math.min(cover ? 340 : 240, W - x - 36);
+    var first = text.split('\n')[0];
+    while (size > 6 && font.widthOfTextAtSize(first, size) > maxW) size -= 0.5;
+    if (cover) page.drawRectangle({ x: Math.max(0, x - 1), y: base - 3, width: maxW, height: size + 5, color: L.rgb(1, 1, 1) });
+    var words = text.split(/\s+/), line = '', y = base;
+    words.forEach(function (w) {
+      var t = line ? line + ' ' + w : w;
+      if (line && font.widthOfTextAtSize(t, size) > maxW) { page.drawText(line, { x: x, y: y, size: size, font: font, color: L.rgb(0, 0, 0.03) }); y -= size + 3; line = w; }
+      else line = t;
+    });
+    if (line) page.drawText(line, { x: x, y: y, size: size, font: font, color: L.rgb(0, 0, 0.03) });
+  }
+  put('ZQAN', 'Agent Name: ' + (stamp['agent.fullName'] || ''), true);
+  put('ZQTM', stamp['team.name'], true);
+  put('ZQNT', stamp['broker.notes'], false);
+  put('ZQFN', stamp['agent.firstName'], false); put('ZQMN', stamp['exhibit.middle'], false); put('ZQLN', stamp['agent.lastName'], false); put('ZQXS', stamp['exhibit.suffix'], false);
+  put('ZQPH', stamp['agent.phone'], false); put('ZQEM', stamp['agent.email'], false); put('ZQBD', stamp['exhibit.birth'], false); put('ZQSH', stamp['exhibit.shirt'], false); put('ZQAD', stamp['agent.addressFull'], true);
+  put('ZQIG', stamp['exhibit.ig'], false); put('ZQTT', stamp['exhibit.tt'], false); put('ZQFB', stamp['exhibit.fb'], false); put('ZQXH', stamp['exhibit.x'], false);
+  put('ZQDRE', stamp['agent.dre'], true); put('ZQMLS', stamp['agent.mlsId'], false); put('ZQBRD', stamp['broker.association'], false);
+  put('ZQEFN', stamp['exhibit.emFirst'], false); put('ZQELN', stamp['exhibit.emLast'], false); put('ZQEPH', stamp['exhibit.emPhone'], false); put('ZQEEM', stamp['exhibit.emEmail'], false);
+  put('ZQSP', stamp['plan.split'], true); put('ZQCAP', stamp['plan.cap'], true);
+  var saved = await doc.save();
+  var agentHit = pos.marks.ZQAN;
+  var hits = [{ needle: 'Agent Name', page: agentHit.page, x: agentHit.x, y: agentHit.y, W: pages[agentHit.page - 1].getWidth(), H: pages[agentHit.page - 1].getHeight() }];
+  if (pos.broker) hits.push({ needle: 'Enrique Esparza', page: pos.broker.page, x: pos.broker.x, y: pos.broker.y, W: pos.broker.W, H: pos.broker.H });
+  (pos.initials || []).forEach(function (h) { hits.push({ needle: 'Initials', page: h.page, x: h.x, y: h.y, W: h.W, H: h.H }); });
+  return { bytes: saved, hits: hits };
+}
+async function obBuildOfficial_(meta, intakeToken) {
+  var pos = await obEnsureExhibitPos_(intakeToken);
+  var kit = obIntakeTc_('obIntakeExhibitKit', { intakeToken: intakeToken });
+  pos = obReadExhibitPos_() || pos;
+  pos._cleanPdf = kit.cleanPdf || '';
+  var L = loadPdfLib_();
+  var exhibit = await obStampExhibit_(L, meta.stamp || {}, pos);
+  var exFileId = saveFile_('System', 'Exhibit B official (' + meta.id + ').pdf', fromU8_(exhibit.bytes));
+  var prep = { exFileId: exFileId, stamp: meta.stamp || {}, test: !!meta.test, staff: false, agent: meta.agent || {}, broker: meta.broker || {}, role: meta.role || '' };
+  try { return await obBuildPacket_(prep, { hits: exhibit.hits }); }
+  finally { try { DriveApp.getFileById(exFileId).setTrashed(true); } catch (e) { } }
+}
+function obSlimOfficialFields_(fields) {
+  return (fields || []).slice(0, 80).map(function (f) {
+    var o = { recipient: f.recipient, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h };
+    if (f.required === false || f.required === true) o.required = f.required;
+    if (f.label) o.label = String(f.label).slice(0, 80);
+    return o;
+  });
+}
+function obSaveOfficial_(fid, hash, pk) {
+  var fields = obSlimOfficialFields_(pk.fields);
+  var fileId = saveFile_('System', 'Onboarding official (' + fid + ').pdf', fromU8_(pk.bytes));
+  var prev = obJsonProp_('OBPK_' + fid);
+  var packed = { fileId: fileId, hash: hash, fields: fields, pages: pk.pages || 0, at: Date.now() };
   if (JSON.stringify(packed).length > 8000) packed.fields = fields.map(function (f) { var o = { recipient: f.recipient, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h }; if (f.required === false) o.required = false; return o; });
-  obSetJson_('OBST_' + fid, packed);
-  return { stageId: fileId };
+  obSetJson_('OBPK_' + fid, packed);
+  if (prev && prev.fileId && prev.fileId !== fileId) { try { DriveApp.getFileById(prev.fileId).setTrashed(true); } catch (e) { } }
+  return packed;
+}
+function obOfficialNow_(intakeToken, allowIncomplete) {
+  var meta = obIntakeTc_('obIntakeStamp', { intakeToken: intakeToken });
+  if (!allowIncomplete && !meta.intakeSubmitted && !meta.test && !meta.staff) fail_('Submit the intake first.', 'INCOMPLETE');
+  return meta;
+}
+function obStoreIfCurrent_(intakeToken, builtHash, fid, pk) {
+  var now = obIntakeTc_('obIntakeStamp', { intakeToken: intakeToken });
+  if (now.hash !== builtHash) return null;
+  return obSaveOfficial_(fid, builtHash, pk);
+}
+/** Build the official packet from the saved intake. No client bytes. */
+ACTIONS.obIntakeWarm = function (ctx) {
+  var token = ctx.body.intakeToken;
+  var meta = obOfficialNow_(token, true);
+  if (meta.staff) return { ready: false, staff: true };
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    meta = obOfficialNow_(token, true);
+    var have = obJsonProp_('OBPK_' + meta.id);
+    if (have && have.hash === meta.hash && have.fileId) return { ready: true };
+    var pk = obAwait_(obBuildOfficial_(meta, token));
+    if (!obStoreIfCurrent_(token, meta.hash, meta.id, pk)) return { ready: false, stale: true };
+    return { ready: true };
+  } finally { try { lock.releaseLock(); } catch (e) { } }
 };
-/** Create the embedded envelope from the packet already staged while the agent filled the form. Returns the sign URL in this response. */
+/** One call after submit: use the server-built packet (rebuild it if the form changed) and return the sign link. */
 ACTIONS.obIntakeOpen = function (ctx) {
-  var meta = obIntakeTc_('obIntakeSignMeta', { intakeToken: ctx.body.intakeToken });
+  var token = ctx.body.intakeToken;
+  var meta = obOfficialNow_(token, false);
+  if (meta.staff) fail_('Staff packets are sent from the onboarding page.', 'BAD_REQUEST');
   var fid = meta.id;
   if (!fid || !/^OBT?[A-Z0-9]+$/.test(fid)) fail_('Onboarding file not found.', 'NOT_FOUND');
-  var book = obJsonProp_('OBST_' + fid) || {}, ids = Array.isArray(book.ids) ? book.ids : (book.fileId ? [book.fileId] : []);
-  var fileId = String(ctx.body.stageId || book.fileId || '');
-  if (!fileId || ids.indexOf(fileId) < 0) fail_('Open the packet again.', 'BAD_REQUEST');
-  var bytes = DriveApp.getFileById(fileId).getBlob().getBytes();
-  var stage = { fileId: fileId, fields: (book.fileId === fileId && book.fields) ? book.fields : (Array.isArray(ctx.body.fields) ? ctx.body.fields.slice(0, 80) : []), pages: book.fileId === fileId ? book.pages : (parseInt(ctx.body.pages, 10) || 1) };
-  var broker = meta.broker || {}, agent = meta.agent || {};
-  if (!broker.userId || !broker.email) fail_('The broker account is not set up in the Transaction Center.', 'SETUP');
-  var prev = prop_('OB_FILEENV_' + fid) || meta.previousEnvelopeId || '';
-  if (prev && obAgentHasSigned_(prev)) fail_('The agent already signed the current packet; it can’t be replaced.', 'LOCKED');
-  var replacing = !!prev && !!find_('Envelopes', prev);
-  var msg = 'One envelope, four documents: Independent Contractor Agreement, Exhibit B (commission terms), Policies & Procedures acknowledgment and IRS W-9. You sign first; the broker countersigns.' +
-    (replacing ? '\n\nThis UPDATED packet replaces the one we sent earlier (the earlier link no longer works). Please review and sign this version.' : '');
-  CTX.user = { id: broker.userId, email: String(broker.email).toLowerCase(), name: broker.name || ES.BRAND, role: 'admin' };
-  var origToken = randomToken_, captured = [];
-  randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
-  var out;
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  var packed, broker, agent;
   try {
-    out = obCreateEmbedded_({ body: {
-      name: 'ENESMA Realty Onboarding Packet – ' + (agent.name || '') + (meta.test && String(agent.name || '').indexOf('(TEST)') < 0 ? ' (TEST)' : ''),
-      subject: (replacing ? 'Updated: ' : '') + 'Your ENESMA Realty agreement packet – review & sign',
-      message: msg, orderMode: 'sequential', pages: stage.pages || 1, pdf: Utilities.base64Encode(bytes), embedded: true,
-      recipients: [{ key: 'A', name: agent.name, email: agent.email, roleLabel: ES.OB_AGENT_ROLE, order: 1 }, { key: 'B', name: broker.name, email: broker.email, roleLabel: ES.OB_BROKER_ROLE, order: 2 }],
-      fields: stage.fields || []
-    }, user: CTX.user });
-  } finally { randomToken_ = origToken; }
-  var envId = out.envelope.id, tok = captured.length ? captured[captured.length - 1] : '';
-  props_().setProperty('OB_ENV_' + envId, fid);
-  props_().setProperty('OB_FILEENV_' + fid, envId);
-  obRememberSign_(fid, tok);
-  var linked = obHookCall_('obPacketLinked', 'OBLNK', fid, envId, '', {});
-  var old = [prev, linked.previousEnvelopeId].filter(function (x, i, a) { return x && x !== envId && a.indexOf(x) === i; });
-  old.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });
-  try { if (stage.fileId) DriveApp.getFileById(stage.fileId).setTrashed(true); } catch (e2) { }
-  props_().deleteProperty('OBST_' + fid);
-  audit_('ob_packet_built', envId, { file: fid, pages: stage.pages || 0, fields: (stage.fields || []).length, immediate: true, replaced: old.join(',') });
-  obSetJson_('OBS_' + fid, { state: 'ready', at: Date.now(), agentEmail: String(agent.email || '').toLowerCase(), by: 'intake:' + fid, test: !!meta.test, envelopeId: envId });
-  return { signUrl: tok ? (ES.APP_URL + '#/sign/' + tok) : '', envelopeId: envId };
+    meta = obOfficialNow_(token, false);
+    broker = meta.broker || {}; agent = meta.agent || {};
+    if (!broker.userId || !broker.email) fail_('The broker account is not set up in the Transaction Center.', 'SETUP');
+    packed = obJsonProp_('OBPK_' + fid);
+    if (!packed || packed.hash !== meta.hash || !packed.fileId) {
+      var pk = obAwait_(obBuildOfficial_(meta, token));
+      packed = obStoreIfCurrent_(token, meta.hash, fid, pk) || obSaveOfficial_(fid, meta.hash, pk);
+    }
+    var bytes = DriveApp.getFileById(packed.fileId).getBlob().getBytes();
+    var prev = prop_('OB_FILEENV_' + fid) || meta.previousEnvelopeId || '';
+    if (prev && obAgentHasSigned_(prev)) fail_('The agent already signed the current packet; it can’t be replaced.', 'LOCKED');
+    var replacing = !!prev && !!find_('Envelopes', prev);
+    var msg = 'One envelope, four documents: Independent Contractor Agreement, Exhibit B (commission terms), Policies & Procedures acknowledgment and IRS W-9. You sign first; the broker countersigns.' +
+      (replacing ? '\n\nThis UPDATED packet replaces the one we sent earlier (the earlier link no longer works). Please review and sign this version.' : '');
+    CTX.user = { id: broker.userId, email: String(broker.email).toLowerCase(), name: broker.name || ES.BRAND, role: 'admin' };
+    var origToken = randomToken_, captured = [];
+    randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
+    var out;
+    try {
+      out = obCreateEmbedded_({ body: {
+        name: 'ENESMA Realty Onboarding Packet – ' + (agent.name || '') + (meta.test && String(agent.name || '').indexOf('(TEST)') < 0 ? ' (TEST)' : ''),
+        subject: (replacing ? 'Updated: ' : '') + 'Your ENESMA Realty agreement packet – review & sign',
+        message: msg, orderMode: 'sequential', pages: packed.pages || 1, pdf: Utilities.base64Encode(bytes), embedded: true,
+        recipients: [{ key: 'A', name: agent.name, email: agent.email, roleLabel: ES.OB_AGENT_ROLE, order: 1 }, { key: 'B', name: broker.name, email: broker.email, roleLabel: ES.OB_BROKER_ROLE, order: 2 }],
+        fields: packed.fields || []
+      }, user: CTX.user });
+    } finally { randomToken_ = origToken; }
+    var envId = out.envelope.id, tok = captured.length ? captured[captured.length - 1] : '';
+    props_().setProperty('OB_ENV_' + envId, fid);
+    props_().setProperty('OB_FILEENV_' + fid, envId);
+    obRememberSign_(fid, tok);
+    var linked = obHookCall_('obPacketLinked', 'OBLNK', fid, envId, '', {});
+    var oldIds = [prev, linked.previousEnvelopeId].filter(function (x, i, a) { return x && x !== envId && a.indexOf(x) === i; });
+    oldIds.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });
+    audit_('ob_packet_built', envId, { file: fid, pages: packed.pages || 0, fields: (packed.fields || []).length, official: true, replaced: oldIds.join(',') });
+    obSetJson_('OBS_' + fid, { state: 'ready', at: Date.now(), agentEmail: String(agent.email || '').toLowerCase(), by: 'intake:' + fid, test: !!meta.test, envelopeId: envId });
+    return { signUrl: tok ? (ES.APP_URL + '#/sign/' + tok) : '', envelopeId: envId };
+  } finally { try { lock.releaseLock(); } catch (e2) { } }
 };
 
 /** Step 1 (browser of the agent who just submitted, or the broker): TC fills Exhibit B; we keep it + the stamp values. */

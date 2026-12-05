@@ -4,8 +4,8 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.7'/.test(tc) && /ES\.VERSION = '1\.7\.4'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=13') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(/TC\.VERSION = '1\.13\.8'/.test(tc) && /ES\.VERSION = '1\.7\.5'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=14') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
@@ -32,12 +32,22 @@ assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') 
 assert(/!f\.referredById \? section\('Who referred you\? \(optional\)'/.test(js), 'intake referral question');
 assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 'referral saved only when blank');
 assert(tc.includes("(admin || !f.dre)"), 'agent cannot change the broker DRE#');
-// Packet: agent submit assembles from the cached template and opens the signer in that response. Admin rebuilds stay on the server.
+// Packet: the server builds the official PDF. Submit does not upload one. Admin rebuilds stay on prepare/queue/poll.
 assert(!/createEnvelope', \{ obFileId/.test(js), 'browser does not call createEnvelope');
-assert(js.includes('async function openIntake') && js.includes("'Opening your documents…'") && js.includes('obIntakeOpen'), 'submit opens the signer');
+assert(js.includes('async function openIntake') && js.includes("'Opening your documents…'") && js.includes("A.api('obIntakeOpen', { intakeToken: intakeToken })"), 'submit opens the signer');
+assert(!js.includes('obIntakeStage') && !/obIntakeOpen[\s\S]{0,180}pdf:/.test(js), 'submit does not send a pdf');
+assert(!es.includes('ACTIONS.obIntakeStage') && !es.includes('ACTIONS.obIntakeExhibitPositions') && !/ctx\.body\.pdf/.test(es), 'server does not accept a client pdf or layout');
+assert(es.includes('async function obBuildOfficial_') && es.includes('return await obBuildPacket_'), 'envelope pdf comes from the server packet build');
+assert(es.includes('if (obReadExhibitPos_()) return obReadExhibitPos_()'), 'exhibit layout locks after the first server measurement');
+assert(!tc.includes('ACTIONS.obIntakeExhibitPositions'), 'an intake token cannot rewrite the layout');
 assert(es.includes('ACTIONS.obIntakeOpen') && es.includes('signUrl: tok ? (ES.APP_URL + \'#/sign/\' + tok)') && es.includes('function obRememberSign_'), 'open returns the sign url and keeps the token');
 assert(/put\('obsign_' \+ fid, tok, 21600\)/.test(es) && !/put\('obsign_' \+ fid, tok, 600\)/.test(es), 'sign link is kept for six hours');
-assert(tc.includes('ACTIONS.obIntakeExhibitKit') && tc.includes('function obFillExhibitMarkers_') && tc.includes('OB_EXHIBIT_CLEAN_ID'), 'exhibit layout is measured once');
+assert(tc.includes('ACTIONS.obIntakeExhibitKit') && tc.includes('function obFillExhibitMarkers_') && tc.includes('OB_EXHIBIT_CLEAN_ID'), 'exhibit template is cached once');
+const shows = new Function(es.slice(es.indexOf('function obHexText_'), es.indexOf('function obParseShows_')) + es.slice(es.indexOf('function obParseShows_'), es.indexOf('function obPagePlain_')) + '\nreturn obParseShows_;');
+const parseShows = shows();
+const parsed = parseShows('1 0 0 1 72 700 Tm\n<5A51414E> Tj\n1 0 0 1 90 420 Tm\n(Enrique Esparza) Tj\n');
+assert(parsed.some(it => it.str === 'ZQAN' && it.x === 72 && it.y === 700), 'server reads marker positions from the official PDF');
+assert(parsed.some(it => it.str === 'Enrique Esparza' && it.x === 90), 'server reads the broker line from the official PDF');
 ['obIcaPart_', 'obExhibitPart_', 'obAckPart_', 'obW9Part_'].forEach(f => assert(es.includes('async function ' + f), f));
 assert(/roleLabel: ES\.OB_AGENT_ROLE, order: 1 \}, \{ key: 'B'[^\n]*order: 2/.test(es), 'agent signs first, broker countersigns');
 // Lock + auto-delete
