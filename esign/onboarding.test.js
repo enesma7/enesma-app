@@ -4,8 +4,8 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.6'/.test(tc) && /ES\.VERSION = '1\.7\.2'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=10') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(/TC\.VERSION = '1\.13\.6'/.test(tc) && /ES\.VERSION = '1\.7\.3'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=11') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
 // Middle name and Suffix: optional, no helper text, carried into the legal name and the user/profile rows.
 assert(js.includes("fld('Middle name'") && js.includes("fld('Suffix'") && !/Middle name \(/.test(js) && !/Suffix \(/.test(js), 'labels only');
 assert(/firstName: first\.value, middleName: middle\.value, lastName: last\.value, suffix: suffix\.value/.test(js), 'start sends middle and suffix');
@@ -56,6 +56,12 @@ assert(!tc.includes('Complete your information and Sign the Onboarding Documents
 assert(js.includes('async function retryNet(fn, n)') && js.includes("e.code !== 'NET'"), 'retry helper');
 assert((js.slice(js.indexOf('async function queuePacket'), js.indexOf('async function packetPreview')).match(/retryNet\(/g) || []).length === 3, 'prepare, queue, and status retry a dropped connection');
 assert(js.includes('Open your invite link again and tap Submit intake to finish.') && !js.includes('The broker has been notified'), 'dropped packet does not claim the broker was notified');
+assert(js.includes('embedded: true') && js.includes('A.go(hash)') && !js.includes('Review & sign now') && !js.includes('email the signing link') && !js.includes('We also emailed'), 'sign on this screen, no signer-invite copy');
+assert(/obIntakeQueue', \{ intakeToken: intakeToken, hits: t\.hits, embedded: true \}\) : A\.api\('obPacketQueue', \{ id: id, hits: t\.hits \}\)/.test(js), 'embedded only on the agent intake');
+assert(js.includes('was emailed the updated version') && js.includes("Packet sent to ' + f.firstName") && js.includes("Packet sent to ' + r.file.email"), 'admin packet toasts say it was sent');
+assert(es.includes('function obHasHits_') && es.includes('function obCreateEmbedded_') && es.includes('packetBody.embedded = true') && es.includes('function obArmPacket_'), 'onboarding create skips the signer invite');
+assert(/q = obJsonProp_\(keys\[i\]\);\s*if \(!obHasHits_\(q\)\)/.test(es), 'runner re-reads the queue before deleting it');
+assert(/function obInviteHtml_[\s\S]*Fill out your information and e-sign your agreement packet/.test(tc), 'live invite wording unchanged');
 assert(tc.includes('obIssueIntakeToken_') && es.includes('ACTIONS.obIntakeGet') && js.includes('obIntakeGet') && app.includes('isIntakeTok'), 'no-login intake token');
 assert(tc.includes("1. Set up your Agent Hub password") && tc.includes('Set Up Your Password') && /function obWelcomeHtml_[\s\S]*Email me a code/.test(tc), 'welcome email has password setup');
 
