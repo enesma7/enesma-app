@@ -35,7 +35,7 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.7.2';
+ES.VERSION = '1.7.3';   // onboarding packets open here for signing; no signer-invite email
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -215,6 +215,7 @@ ACTIONS.obIntakePrepare = function (ctx) {
   var exFileId = saveFile_('System', 'Onboarding prep – Exhibit B (' + fid + ').pdf', bytes);
   obSetJson_('OBP_' + fid, { exFileId: exFileId, by: 'intake:' + fid, at: Date.now(), stamp: src.stamp || {}, broker: src.broker || {}, test: !!src.test,
     prev: src.previousEnvelopeId || '', staff: !!src.staff, role: src.role || '', agent: { name: f.name, email: f.email, firstName: f.firstName }, notes: f.brokerNotes || '' });
+  obArmPacket_(fid, 'intake:' + fid);
   return { pdf: src.exhibitPdf, needles: src.staff ? (OB_STAFF_NEEDLES[src.role] || OB_STAFF_NEEDLES.admin) : ['Agent Name', 'Enrique Esparza', 'Initials'], id: fid };
 };
 ACTIONS.obIntakeQueue = function (ctx) {
@@ -223,9 +224,12 @@ ACTIONS.obIntakeQueue = function (ctx) {
   if (!fid) fail_('Onboarding file not found.', 'NOT_FOUND');
   var prep = obJsonProp_('OBP_' + fid);
   if (!prep || prep.by !== ('intake:' + fid) || Date.now() - Number(prep.at) > 30 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
-  obSetJson_('OBQ_' + fid, { hits: obCleanHits_(ctx.body.hits), at: Date.now(), by: 'intake:' + fid });
+  var stNow = obJsonProp_('OBS_' + fid) || {};
+  if (stNow.state === 'building' || stNow.state === 'ready') return { state: stNow.state, envelopeId: stNow.envelopeId || '' };
+  var had = !!obJsonProp_('OBQ_' + fid);
+  obSetJson_('OBQ_' + fid, { hits: obCleanHits_(ctx.body.hits), at: Date.now(), by: 'intake:' + fid, embedded: ctx.body.embedded === true });
   obSetJson_('OBS_' + fid, { state: 'queued', at: Date.now(), agentEmail: String(prep.agent.email || '').toLowerCase(), by: 'intake:' + fid });
-  obScheduleRun_();
+  if (!had) obScheduleRun_();
   return { state: 'queued' };
 };
 ACTIONS.obIntakeStatus = function (ctx) {
@@ -254,6 +258,7 @@ ACTIONS.obPacketPrepare = function (ctx) {
   var f = src.file || {};
   obSetJson_('OBP_' + fid, { exFileId: exFileId, by: ctx.user.id, at: Date.now(), stamp: src.stamp || {}, broker: src.broker || {}, test: !!src.test,
     prev: src.previousEnvelopeId || '', staff: !!src.staff, role: src.role || '', agent: { name: f.name, email: f.email, firstName: f.firstName }, notes: f.brokerNotes || '' });
+  obArmPacket_(fid, ctx.user.id);
   return { pdf: src.exhibitPdf, needles: src.staff ? (OB_STAFF_NEEDLES[src.role] || OB_STAFF_NEEDLES.admin) : ['Agent Name', 'Enrique Esparza', 'Initials'] };
 };
 
@@ -269,15 +274,27 @@ function obCleanHits_(hits) {
 ACTIONS.obPacketQueue = function (ctx) {
   var fid = obFid_(ctx.body.id), prep = obJsonProp_('OBP_' + fid);
   if (!prep || prep.by !== ctx.user.id || Date.now() - Number(prep.at) > 30 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
-  obSetJson_('OBQ_' + fid, { hits: obCleanHits_(ctx.body.hits), at: Date.now(), by: ctx.user.id });
+  var stNow = obJsonProp_('OBS_' + fid) || {};
+  if (stNow.state === 'building' || stNow.state === 'ready') return { state: stNow.state, envelopeId: stNow.envelopeId || '' };
+  var hadQ = !!obJsonProp_('OBQ_' + fid);
+  obSetJson_('OBQ_' + fid, { hits: obCleanHits_(ctx.body.hits), at: Date.now(), by: ctx.user.id, embedded: ctx.body.embedded === true });
   obSetJson_('OBS_' + fid, { state: 'queued', at: Date.now(), agentEmail: String(prep.agent.email || '').toLowerCase(), by: ctx.user.id });
-  obScheduleRun_();
+  if (!hadQ) obScheduleRun_();
   return { state: 'queued' };
 };
 function obScheduleRun_() {
   try {
     if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'obPacketRun'; })) ScriptApp.newTrigger('obPacketRun').timeBased().after(1000).create();
   } catch (e) { console.warn('obPacketRun trigger: ' + e); }
+}
+/** Arm the build as soon as Exhibit B exists, before the browser finishes finding tabs. */
+function obArmPacket_(fid, by) {
+  var st = obJsonProp_('OBS_' + fid) || {};
+  if (st.state === 'building' && Date.now() - Number(st.at) < 3 * 60 * 1000) return;
+  var q = obJsonProp_('OBQ_' + fid);
+  if (!q || !q.hits || !q.hits.length) obSetJson_('OBQ_' + fid, { hits: [], at: Date.now(), by: by || '' });
+  obSetJson_('OBS_' + fid, { state: 'queued', at: Date.now(), agentEmail: st.agentEmail || '', by: by || st.by || '', test: !!st.test });
+  obScheduleRun_();
 }
 /** Step 3 (polled): queued → ready (+ the agent's own signing link, once, for 10 minutes) | error. */
 ACTIONS.obPacketStatus = function (ctx) {
@@ -302,9 +319,14 @@ async function obPacketRun() {
   obHardDeletePending_();
   var keys = props_().getKeys().filter(function (k) { return /^OBQ_/.test(k); }), n = 0;
   for (var i = 0; i < keys.length; i++) {
-    var fid = keys[i].slice(4), q = obJsonProp_(keys[i]), prep = obJsonProp_('OBP_' + fid), st = obJsonProp_('OBS_' + fid) || {};
+    var fid = keys[i].slice(4), q = obJsonProp_(keys[i]), prep = obJsonProp_('OBP_' + fid), st = obJsonProp_('OBS_' + fid) || {}, waited = 0;
+    while (prep && (!q || !q.hits || !q.hits.length) && waited < 20000) { Utilities.sleep(500); waited += 500; q = obJsonProp_(keys[i]); }
     props_().deleteProperty(keys[i]);
-    if (!q || !prep) continue;
+    if (!q || !prep || !q.hits || !q.hits.length) {
+      if (q && prep) { q.waits = (q.waits || 0) + 1; if (q.waits < 5) { obSetJson_(keys[i], q); obScheduleRun_(); } }
+      continue;
+    }
+    obSetJson_('OBS_' + fid, { state: 'building', at: Date.now(), agentEmail: st.agentEmail || '', by: st.by || '', test: !!prep.test });
     try {
       var r = await obBuildAndSend_(fid, prep, q);
       obSetJson_('OBS_' + fid, { state: 'ready', at: Date.now(), agentEmail: st.agentEmail, by: st.by, test: prep.test, envelopeId: r.envelopeId, replaced: r.replaced || '', parts: r.parts, warn: r.warn });
@@ -486,6 +508,21 @@ async function obBuildPacket_(prep, q) {
   return { bytes: await doc.save(), pages: offset, fields: fields, parts: parts.map(function (p) { return { name: p.name, firstPage: p.firstPage, pages: p.pages, note: p.note || '' }; }), warn: warn };
 }
 
+/** Onboarding sign-in-place: create the envelope without the signer invitation. Completion mail and the broker's later turn mail are outside this call. */
+function obCreateEmbedded_(ctx) {
+  var fetch = UrlFetchApp.fetch, fetchAll = UrlFetchApp.fetchAll, mail = MailApp.sendEmail;
+  var gmail = (typeof GmailApp !== 'undefined') ? GmailApp.sendEmail : null;
+  function quiet(url) { return /gmail\.googleapis\.com\/.*messages\/send/.test(String(url || '')); }
+  function fake() { return { getResponseCode: function () { return 200; }, getContentText: function () { return '{"id":"embedded"}'; }, getHeaders: function () { return {}; }, getAllHeaders: function () { return {}; } }; }
+  UrlFetchApp.fetch = function (url) { if (quiet(url)) return fake(); return fetch.apply(UrlFetchApp, arguments); };
+  if (fetchAll) UrlFetchApp.fetchAll = function (reqs) {
+    return (reqs || []).map(function (r) { return quiet(r && r.url) ? fake() : fetchAll.call(UrlFetchApp, [r])[0]; });
+  };
+  MailApp.sendEmail = function () { return; };
+  if (gmail) GmailApp.sendEmail = function () { return; };
+  try { return OB_BASE_CREATE_(ctx); }
+  finally { UrlFetchApp.fetch = fetch; UrlFetchApp.fetchAll = fetchAll; MailApp.sendEmail = mail; if (gmail) GmailApp.sendEmail = gmail; }
+}
 /** Builds, sends (agent first, broker countersigns), links it on the TC file and deletes the packet it replaces. */
 async function obBuildAndSend_(fid, prep, q) {
   var pk = await obBuildPacket_(prep, q);
@@ -499,14 +536,15 @@ async function obBuildAndSend_(fid, prep, q) {
   CTX.user = { id: broker.userId, email: String(broker.email).toLowerCase(), name: broker.name || ES.BRAND, role: 'admin' };
   var origToken = randomToken_, captured = [];
   randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
-  var out;
+  var out, packetBody = {
+    name: 'ENESMA Realty Onboarding Packet – ' + (agent.name || '') + (prep.test && String(agent.name || '').indexOf('(TEST)') < 0 ? ' (TEST)' : ''),
+    subject: (replacing ? 'Updated: ' : '') + 'Your ENESMA Realty agreement packet – review & sign',
+    message: msg, orderMode: 'sequential', pages: pk.pages, pdf: Utilities.base64Encode(fromU8_(pk.bytes)),
+    recipients: [{ key: 'A', name: agent.name, email: agent.email, roleLabel: ES.OB_AGENT_ROLE, order: 1 }, { key: 'B', name: broker.name, email: broker.email, roleLabel: ES.OB_BROKER_ROLE, order: 2 }],
+    fields: pk.fields };
+  if (q.embedded === true) packetBody.embedded = true;
   try {
-    out = OB_BASE_CREATE_({ body: {
-      name: 'ENESMA Realty Onboarding Packet – ' + (agent.name || '') + (prep.test && String(agent.name || '').indexOf('(TEST)') < 0 ? ' (TEST)' : ''),
-      subject: (replacing ? 'Updated: ' : '') + 'Your ENESMA Realty agreement packet – review & sign',
-      message: msg, orderMode: 'sequential', pages: pk.pages, pdf: Utilities.base64Encode(fromU8_(pk.bytes)),
-      recipients: [{ key: 'A', name: agent.name, email: agent.email, roleLabel: ES.OB_AGENT_ROLE, order: 1 }, { key: 'B', name: broker.name, email: broker.email, roleLabel: ES.OB_BROKER_ROLE, order: 2 }],
-      fields: pk.fields }, user: CTX.user });
+    out = (q.embedded === true ? obCreateEmbedded_ : OB_BASE_CREATE_)({ body: packetBody, user: CTX.user });
   } finally { randomToken_ = origToken; }
   var envId = out.envelope.id;
   props_().setProperty('OB_ENV_' + envId, fid);

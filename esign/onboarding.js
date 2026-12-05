@@ -1,8 +1,8 @@
 /* ENESMA E-Sign · Agent onboarding & offboarding (individual agents). Loaded before app.js; app.js calls window.ES_ONB(ESAPP).
  * Admin:  #/onboarding (list + start with DRE#, split, cap, team, effective date, referral, notes), #/onboarding/<id>
  *         (terms editable until the agent signs, packet status + preview, DRE confirm, offboarding)
- * Agent:  #/intake (own file) → on submit the server builds ONE packet (ICA + Exhibit B + P&P ack + W-9) and the
- *         "Review & sign" button appears on the same screen. Admin can open #/intake/<id> for any file.
+ * Agent:  #/intake (own file) → on submit the server builds ONE packet (ICA + Exhibit B + P&P ack + W-9) and
+ *         the signing view opens on this screen. Admin can open #/intake/<id> for any file.
  * Signing page: after the packet is fully executed, the Associate-Licensee sees the "Congratulations & Welcome" screen, then an optional
  *         "Connect your accounts" step (Agent Hub → Connections). It is links only: the signature is already saved.
  * Data lives in the Transaction Center (owner-only); E-Sign only proxies through action "ob". */
@@ -178,8 +178,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         ob('obStart', body).then(function (r) {
           function done(msg) { A.closeModal(); toast(msg); A.go('#/onboarding/' + r.file.id); }
           if (!r.file.staff) return done(r.file.isTest ? 'Test onboarding started. Email sent to you only.' : 'Invite sent to ' + r.file.email + '.');
-          go.textContent = 'Preparing documents…';
-          return queuePacket(r.file.id, function (m) { go.textContent = m; }).then(function () { done(r.file.isTest ? 'Test packet sent to you only.' : 'Packet sent to ' + r.file.email + '.'); })
+          go.textContent = 'Preparing…';
+          return queuePacket(r.file.id, function (m) { go.textContent = m; }).then(function () { done(r.file.isTest ? 'Test packet ready.' : 'Packet ready.'); })
             .catch(function (e) { A.closeModal(); toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id); });
         }).catch(function (e) { busy(go, false); err.appendChild(errBox(e.message)); });
       }
@@ -247,7 +247,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         ob('obSaveAdmin', p).then(function (r) {
           if (!r.regenerate) { toast(r.termsChanged ? 'Saved. The packet uses these terms.' : 'Saved.'); return reload(f.id); }
           busy(save, true, 'Rebuilding packet…');
-          return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt; ' + f.firstName + ' was emailed the updated version and the old one was deleted.'); reload(f.id); });
+          return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt. The old unsigned packet was deleted.'); reload(f.id); });
         }).catch(function (e) { busy(save, false); err.appendChild(errBox(e.message)); });
       } }, locked ? 'Save Other Terms' : 'Save terms');
       add(out, [T.dom, err, h('div', { class: 'actions' }, save)]);
@@ -268,7 +268,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       build.onclick = function () {
         if (f.status === 'packet_sent' && !confirm('Rebuild the packet from the current terms and intake? ' + f.firstName + ' gets the updated version; the old unsigned packet is deleted.')) return;
         busy(build, true, 'Building…');
-        queuePacket(f.id, function (m) { build.textContent = m; }).then(function () { toast('Packet sent to ' + f.firstName + '.'); reload(f.id); }).catch(function (e) { busy(build, false); info.appendChild(errBox(e.message)); });
+        queuePacket(f.id, function (m) { build.textContent = m; }).then(function () { toast('Packet ready for ' + f.firstName + '.'); reload(f.id); }).catch(function (e) { busy(build, false); info.appendChild(errBox(e.message)); });
       };
       var docs = h('ul', { class: 'obdocs' }, (f.staff ? [f.role === 'tc' ? 'TC Confidentiality, IP & Client Data Disclosure' : 'Staff Confidentiality, IP & Client Data Disclosure', 'Policies & Procedures acknowledgment', 'IRS Form W-9'] : ['Independent Contractor Agreement (C.A.R. ICA)', 'Exhibit B (commission terms)', 'Policies & Procedures acknowledgment', 'IRS Form W-9']).map(function (x) { return h('li', null, x); }));
       if (f.status === 'invited' && f.staff) add(out, [docs, h('div', { class: 'toolbar' }, build)]);
@@ -340,7 +340,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
 
     /* ================= packet (built on the E-Sign server; the browser only finds the Exhibit B labels) ================= */
     async function findText(bytes, needles) {
-      var doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise, hits = [];
+      var doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, disableAutoFetch: true, disableStream: true }).promise, hits = [];
       for (var p = 1; p <= doc.numPages; p++) {
         var page = await doc.getPage(p), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
         tc.items.forEach(function (it) { needles.forEach(function (n) { if (it.str && it.str.indexOf(n) >= 0) hits.push({ needle: n, page: p, x: it.transform[4] / vp.width, y: 1 - it.transform[5] / vp.height, W: vp.width, H: vp.height }); }); });
@@ -352,18 +352,18 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     /** prepare → label positions → queue → poll. Resolves with the status (envelopeId, signUrl for the agent). */
     async function queuePacket(id, onMsg, intakeToken) {
       onMsg = onMsg || function () { };
-      onMsg('Preparing your documents…');
-      var prep = await retryNet(function () { return intakeToken ? A.api('obIntakePrepare', { intakeToken: intakeToken }) : A.api('obPacketPrepare', { id: id }); }, 3);
+      onMsg('Preparing…');
+      var prep = await retryNet(function () { return intakeToken ? A.api('obIntakePrepare', { intakeToken: intakeToken, embedded: true }) : A.api('obPacketPrepare', { id: id, embedded: true }); }, 3);
       var t = await findText(A.bytesFromB64(prep.pdf), prep.needles || ['Agent Name', 'Enrique Esparza', 'Initials']);
-      await retryNet(function () { return intakeToken ? A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits }) : A.api('obPacketQueue', { id: id, hits: t.hits }); }, 3);
-      onMsg('Building your packet… (usually under a minute)');
-      for (var i = 0; i < 90; i++) {
-        await sleep(i < 5 ? 2000 : 4000);
+      onMsg('Building…');
+      await retryNet(function () { return intakeToken ? A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits, embedded: true }) : A.api('obPacketQueue', { id: id, hits: t.hits, embedded: true }); }, 3);
+      for (var i = 0; i < 120; i++) {
+        await sleep(i < 30 ? 1000 : 2000);
         var st = await retryNet(function () { return intakeToken ? A.api('obIntakeStatus', { intakeToken: intakeToken }) : A.api('obPacketStatus', { id: id }); }, 5);
         if (st.state === 'ready') return st;
         if (st.state === 'error') throw new Error(st.error || 'The packet could not be built.');
       }
-      throw new Error('Still building. We will email the signing link as soon as it is ready.');
+      throw new Error('Still building. Tap Submit intake again in a moment.');
     }
     /** Page thumbnails with every tab drawn on top (agent = red, broker = gold). */
     async function packetPreview(id, box) {
@@ -425,19 +425,18 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         clear(err); if (submit && !yes.checked && !no.checked) { err.appendChild(errBox('Answer the vehicle question.')); return; }
         busy(b, true, submit ? 'Submitting…' : 'Saving…');
         var saveP = intakeToken ? A.api('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
-        saveP.then(function (d) { busy(b, false); if (submit) done(d.file); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
+        saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
-      function done(file) {
+      function done() {
         clear($app);
-        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Preparing your agreement packet…'), acts = h('div', { class: 'obdone-acts' }), spin = h('div', { class: 'obspin' });
-        $app.appendChild(h('div', { class: 'done-hero obdone' }, h('h1', null, 'Thank you, ' + file.firstName + '!'),
-          h('p', null, 'Your intake is in. Last step: review and sign your agreement packet (Independent Contractor Agreement, Exhibit B, Policies & Procedures acknowledgment and W-9, all in one envelope).'),
-          spin, msg, acts, A.isAdmin() ? h('a', { class: 'btn ghost', href: '#/onboarding/' + file.id }, 'Back to the onboarding') : null));
-        queuePacket(file.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
-          spin.remove();
-          msg.textContent = 'Your packet is ready. We also emailed you the signing link.';
-          if (st.signUrl) acts.appendChild(h('a', { class: 'btn red big', href: st.signUrl }, 'Review & sign now'));
-        }).catch(function (e) { spin.remove(); msg.textContent = ''; acts.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
+        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Preparing…'), spin = h('div', { class: 'obspin' });
+        $app.appendChild(h('div', { class: 'done-hero obdone' }, spin, msg));
+        queuePacket(f.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
+          var url = String(st.signUrl || ''), hash = url.indexOf('#') >= 0 ? url.slice(url.indexOf('#')) : '';
+          if (hash) { A.go(hash); return; }
+          spin.remove(); msg.textContent = '';
+          $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
+        }).catch(function (e) { spin.remove(); msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
       var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, onclick: function () { save(true, sb); } }, 'Submit intake');
