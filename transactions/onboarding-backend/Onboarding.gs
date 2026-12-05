@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.6';   // middle name + suffix on the user row and AgentProfiles; display name stays First Last
+TC.VERSION = '1.13.8';   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -87,6 +87,7 @@ var OB_SOCIAL_KEYS = ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtu
 PUBLIC_ACTIONS.obSignedHook = true;
 PUBLIC_ACTIONS.obPacketSource = true; PUBLIC_ACTIONS.obPacketLinked = true; PUBLIC_ACTIONS.obAgentSigned = true;   // E-Sign server only (HMAC)
 PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakePacketSource = true;   // invite-token intake, no login
+PUBLIC_ACTIONS.obIntakeExhibitKit = true; PUBLIC_ACTIONS.obIntakeSignMeta = true; PUBLIC_ACTIONS.obIntakeStamp = true;
 ['obList', 'obGet', 'obStart', 'obSaveAdmin', 'obExhibitB', 'obPacketData', 'obPacketSent', 'obVerifyLicense', 'obConfirmDre',
   'obOffboard', 'obChecklist', 'obCancel', 'obReferrals', 'obPurgeTest', 'obResendInvite', 'obTeams', 'obTeamAdd'].forEach(function (a) { ADMIN_ACTIONS[a] = true; });
 READ_ACTIONS.obTeams = true; READ_ACTIONS.obList = true; READ_ACTIONS.obGet = true; READ_ACTIONS.obReferrals = true; READ_ACTIONS.obMine = true; READ_ACTIONS.profileGet = true;
@@ -432,6 +433,7 @@ ACTIONS.obStart = function (ctx) {
     return { file: obOut_(f, true) };
   }
   if (b.sendInvite !== false) obSendInvite_(f);
+  try { obEnsureExhibitKit_(); } catch (eKit) { console.warn('exhibit template: ' + eKit); }
   return { file: obOut_(f, true) };
 };
 /* TC welcome: Transaction Center only. Short, with Enrique's inline-image signature (two images, never attachments). */
@@ -735,6 +737,114 @@ function obFillExhibitB_(docId, f) {
   });
   d.saveAndClose();
 }
+
+/* One-time Exhibit B measurement. The clean PDF is the untouched template. The marker PDF writes a
+ * token into each value cell so the browser can learn where to draw. Both are cached; submit does not copy a Doc. */
+var OB_EXHIBIT_MARK = { AN: 'ZQAN', TM: 'ZQTM', NT: 'ZQNT', FN: 'ZQFN', MN: 'ZQMN', LN: 'ZQLN', SX: 'ZQXS', PH: 'ZQPH', EM: 'ZQEM', BD: 'ZQBD', SH: 'ZQSH', AD: 'ZQAD', IG: 'ZQIG', TT: 'ZQTT', FB: 'ZQFB', XH: 'ZQXH', DRE: 'ZQDRE', MLS: 'ZQMLS', BRD: 'ZQBRD', EFN: 'ZQEFN', ELN: 'ZQELN', EPH: 'ZQEPH', EEM: 'ZQEEM', SP: 'ZQSP', CAP: 'ZQCAP' };
+function obExhibitMarkMap_() {
+  var M = OB_EXHIBIT_MARK;
+  return {
+    'agent information': { 'First Name': M.FN, 'Middle Name': M.MN, 'Last Name': M.LN, 'Suffix': M.SX, 'Phone Number': M.PH, 'Email': M.EM, 'Birth Date': M.BD, 'Shirt Size': M.SH, 'Address': M.AD, 'IG Handle': M.IG, 'TikTok Handle': M.TT, 'FB Handle': M.FB, 'X Handle': M.XH },
+    'department of real estate information': { 'DRE#': M.DRE, 'MLS ID': M.MLS, 'Board of Realtors': M.BRD },
+    'emergency contact': { 'First Name': M.EFN, 'Last Name': M.ELN, 'Phone Number': M.EPH, 'Email': M.EEM },
+    'commission information': { 'Agent Split Agreement': M.SP, 'Cap Amount': M.CAP }
+  };
+}
+function obFillExhibitMarkers_(docId) {
+  var d = DocumentApp.openById(docId), body = d.getBody(), tables = body.getTables(), maps = obExhibitMarkMap_();
+  tables.forEach(function (t) {
+    var head = String(t.getCell(0, 0).getText() || '').trim().toLowerCase();
+    if (/^agent name/i.test(head)) { t.getCell(0, 0).setText(OB_EXHIBIT_MARK.AN); return; }
+    if (head === 'team name' && t.getNumRows() > 1) { t.getCell(1, 0).setText(OB_EXHIBIT_MARK.TM); return; }
+    if (head === 'other terms' && t.getNumRows() > 1) {
+      var cell = t.getCell(1, 0), base = String(cell.getText() || '').replace(/\s+$/, '');
+      cell.setText(base + '\n\n' + OB_EXHIBIT_MARK.NT);
+      return;
+    }
+    var m = maps[head]; if (!m) return;
+    for (var r = 1; r < t.getNumRows() - 1; r++) {
+      var row = t.getRow(r);
+      for (var c = 0; c < row.getNumCells(); c++) {
+        var label = String(row.getCell(c).getText() || '').trim();
+        if (Object.prototype.hasOwnProperty.call(m, label)) t.getRow(r + 1).getCell(c).setText(m[label]);
+      }
+    }
+  });
+  d.saveAndClose();
+}
+function obDriveFile_(id) {
+  if (!id) return null;
+  try { var f = DriveApp.getFileById(id); return f.isTrashed() ? null : f; } catch (e) { return null; }
+}
+function obEnsureExhibitKit_() {
+  var p = props_(), clean = obDriveFile_(p.getProperty('OB_EXHIBIT_CLEAN_ID')), marker = obDriveFile_(p.getProperty('OB_EXHIBIT_MARKER_ID'));
+  var folder = DriveApp.getFolderById(OB.AGENTS_FOLDER_ID);
+  if (!clean) {
+    clean = folder.createFile(DriveApp.getFileById(OB.EXHIBIT_B_DOC_ID).getAs('application/pdf').setName('Exhibit B template.pdf'));
+    p.setProperty('OB_EXHIBIT_CLEAN_ID', clean.getId());
+  }
+  if (!marker) {
+    var copy = DriveApp.getFileById(OB.EXHIBIT_B_DOC_ID).makeCopy('Exhibit B marker map', folder);
+    obFillExhibitMarkers_(copy.getId());
+    Utilities.sleep(1000);
+    marker = folder.createFile(DriveApp.getFileById(copy.getId()).getAs('application/pdf').setName('Exhibit B markers.pdf'));
+    copy.setTrashed(true);
+    p.setProperty('OB_EXHIBIT_MARKER_ID', marker.getId());
+    p.deleteProperty('OB_EXHIBIT_POS');
+  }
+  var pos = null;
+  try { pos = JSON.parse(p.getProperty('OB_EXHIBIT_POS') || 'null'); } catch (e) { pos = null; }
+  return { clean: clean, marker: marker, positions: pos };
+}
+ACTIONS.obIntakeExhibitKit = function (ctx) {
+  obFileByIntakeToken_(ctx.body.intakeToken);
+  var k = obEnsureExhibitKit_();
+  var out = { positions: k.positions || null, cleanPdf: Utilities.base64Encode(k.clean.getBlob().getBytes()) };
+  if (!k.positions) out.markerPdf = Utilities.base64Encode(k.marker.getBlob().getBytes());
+  return out;
+};
+ACTIONS.obIntakeSignMeta = function (ctx) {
+  var f = obFileByIntakeToken_(ctx.body.intakeToken);
+  if (!f.intakeSubmittedAt && !obIsTest_(f) && !obIsStaff_(f)) fail_('Submit the intake first.', 'INCOMPLETE');
+  if (f.agentSignedAt) fail_('The agent already signed this packet.', 'LOCKED');
+  var o = obOwner_();
+  return { id: f.id, staff: obIsStaff_(f), role: obRoleOf_(f), test: obIsTest_(f),
+    agent: { name: obName_(f), email: f.email, firstName: f.firstName },
+    broker: { name: OB.BROKER.signer, email: (o && o.email) || TC.OWNER_EMAIL, userId: (o && o.id) || '' },
+    previousEnvelopeId: f.packetEnvelopeId || '' };
+};
+/** Stamp values for the official packet. No Google Doc copy. The hash is computed here, never taken from the client. */
+ACTIONS.obIntakeStamp = function (ctx) {
+  var f = obFileByIntakeToken_(ctx.body.intakeToken);
+  if (f.agentSignedAt) fail_('The agent already signed this packet.', 'LOCKED');
+  return obStampPayload_(f);
+};
+function obStampPayload_(f) {
+  var o = obOwner_(), broker = { name: OB.BROKER.signer, email: (o && o.email) || TC.OWNER_EMAIL, userId: (o && o.id) || '' };
+  var agent = { name: obName_(f), email: f.email, firstName: f.firstName };
+  if (obIsStaff_(f)) return { id: f.id, staff: true, role: obRoleOf_(f), test: obIsTest_(f), agent: agent, broker: broker, previousEnvelopeId: f.packetEnvelopeId || '', intakeSubmitted: !!f.intakeSubmittedAt, hash: '', stamp: {} };
+  var plan = obPlanText_(f), addr2 = [f.mailingCity, [f.mailingState, f.mailingZip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  var eff = f.effectiveDate || Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd');
+  var effUs = eff.length >= 10 ? eff.slice(5, 7) + '/' + eff.slice(8, 10) + '/' + eff.slice(0, 4) : '';
+  var bd = f.birthDate && String(f.birthDate).length >= 10 ? String(f.birthDate).slice(5, 7) + '/' + String(f.birthDate).slice(8, 10) + '/' + String(f.birthDate).slice(0, 4) : '';
+  var so = f.socials || {};
+  var stamp = {
+    'agent.fullName': obName_(f), 'agent.firstName': f.firstName || '', 'agent.lastName': f.lastName || '', 'agent.email': f.email || '', 'agent.phone': f.phone || '',
+    'agent.address': f.mailingAddress || '', 'agent.cityStateZip': addr2, 'agent.addressFull': [f.mailingAddress, addr2].filter(Boolean).join(', '),
+    'agent.dre': f.dre || '', 'agent.licenseType': f.licenseType || '', 'agent.isSalesperson': f.licenseType === 'Salesperson' ? 'X' : '', 'agent.isBroker': f.licenseType === 'Broker' ? 'X' : '',
+    'agent.otherNames': f.otherNames || 'None', 'agent.mlsId': f.mlsId || '',
+    'plan.split': plan.split, 'plan.cap': plan.cap, 'agreement.date': effUs, 'broker.notes': f.brokerNotes || '',
+    'broker.name': OB.BROKER.name, 'broker.address': OB.BROKER.address, 'broker.cityStateZip': OB.BROKER.cityStateZip, 'broker.phone': OB.BROKER.phone,
+    'broker.email': OB.BROKER.email, 'broker.dre': OB.BROKER.corpDre, 'broker.signer': OB.BROKER.signer, 'broker.signerDre': OB.BROKER.signerDre,
+    'broker.association': f.board || OB.BROKER.association, 'team.name': obTeamName_(f.teamId), 'ins.baseline': OB.AUTO_INS.baseline, 'ins.propertyDamage': OB.AUTO_INS.propertyDamage,
+    'exhibit.middle': f.middleName || '', 'exhibit.suffix': f.suffix || '', 'exhibit.birth': bd, 'exhibit.shirt': f.shirtSize || '',
+    'exhibit.emFirst': f.emergencyFirst || '', 'exhibit.emLast': f.emergencyLast || '', 'exhibit.emPhone': f.emergencyPhone || '', 'exhibit.emEmail': f.emergencyEmail || '',
+    'exhibit.ig': so.instagram || '', 'exhibit.tt': so.tiktok || '', 'exhibit.fb': so.facebook || '', 'exhibit.x': so.x || ''
+  };
+  var keys = Object.keys(stamp).sort(), raw = keys.map(function (k) { return k + '=' + stamp[k]; }).join('\n');
+  var hash = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw));
+  return { id: f.id, staff: false, role: obRoleOf_(f), test: obIsTest_(f), agent: agent, broker: broker, stamp: stamp, hash: hash, previousEnvelopeId: f.packetEnvelopeId || '', intakeSubmitted: !!f.intakeSubmittedAt };
+};
 
 /* ------------------------------ packet (E-Sign builds + sends; TC supplies stamp values) ------------------------------ */
 ACTIONS.obPacketData = function (ctx) { return obPacketData_(obFile_(ctx.body.id)); };

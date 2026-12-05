@@ -1,4 +1,6 @@
 /**
+ * SUPERSEDED by esign/onboarding-backend/Onboarding.gs at 1.7.5. Do not paste this file over Onboarding.
+ *
  * ENESMA E-Sign · Onboarding 1.7.3
  * Sign the onboarding packet on the same screen. No signer-invite email on the agent intake.
  *

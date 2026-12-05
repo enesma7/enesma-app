@@ -1,8 +1,8 @@
 /* ENESMA E-Sign · Agent onboarding & offboarding (individual agents). Loaded before app.js; app.js calls window.ES_ONB(ESAPP).
  * Admin:  #/onboarding (list + start with DRE#, split, cap, team, effective date, referral, notes), #/onboarding/<id>
  *         (terms editable until the agent signs, packet status + preview, DRE confirm, offboarding)
- * Agent:  #/intake (own file) → on submit the server builds ONE packet (ICA + Exhibit B + P&P ack + W-9) and
- *         the signing view opens on this screen. Admin can open #/intake/<id> for any file.
+ * Agent:  #/intake (own file) → the server builds the official packet while the form is open, and Submit opens the
+ *         signing view on this screen immediately. Admin can open #/intake/<id> for any file.
  * Signing page: after the packet is fully executed, the Associate-Licensee sees the "Congratulations & Welcome" screen, then an optional
  *         "Connect your accounts" step (Agent Hub → Connections). It is links only: the signature is already saved.
  * Data lives in the Transaction Center (owner-only); E-Sign only proxies through action "ob". */
@@ -338,7 +338,27 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       return b.length ? h('div', { class: 'toolbar obdanger' }, b) : null;
     }
 
-    /* ================= packet (built on the E-Sign server; the browser only finds the Exhibit B labels) ================= */
+    /* ================= packet: the server builds the official PDF while the form is open; Submit only opens it ================= */
+    var packetHold = false, packetWatch = null, warmFlight = null;
+    function scheduleWarm(f, intakeToken, vals) {
+      if (packetHold || f.staff) return;
+      clearTimeout(scheduleWarm.t);
+      scheduleWarm.t = setTimeout(function () {
+        if (packetHold) return;
+        var v = vals();
+        warmFlight = A.api('obIntakeSave', { intakeToken: intakeToken, values: v, submit: false }).then(function () {
+          return A.api('obIntakeWarm', { intakeToken: intakeToken });
+        }).catch(function () { }).then(function () { warmFlight = null; });
+      }, 800);
+    }
+    async function openIntake(intakeToken) {
+      if (warmFlight) { try { await warmFlight; } catch (e0) { } }
+      var r = await A.api('obIntakeOpen', { intakeToken: intakeToken });
+      return r.signUrl || '';
+    }
+    /* The old browser assembler is intentionally gone. An intake token must not supply the signed PDF. */
+
+    /* ================= packet (admin rebuilds still use prepare / queue / poll) ================= */
     async function findText(bytes, needles) {
       var doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, disableAutoFetch: true, disableStream: true }).promise, hits = [];
       for (var p = 1; p <= doc.numPages; p++) {
@@ -427,19 +447,35 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         var saveP = intakeToken ? A.api('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
         saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
-      function done() {
-        clear($app);
-        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Preparing…'), spin = h('div', { class: 'obspin' });
-        $app.appendChild(h('div', { class: 'done-hero obdone' }, spin, msg));
+      function showQueued(msg) {
         queuePacket(f.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
           var url = String(st.signUrl || ''), hash = url.indexOf('#') >= 0 ? url.slice(url.indexOf('#')) : '';
           if (hash) { A.go(hash); return; }
-          spin.remove(); msg.textContent = '';
+          msg.textContent = '';
           $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
-        }).catch(function (e) { spin.remove(); msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
+        }).catch(function (e) { msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
+      }
+      function done() {
+        clear($app);
+        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Opening your documents…');
+        $app.appendChild(h('div', { class: 'done-hero obdone' }, h('div', { class: 'obspin' }), msg));
+        if (!(intakeToken && !f.staff)) return showQueued(msg);
+        packetHold = true;
+        if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
+        openIntake(intakeToken).then(function (url) {
+          var hash = String(url || ''), cut = hash.indexOf('#');
+          if (cut >= 0) { A.go(hash.slice(cut)); return; }
+          msg.textContent = '';
+          $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
+        }).catch(function (e) {
+          var fallback = e && (e.code === 'FALLBACK' || e.code === 'TIMEOUT' || e.code === 'SETUP' || /unknown action/i.test(e.message || ''));
+          if (fallback) { msg.textContent = 'Preparing…'; return showQueued(msg); }
+          msg.textContent = '';
+          $app.appendChild(errBox((e && e.message ? e.message : 'Something went wrong.') + ' Open your invite link again and tap Submit intake to finish.'));
+        });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
-      var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, onclick: function () { save(true, sb); } }, 'Submit intake');
+      var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, 'data-k': 'intake-submit', onclick: function () { save(true, sb); } }, 'Submit intake');
       add($app, [f.isTest ? h('div', { class: 'obtestbar' }, h('b', null, 'TEST onboarding'), ' · filled by the admin; nothing is published.') : null,
         h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Complete your onboarding'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
@@ -456,6 +492,14 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           h('div', { class: 'toolbar' }, h('label', { class: 'check' }, yes, ' Yes'), h('label', { class: 'check' }, no, ' No')), insBox)),
         section('Social & website (optional)', 'Shown on your public profile once you’re active. You can change these later in the Agent Hub.', h('div', { class: 'row2 wrap' }, Object.keys(S2).map(function (k) { return fld({ x: 'X', tiktok: 'TikTok', youtube: 'YouTube', linkedin: 'LinkedIn' }[k] || (k[0].toUpperCase() + k.slice(1)), S2[k]); }))),
         err, h('div', { class: 'actions' }, sb, sv)]);
+      if (!locked && intakeToken && !f.staff) {
+        packetHold = false;
+        if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); }
+        packetWatch = function () { if ($app.querySelector('[data-k="intake-submit"]')) scheduleWarm(f, intakeToken, vals); };
+        $app.addEventListener('input', packetWatch);
+        $app.addEventListener('change', packetWatch);
+        scheduleWarm(f, intakeToken, vals);
+      }
     }
 
     /* ================= welcome screen (signing page) ================= */
