@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.5';
+TC.VERSION = '1.13.6';   // middle name + suffix on the user row and AgentProfiles; display name stays First Last
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -105,6 +105,43 @@ function obMoney_(v) { var n = Number(String(v === undefined || v === null ? '' 
 function obFmtMoney_(n) { n = Number(n) || 0; return '$' + n.toFixed(n % 1 ? 2 : 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function obName_(f) { return [f.firstName, f.middleName, f.lastName, f.suffix].filter(function (x) { return String(x || '').trim(); }).join(' '); }
 function obShortName_(f) { return [f.firstName, f.lastName].filter(Boolean).join(' '); }
+function obSuffix_(v) {
+  var s = obLine_(v, 10); if (!s) return '';
+  var known = { jr: 'Jr', sr: 'Sr', ii: 'II', iii: 'III', iv: 'IV' }, k = s.replace(/\./g, '').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(known, k) ? known[k] : s;
+}
+/** Appends middleName and suffix on the Users row by header, after the Transaction Center columns. Does not change name, firstName or lastName. */
+function obWriteUserIdentity_(f) {
+  if (!f || obIsTest_(f) || !f.userId) return;
+  try {
+    var u = get_('Users', f.userId);
+    if (!u || !u._row) return;
+    var sh = ss_().getSheetByName('Users');
+    if (!sh) return;
+    var last = Math.max(1, sh.getLastColumn()), head = sh.getRange(1, 1, 1, last).getValues()[0];
+    function col(key) {
+      var i, c = -1;
+      for (i = 0; i < head.length; i++) if (String(head[i] || '') === key) { c = i + 1; break; }
+      if (c > 0) return c;
+      c = Math.max(last, (TABLES.Users || []).length) + 1;
+      if (sh.getMaxColumns() < c) sh.insertColumnsAfter(sh.getMaxColumns(), c - sh.getMaxColumns());
+      sh.getRange(1, c).setValue(key);
+      head[c - 1] = key; last = c;
+      return c;
+    }
+    [['middleName', f.middleName || ''], ['suffix', f.suffix || '']].forEach(function (pair) {
+      sh.getRange(u._row, col(pair[0])).setNumberFormat('@').setValue(String(pair[1]));
+    });
+    if (CTX && CTX.cache) delete CTX.cache.Users;
+  } catch (e) { console.error('obWriteUserIdentity_ ' + (e && e.message || e)); }
+}
+function obSyncIdentity_(f) {
+  obWriteUserIdentity_(f);
+  if (!f || obIsTest_(f) || !f.userId) return;
+  try {
+    if (obProfileRead_(f.userId)) obProfileUpsert_(f.userId, { middleName: f.middleName || '', suffix: f.suffix || '', legalName: obName_(f) });
+  } catch (e) { console.error('obSyncIdentity_ ' + (e && e.message || e)); }
+}
 function obFile_(id) { var f = get_('AgentFile', String(id || '')); if (!f) fail_('Onboarding file not found.', 'NOT_FOUND'); return f; }
 function obIsAdmin_(ctx) { return ctx.role === 'admin'; }
 function obOwner_() { return all_('Users').filter(function (u) { return u.owner === '1'; })[0] || null; }
@@ -319,7 +356,7 @@ function obOut_(f, full) {
   var o = { id: f.id, userId: f.userId, status: f.status, statusLabel: OB_STATUS[f.status] || f.status, isTest: obIsTest_(f),
     role: obRoleOf_(f), roleLabel: OB_ROLES[obRoleOf_(f)], staff: obIsStaff_(f),
     agentType: f.agentType || 'individual', teamId: f.teamId || '', teamRole: f.teamRole || '',
-    name: obName_(f), firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email,
+    name: obName_(f), displayName: obShortName_(f), firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email,
     planMode: f.planMode || 'standard', splitPct: f.splitPct, capBase: f.capBase, capEffective: f.capEffective,
     referredById: f.referredById, referredByName: obUserName_(f.referredById), referralTier: f.referralTier, referralActive: f.referralActive === '1',
     agentReferral: f.agentReferral || '', teamName: obTeamName_(f.teamId), dre: f.dre, dreLookupUrl: obDreUrl_(f.dre), licenseVerifiedAt: f.licenseVerifiedAt,
@@ -380,13 +417,14 @@ ACTIONS.obStart = function (ctx) {
   }
   var f = insert_('AgentFile', { id: (test ? 'OBT' : 'OB') + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(), userId: userId,
     agentType: 'individual', teamId: '', teamRole: role === 'team_leader' ? 'leader' : '', status: 'invited', isTest: test ? '1' : '', onboardRole: role,
-    firstName: first, middleName: obLine_(b.middleName, 50), lastName: last, suffix: obLine_(b.suffix, 10), email: email, phone: phone,
+    firstName: first, middleName: obLine_(b.middleName, 50), lastName: last, suffix: obSuffix_(b.suffix), email: email, phone: phone,
     planMode: terms.planMode, splitPct: terms.splitPct, capBase: terms.capBase, capEffective: terms.capBase, dre: terms.dre,
     teamId: terms.teamId, referredById: terms.referredById, referralTier: terms.referralTier, effectiveDate: terms.effectiveDate, brokerNotes: terms.brokerNotes,
     licenseVerifiedAt: b.licenseVerified && !staff ? obNow_() : '', socials: {}, checklist: {}, createdAt: obNow_(), createdBy: ctx.user.id, updatedAt: obNow_() });
   if (userId && terms.referredById === userId) fail_('An agent cannot refer themselves.');
   if (!staff) update_('AgentFile', f, { capEffective: String(obEffectiveCap_(f.userId || f.id, Number(f.capBase) || 0).cap) });
   obFolders_(f);
+  obWriteUserIdentity_(f);
   audit_('ob_started', '', '', { file: f.id, test: test, role: role, dre: f.dre, splitPct: f.splitPct, capBase: f.capBase, teamId: f.teamId, referredById: f.referredById, effectiveDate: f.effectiveDate });
   if (staff) {
     // Staff get the e-sign packet (disclosure + P&P acknowledgment + W-9) built by E-Sign right after this call. The login stays OFF until they sign.
@@ -474,13 +512,13 @@ function obFileByIntakeToken_(token) {
 }
 function obInviteLink_(f, tok) { return OB.ESIGN_URL + '#/intake/' + (tok || obIssueIntakeToken_(f)); }
 function obInviteHtml_(f, tok) {
-  var inner = '<p style="margin:0 0 22px">Complete your information and Sign the Onboarding Documents.</p>' +
-    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'ONBOARDING', 'red') + '</div>';
+  var inner = '<p style="margin:0 0 22px">Fill out your information and e-sign your agreement packet.</p>' +
+    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'Start Onboarding', 'red') + '</div>';
   return obMailHtml_('You have been invited to join ENESMA Realty, ' + obEsc_(f.firstName), inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
 function obInviteText_(f, tok) {
-  return ['You have been invited to join ENESMA Realty, ' + (f.firstName || '') + '.', '', 'Complete your information and Sign the Onboarding Documents.', '',
-    'ONBOARDING: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
+  return ['You have been invited to join ENESMA Realty, ' + (f.firstName || '') + '.', '', 'Fill out your information and e-sign your agreement packet.', '',
+    'Start Onboarding: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
 }
 function obSendInvite_(f) {
   var tok = obIssueIntakeToken_(f);
@@ -502,8 +540,10 @@ ACTIONS.obMine = function (ctx) {
 function obApplyIntake_(f, b, admin) {
   if (!admin && ['invited', 'intake'].indexOf(f.status) < 0) fail_('Your intake is locked while your packet is out for signature.', 'LOCKED');
   var v = b.values || {}, p = { updatedAt: obNow_() };
-  ['middleName', 'suffix', 'shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip', 'licenseType', 'otherNames', 'mlsId', 'board',
+  ['shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip', 'licenseType', 'otherNames', 'mlsId', 'board',
     'emergencyFirst', 'emergencyLast', 'emergencyRelation', 'insCarrier', 'insPolicy'].forEach(function (k) { if (v[k] !== undefined) p[k] = obLine_(v[k], 150); });
+  if (v.middleName !== undefined) p.middleName = obLine_(v.middleName, 50);
+  if (v.suffix !== undefined) p.suffix = obSuffix_(v.suffix);
   if (v.phone !== undefined) p.phone = v.phone ? cleanPhone_(v.phone) : '';
   if (v.emergencyPhone !== undefined) p.emergencyPhone = v.emergencyPhone ? cleanPhone_(v.emergencyPhone) : '';
   if (v.emergencyEmail !== undefined) { var ee = String(v.emergencyEmail || '').trim().toLowerCase(); if (ee && !validEmail_(ee)) fail_('Enter a valid emergency contact email.'); p.emergencyEmail = ee; }
@@ -516,7 +556,9 @@ function obApplyIntake_(f, b, admin) {
   if (p.licenseType && ['Salesperson', 'Broker'].indexOf(p.licenseType) < 0) fail_('License type is Salesperson or Broker.');
   if (admin && v.firstName) p.firstName = cleanName_(v.firstName, 'First name');
   if (admin && v.lastName) p.lastName = cleanName_(v.lastName, 'Last name');
+  Object.keys(p).forEach(function (k) { f[k] = p[k]; });
   update_('AgentFile', f, p);
+  obSyncIdentity_(f);
   if (b.submit) {
     var miss = obMissing_(f);
     if (miss.length) { var e = new Error('Please complete: ' + miss.join(', ') + '.'); e.code = 'INCOMPLETE'; e.fields = miss; throw e; }
@@ -850,7 +892,8 @@ ACTIONS.obConfirmDre = function (ctx) {
 function obPublishProfile_(f) {
   var so = f.socials || {};
   var row = { id: f.userId, email: f.email, dre: f.dre, mlsId: f.mlsId, website: so.website || '', facebook: so.facebook || '', instagram: so.instagram || '',
-    tiktok: so.tiktok || '', x: so.x || '', linkedin: so.linkedin || '', youtube: so.youtube || '', zillow: so.zillow || '' };
+    tiktok: so.tiktok || '', x: so.x || '', linkedin: so.linkedin || '', youtube: so.youtube || '', zillow: so.zillow || '',
+    middleName: f.middleName || '', suffix: f.suffix || '', legalName: obName_(f) };
   if (obIsTest_(f)) return { dryRun: true, wouldPublish: { name: obShortName_(f), slug: rosterSlug_(obShortName_(f)), dre: f.dre }, to: ['www.enesmarealty.com/agents', 'Agent Hub · Agents'] };
   obProfileUpsert_(f.userId, row);
   return { dryRun: false, slug: rosterSlug_(obShortName_(f)) };
@@ -1089,6 +1132,9 @@ ACTIONS.profileGet = function (ctx) {
   var u = ctx.user, p = obProfileRead_(u.id) || {}, f = all_('AgentFile').filter(function (x) { return x.userId === u.id; }).pop();
   var out = { id: u.id, name: displayName_(u), email: u.email, phone: u.phone || '', dre: String(p.dre || (f && f.dre) || ''), locked: ['name', 'dre'] };
   OB_PROFILE_KEYS.forEach(function (k) { out[k] = String(p[k] || (k === 'mlsId' && f ? f.mlsId : '') || ''); });
+  out.middleName = String((f && f.middleName) || p.middleName || '');
+  out.suffix = String((f && f.suffix) || p.suffix || '');
+  out.legalName = f ? obName_(f) : String(p.legalName || out.name || '');
   return { profile: out };
 };
 ACTIONS.profileSave = function (ctx) {

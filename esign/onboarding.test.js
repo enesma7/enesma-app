@@ -4,7 +4,22 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.5'/.test(tc) && /ES\.VERSION = '1\.7\.2'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.13\.6'/.test(tc) && /ES\.VERSION = '1\.7\.2'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=10') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+// Middle name and Suffix: optional, no helper text, carried into the legal name and the user/profile rows.
+assert(js.includes("fld('Middle name'") && js.includes("fld('Suffix'") && !/Middle name \(/.test(js) && !/Suffix \(/.test(js), 'labels only');
+assert(/firstName: first\.value, middleName: middle\.value, lastName: last\.value, suffix: suffix\.value/.test(js), 'start sends middle and suffix');
+assert(/function tileName\(f\)/.test(js) && /function legalName\(f\)/.test(js) && js.includes('tileName(f)') && js.includes('legalName(f)'), 'tiles stay first last; legal name joins parts');
+assert(/I\.suffix = suffixSelect\(f\.suffix, locked\)/.test(js) && /t\('middleName', 'Middle name'/.test(js), 'agent intake prefills middle and suffix');
+const obName = new Function('f', tc.slice(tc.indexOf('function obName_(f) {'), tc.indexOf('function obShortName_')).replace(/^function obName_\(f\) /, ''));
+assert.strictEqual(obName({ firstName: 'Ana', middleName: 'Maria', lastName: 'Lopez', suffix: 'Jr' }), 'Ana Maria Lopez Jr');
+assert.strictEqual(obName({ firstName: 'Ana', middleName: '', lastName: 'Lopez', suffix: '' }), 'Ana Lopez');
+assert.strictEqual(obName({ firstName: 'Ana', middleName: '  ', lastName: 'Lopez', suffix: null }), 'Ana Lopez');
+assert.strictEqual(obName({ firstName: 'Ana', lastName: 'Lopez' }), 'Ana Lopez');
+assert(tc.includes('function obSuffix_') && tc.includes('function obWriteUserIdentity_') && tc.includes('function obSyncIdentity_'), 'identity helpers');
+assert(/middleName: f\.middleName \|\| ''/.test(tc) && /legalName: obName_\(f\)/.test(tc) && tc.includes('displayName: obShortName_(f)'), 'profile and display name');
+assert(!/update_\('Users'[\s\S]{0,80}middleName/.test(tc), 'user display columns are not rewritten by update_');
+assert(!/OB_PROFILE_KEYS = \[[^\]]*'middleName'/.test(tc), 'profile editor does not take middle name');
 // DRE#: exactly 8 digits, leading zeros kept, on both sides
 assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
@@ -29,14 +44,18 @@ assert(!/A\.api\(|ob\(/.test(cs), 'connect step makes no API calls (cannot affec
 // Invite email: black logo, gradients, no office address
 assert(/obInviteHtml_[\s\S]*logo-black\.png/.test(tc) && !/obInviteHtml_[\s\S]{0,3000}(Haven Ave|Cerritos)/.test(tc), 'invite email brand');
 assert(js.includes('Resend invitation') && tc.includes('obResendInvite') && tc.includes('This invitation'), 'resend invite');
-assert(tc.includes("ENESMA Realty – Complete Your Onboarding") && tc.includes("You have been invited to join ENESMA Realty, ") && tc.includes("Complete your information and Sign the Onboarding Documents.") && tc.includes("'ONBOARDING'"), 'invite subject and heading');
+assert(tc.includes("ENESMA Realty – Complete Your Onboarding") && tc.includes("You have been invited to join ENESMA Realty, ") && tc.includes("Fill out your information and e-sign your agreement packet.") && tc.includes("'Start Onboarding'"), 'invite subject and heading');
 const inviteSrc = tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('ACTIONS.obResendInvite'));
 assert(inviteSrc.length > 200 && !/Welcome|Congratulations/i.test(inviteSrc), 'invite copy has no Welcome or Congratulations');
 assert(/obSendWelcome_\(fw\);\s*var due =/.test(tc) && tc.includes('is fully executed.') && !tc.includes('receives the welcome email'), 'welcome on execution; DRE mail does not wait on welcome');
 const app = R('esign/app.js');
 assert(app.includes('X.welcome && X.completed && window.ESAPP'), 'congratulations screen only after the packet is fully executed');
 assert(inviteSrc.length > 200 && !/password|Email me a code|Set Up Your Password|Getting started|Agent Hub/i.test(inviteSrc), 'invite has no password or login steps');
-assert((tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('function obInviteText_')).match(/'ONBOARDING'/g) || []).length === 1, 'invite html has one ONBOARDING button');
+assert((tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('function obInviteText_')).match(/'Start Onboarding'/g) || []).length === 1, 'invite html has one Start Onboarding button');
+assert(!tc.includes('Complete your information and Sign the Onboarding Documents.') && !tc.includes("'ONBOARDING'"), 'invite copy matches live');
+assert(js.includes('async function retryNet(fn, n)') && js.includes("e.code !== 'NET'"), 'retry helper');
+assert((js.slice(js.indexOf('async function queuePacket'), js.indexOf('async function packetPreview')).match(/retryNet\(/g) || []).length === 3, 'prepare, queue, and status retry a dropped connection');
+assert(js.includes('Open your invite link again and tap Submit intake to finish.') && !js.includes('The broker has been notified'), 'dropped packet does not claim the broker was notified');
 assert(tc.includes('obIssueIntakeToken_') && es.includes('ACTIONS.obIntakeGet') && js.includes('obIntakeGet') && app.includes('isIntakeTok'), 'no-login intake token');
 assert(tc.includes("1. Set up your Agent Hub password") && tc.includes('Set Up Your Password') && /function obWelcomeHtml_[\s\S]*Email me a code/.test(tc), 'welcome email has password setup');
 
