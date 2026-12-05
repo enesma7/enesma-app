@@ -23,6 +23,14 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     function money(n) { n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
     function fld(label, input) { return h('div', { class: 'f' }, h('label', null, label), input); }
     function inp(v, attrs) { return h('input', Object.assign({ type: 'text', value: v == null ? '' : v }, attrs || {})); }
+    var SUFFIXES = ['', 'Jr', 'Sr', 'II', 'III', 'IV'];
+    function suffixSelect(value, disabled) {
+      var v = String(value == null ? '' : value), opts = SUFFIXES.slice();
+      if (v && opts.indexOf(v) < 0) opts.push(v);
+      return h('select', { disabled: !!disabled }, opts.map(function (s) { return h('option', { value: s, selected: s === v }, s); }));
+    }
+    function tileName(f) { return [f.firstName, f.lastName].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' ') || String(f.name || ''); }
+    function legalName(f) { return [f.firstName, f.middleName, f.lastName, f.suffix].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' ') || String(f.name || '').trim(); }
     function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     function section(title, sub, body, cls) { return h('section', { class: 'card obs ' + (cls || '') }, h('h2', null, title), sub ? h('p', { class: 'sub' }, sub) : null, body); }
 
@@ -49,7 +57,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         var rows = d.files.length ? h('div', { class: 'ob-wrap obt-wrap' }, h('table', { class: 'ob-table obt' }, h('thead', null, h('tr', null, ['Name', 'Role', 'Status', 'Plan', 'Started', 'Updated', ''].map(function (x) { return h('th', null, x); }))),
           h('tbody', null, d.files.map(function (f) {
             return h('tr', { onclick: function () { A.go('#/onboarding/' + f.id); }, tabindex: 0, onkeydown: function (e) { if (e.key === 'Enter') A.go('#/onboarding/' + f.id); } },
-              h('td', { 'data-l': 'Name' }, h('div', null, h('b', null, f.name), h('div', { class: 'm' }, f.email))), h('td', { 'data-l': 'Role' }, f.roleLabel || roleLabel(f.role)), h('td', { 'data-l': 'Status' }, pill(f.status, f.isTest)),
+              h('td', { 'data-l': 'Name' }, h('div', null, h('b', null, tileName(f)), h('div', { class: 'm' }, f.email))), h('td', { 'data-l': 'Role' }, f.roleLabel || roleLabel(f.role)), h('td', { 'data-l': 'Status' }, pill(f.status, f.isTest)),
               h('td', { 'data-l': 'Plan' }, f.staff ? '' : (f.planMode === 'manual' ? 'Manual ' : 'Standard ') + f.splitPct + '/' + (100 - Number(f.splitPct)) + ' · cap ' + money(f.capEffective || f.capBase)),
               h('td', { 'data-l': 'Started' }, A.fmt(f.createdAt, false)), h('td', { 'data-l': 'Updated' }, A.fmt(f.updatedAt, false)),
               h('td', { 'data-l': '', class: 'obt-act', onclick: function (e) { e.stopPropagation(); } }, resendBtn(f, 'btn plain sm')));
@@ -150,7 +158,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       return T;
     }
     function startModal(d) {
-      var first = inp('', { maxlength: 50, autocomplete: 'off' }), last = inp('', { maxlength: 50 }), email = inp('', { type: 'email', maxlength: 120 }), phone = inp('', { type: 'tel', maxlength: 40 });
+      var first = inp('', { maxlength: 50, autocomplete: 'off' }), middle = inp('', { maxlength: 50, autocomplete: 'off' }), last = inp('', { maxlength: 50, autocomplete: 'off' }), suffix = suffixSelect('', false);
+      var email = inp('', { type: 'email', maxlength: 120 }), phone = inp('', { type: 'tel', maxlength: 40 });
       var T = termsFields({}, d || {}, false);
       var role = h('select', { 'data-k': 'role' }, ROLES.map(function (r) { return h('option', { value: r[0] }, r[1]); }));
       var termsWrap = h('div', null, h('h3', { class: 'obh3' }, 'License & terms'), T.dom);
@@ -164,7 +173,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         if (!staff()) { var bad = T.check(isTest()); if (bad) { err.appendChild(errBox(bad)); return; } }
         if (role.value === 'admin' && !isTest() && !confirm('Give ' + (first.value || 'this person') + ' admin access?')) return;
         busy(go, true, 'Starting…');
-        var body = Object.assign({ role: role.value, firstName: first.value, lastName: last.value, email: email.value, phone: phone.value, isTest: isTest() }, staff() ? {} : T.values());
+        // Optional. An older Transaction Center that does not read these keys still starts the onboarding.
+        var body = Object.assign({ role: role.value, firstName: first.value, middleName: middle.value, lastName: last.value, suffix: suffix.value, email: email.value, phone: phone.value, isTest: isTest() }, staff() ? {} : T.values());
         ob('obStart', body).then(function (r) {
           function done(msg) { A.closeModal(); toast(msg); A.go('#/onboarding/' + r.file.id); }
           if (!r.file.staff) return done(r.file.isTest ? 'Test onboarding started. Email sent to you only.' : 'Invite sent to ' + r.file.email + '.');
@@ -176,9 +186,10 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       A.openModal('Start Onboarding', h('div', { class: 'obstart obteamhost' },
         fld('Role', role),
         h('h3', { class: 'obh3' }, 'Person'),
-        h('div', { class: 'row2' }, fld('First name', first), fld('Last name', last)), h('div', { class: 'row2' }, fld('Email', email), fld('Mobile phone', phone)),
+        h('div', { class: 'obnames' }, fld('First name', first), fld('Middle name', middle), fld('Last name', last), fld('Suffix', suffix)),
+        h('div', { class: 'row2' }, fld('Email', email), fld('Mobile phone', phone)),
         termsWrap,
-        err, h('div', { class: 'actions' }, go, h('button', { class: 'btn plain', type: 'button', onclick: A.closeModal }, 'Cancel'))));
+        err, h('div', { class: 'actions' }, go, h('button', { class: 'btn plain', type: 'button', onclick: A.closeModal }, 'Cancel'))), { lg: true });
     }
 
     /* ================= admin detail ================= */
@@ -194,7 +205,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     function drawDetail(d) {
       var f = d.file; clear($app);
       var head = h('div', { class: 'head' }, h('div', null, h('a', { class: 'link', href: '#/onboarding' }, '← All onboardings'), h('span', { class: 'rule' }),
-        h('h1', null, f.name || '(no name)'), h('p', { class: 'sub' }, pill(f.status, f.isTest), ' ', f.email, f.folderUrl ? [' · ', h('a', { href: f.folderUrl, target: '_blank', rel: 'noopener' }, 'Agent folder')] : null),
+        h('h1', null, legalName(f) || '(no name)'), h('p', { class: 'sub' }, pill(f.status, f.isTest), ' ', f.email, f.folderUrl ? [' · ', h('a', { href: f.folderUrl, target: '_blank', rel: 'noopener' }, 'Agent folder')] : null),
         f.dre ? h('div', { class: 'obdre-hero' }, h('span', { class: 'obdre-k' }, 'DRE#'), h('b', { class: 'obdre-n' }, f.dre), dreLink(f.dre), f.licenseVerifiedAt ? h('span', { class: 'obdre-ok' }, '✓ Verified ' + A.fmt(f.licenseVerifiedAt, false)) : h('span', { class: 'obdre-no' }, 'Not verified')) : null), canResend(f) ? h('div', { class: 'toolbar', style: { margin: '8px 0 0' } }, resendBtn(f, 'btn plain sm')) : null);
       add($app, [A.testBar(),
         head, f.staff ? null : stepper(f), roleCard(f), f.staff ? null : planCard(f, d), f.staff ? null : intakeCard(f, d), packetCard(f, d), f.staff ? null : exhibitCard(f), f.staff ? null : dreCard(f), offboardCard(f), dangerCard(f)]);
@@ -216,7 +227,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     function intakeCard(f) {
       var miss = !f.intakeSubmittedAt;
       return section('2 · Agent intake', null, h('div', null,
-        kv([['Legal name', f.name], ['Phone', f.phone], ['Mailing address', [f.mailingAddress, f.mailingCity, f.mailingState, f.mailingZip].filter(Boolean).join(', ')],
+        kv([['Legal name', legalName(f)], ['Phone', f.phone], ['Mailing address', [f.mailingAddress, f.mailingCity, f.mailingState, f.mailingZip].filter(Boolean).join(', ')],
           ['License', (f.licenseType || '?') + ' · exp ' + (f.licenseExp || '?')], ['MLS ID', f.mlsId], ['Board', f.board],
           !f.referredById ? ['Agent says referred by', f.agentReferral ? f.agentReferral : (miss ? '' : 'Left blank')] : null,
           ['Emergency contact', [f.emergencyFirst, f.emergencyLast].join(' ').trim() + (f.emergencyPhone ? ' · ' + f.emergencyPhone : '')],
@@ -387,6 +398,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       clear($app);
       var locked = !A.isAdmin() && ['invited', 'intake'].indexOf(f.status) < 0, I = {}, so = f.socials || {};
       function t(k, label, attrs) { I[k] = inp(f[k], Object.assign({ disabled: locked, maxlength: 150 }, attrs || {})); return fld(label, I[k]); }
+      I.suffix = suffixSelect(f.suffix, locked);
       I.licenseType = h('select', { disabled: locked }, ['', 'Salesperson', 'Broker'].map(function (v) { return h('option', { value: v, selected: f.licenseType === v }, v || 'Choose…'); }));
       I.shirtSize = h('select', { disabled: locked }, ['', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'].map(function (v) { return h('option', { value: v, selected: f.shirtSize === v }, v || 'Choose…'); }));
       var S2 = {}; ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtube', 'zillow', 'website'].forEach(function (k) { S2[k] = inp(so[k] || '', { disabled: locked, maxlength: 300, placeholder: k === 'website' ? 'https://' : '@handle or link' }); });
@@ -432,8 +444,9 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       add($app, [f.isTest ? h('div', { class: 'obtestbar' }, h('b', null, 'TEST onboarding'), ' · filled by the admin; nothing is published.') : null,
         h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Complete your onboarding'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
-        section('About you', null, h('div', null, h('div', { class: 'row2' }, fld('Legal first name', inp(f.firstName, { disabled: true })), fld('Legal last name', inp(f.lastName, { disabled: true }))),
-          h('div', { class: 'row2' }, t('middleName', 'Middle name'), t('suffix', 'Suffix', { maxlength: 10 })), h('div', { class: 'row2' }, t('phone', 'Mobile phone', { type: 'tel' }), t('birthDate', 'Birth date', { type: 'date' })),
+        section('About you', null, h('div', null,
+          h('div', { class: 'obnames' }, fld('Legal first name', inp(f.firstName, { disabled: true })), t('middleName', 'Middle name', { maxlength: 50 }), fld('Legal last name', inp(f.lastName, { disabled: true })), fld('Suffix', I.suffix)),
+          h('div', { class: 'row2' }, t('phone', 'Mobile phone', { type: 'tel' }), t('birthDate', 'Birth date', { type: 'date' })),
           h('div', { class: 'row2' }, fld('Shirt size', I.shirtSize), h('div')), t('mailingAddress', 'Mailing address'), h('div', { class: 'row3' }, t('mailingCity', 'City'), t('mailingState', 'State', { maxlength: 2 }), t('mailingZip', 'ZIP', { maxlength: 10 })))),
         section('License & MLS', null, h('div', null, h('div', { class: 'row2' }, f.dre ? fld('DRE license #', inp(f.dre, { disabled: true, 'data-k': 'dre-ro' }), 'Entered by your broker. Wrong number? Tell the broker.') : t('dre', 'DRE license #', { inputmode: 'numeric', maxlength: 10 }), fld('License type', I.licenseType)),
           h('div', { class: 'row2' }, t('licenseExp', 'License expiration', { type: 'date' }), t('mlsId', 'MLS ID')),

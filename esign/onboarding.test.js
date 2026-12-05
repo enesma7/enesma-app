@@ -4,7 +4,22 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.5'/.test(tc) && /ES\.VERSION = '1\.7\.2'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.13\.6'/.test(tc) && /ES\.VERSION = '1\.7\.2'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=10') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+// Middle name and Suffix: optional, no helper text, carried into the legal name and the user/profile rows.
+assert(js.includes("fld('Middle name'") && js.includes("fld('Suffix'") && !/Middle name \(/.test(js) && !/Suffix \(/.test(js), 'labels only');
+assert(/firstName: first\.value, middleName: middle\.value, lastName: last\.value, suffix: suffix\.value/.test(js), 'start sends middle and suffix');
+assert(/function tileName\(f\)/.test(js) && /function legalName\(f\)/.test(js) && js.includes('tileName(f)') && js.includes('legalName(f)'), 'tiles stay first last; legal name joins parts');
+assert(/I\.suffix = suffixSelect\(f\.suffix, locked\)/.test(js) && /t\('middleName', 'Middle name'/.test(js), 'agent intake prefills middle and suffix');
+const obName = new Function('f', tc.slice(tc.indexOf('function obName_(f) {'), tc.indexOf('function obShortName_')).replace(/^function obName_\(f\) /, ''));
+assert.strictEqual(obName({ firstName: 'Ana', middleName: 'Maria', lastName: 'Lopez', suffix: 'Jr' }), 'Ana Maria Lopez Jr');
+assert.strictEqual(obName({ firstName: 'Ana', middleName: '', lastName: 'Lopez', suffix: '' }), 'Ana Lopez');
+assert.strictEqual(obName({ firstName: 'Ana', middleName: '  ', lastName: 'Lopez', suffix: null }), 'Ana Lopez');
+assert.strictEqual(obName({ firstName: 'Ana', lastName: 'Lopez' }), 'Ana Lopez');
+assert(tc.includes('function obSuffix_') && tc.includes('function obWriteUserIdentity_') && tc.includes('function obSyncIdentity_'), 'identity helpers');
+assert(/middleName: f\.middleName \|\| ''/.test(tc) && /legalName: obName_\(f\)/.test(tc) && tc.includes('displayName: obShortName_(f)'), 'profile and display name');
+assert(!/update_\('Users'[\s\S]{0,80}middleName/.test(tc), 'user display columns are not rewritten by update_');
+assert(!/OB_PROFILE_KEYS = \[[^\]]*'middleName'/.test(tc), 'profile editor does not take middle name');
 // DRE#: exactly 8 digits, leading zeros kept, on both sides
 assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
