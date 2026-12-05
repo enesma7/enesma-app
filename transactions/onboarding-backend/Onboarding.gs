@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.12.0';
+TC.VERSION = '1.13.0';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -932,17 +932,55 @@ ACTIONS.obPurgeTest = function (ctx) {
   return { purged: true };
 };
 
-/** Owner only. Deletes a TEST onboarding (any state) or a CANCELED one that nobody signed: the AgentFile row and its Drive folder (which
- *  holds the generated copies). E-Sign voids and removes the packet first. A real agent's signed records are never deleted here. */
+function obDeleteRowsWhere_(table, pred) {
+  var rows = all_(table).filter(pred).map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
+  rows.forEach(function (n) { sheet_(table).deleteRow(n); });
+  if (CTX) delete CTX.cache[table];
+}
+function obTrashFolder_(id) { if (!id) return; var fo = folderById_(id); if (fo) try { fo.setTrashed(true); } catch (e) { } }
+
+/** Owner only. Deletes a TEST onboarding (any state) or a CANCELED one that nobody signed. Wipes everything tied to it:
+ *  the TC login user, AgentFile, AgentProfiles, EB_Agents, team and referral links, sessions, invite codes, and the
+ *  Drive folders (Agent Roster & Profiles/<name> or _Test, and the user's Agents home). E-Sign voids the packet first.
+ *  A real agent who has signed or is active is never deleted here. The owner account is never deleted. */
 ACTIONS.obDeleteRecord = function (ctx) {
   var f = obFile_(ctx.body.id), test = obIsTest_(f);
   if (!test && f.status !== 'canceled') fail_('Only a test or a canceled onboarding can be deleted.', 'FORBIDDEN');
-  if (!test && (f.agentSignedAt || f.signedFileId)) fail_('This record is kept: the agent signed.', 'RETENTION');
-  var fo = folderById_(f.folderId); if (fo) fo.setTrashed(true);
+  if (!test && (f.agentSignedAt || f.signedFileId || f.signedAt || f.status === 'active')) fail_('This record is kept: the agent signed.', 'RETENTION');
+  var uid = f.userId || '', u = uid ? get_('Users', uid) : null;
+  if (u && u.owner === '1') fail_('The owner account cannot be deleted.', 'FORBIDDEN');
+  obTrashFolder_(f.folderId);
+  if (u && u.folderId && u.folderId !== f.folderId) obTrashFolder_(u.folderId);
+  if (uid) {
+    all_('Teams').forEach(function (t) {
+      if (t.deleted === '1') return;
+      var ids = String(t.memberIds || '').split(',').filter(String).filter(function (id) { return id !== uid; });
+      var patch = null;
+      if (ids.join(',') !== String(t.memberIds || '')) patch = { memberIds: ids.join(','), updatedAt: obNow_() };
+      if (t.leaderId === uid) {
+        patch = patch || { updatedAt: obNow_() };
+        if (!ids.length) { patch.deleted = '1'; patch.deletedAt = obNow_(); patch.leaderId = ''; }
+        else patch.leaderId = t.leaderId;   // leave the stored id; the member list no longer includes them
+      }
+      if (patch) update_('Teams', t, patch);
+    });
+    all_('AgentFile').forEach(function (x) {
+      if (x.id !== f.id && x.referredById === uid) update_('AgentFile', x, { referredById: '', referralTier: '', referralActive: '', updatedAt: obNow_() });
+    });
+    try { var pr = obProfileRead_(uid); if (pr && pr._row) obProfileSheet_().deleteRow(pr._row); } catch (e) { }
+    try { obDeleteRowsWhere_('EB_Agents', function (r) { return r.id === uid; }); } catch (e) { }
+    try { obDeleteRowsWhere_('Sessions', function (r) { return r.userId === uid; }); } catch (e) { }
+    try { obDeleteRowsWhere_('TrustedDevices', function (r) { return r.userId === uid; }); } catch (e) { }
+    try { CacheService.getScriptCache().remove('pc_' + uid); } catch (e) { }
+    try { if (typeof props_ === 'function') props_().deleteProperty('OB_CAPBASE_' + uid); } catch (e) { }
+  }
+  var others = uid ? all_('AgentFile').filter(function (x) { return x.id !== f.id && x.userId === uid; }) : [];
+  var userDeleted = false;
+  if (u && !others.length) { sheet_('Users').deleteRow(u._row); if (CTX) delete CTX.cache.Users; userDeleted = true; }
   var env = f.packetEnvelopeId || '';
   sheet_('AgentFile').deleteRow(f._row); if (CTX) delete CTX.cache.AgentFile;
-  audit_('ob_record_deleted', '', '', { file: f.id, test: test, envelope: env });
-  return { deleted: true, esignEnvelopeId: env, test: test };
+  audit_('ob_record_deleted', '', '', { file: f.id, test: test, envelope: env, user: uid, userDeleted: userDeleted });
+  return { deleted: true, esignEnvelopeId: env, test: test, userId: uid, userDeleted: userDeleted };
 };
 ADMIN_ACTIONS.obDeleteRecord = true;
 

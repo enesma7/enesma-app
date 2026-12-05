@@ -32,6 +32,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       if (r && r.arg) return detail(r.arg);
       A.loading('Loading onboarding…');
       ob('obList').then(function (d) {
+        A.clear($app);
         var test = d.files.filter(function (f) { return f.isTest; });
         var rows = d.files.length ? h('div', { class: 'ob-wrap' }, h('table', { class: 'ob-table obt' }, h('thead', null, h('tr', null, ['Name', 'Role', 'Status', 'Plan', 'Started', 'Updated'].map(function (x) { return h('th', null, x); }))),
           h('tbody', null, d.files.map(function (f) {
@@ -42,7 +43,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           })))) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'None yet')));
         add($app, [A.testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Agent Onboarding')),
           h('div', { class: 'toolbar', style: { margin: 0 } }, h('button', { class: 'btn red', type: 'button', onclick: function () { startModal(d); } }, 'Start Onboarding'))),
-          rows, teamsCard(d), referralCard(d)]);
+          rows, teamsCard(d), referralCard(d), A.isAdmin() && A.renderAgentRecords ? A.renderAgentRecords() : null]);
       }).catch(function (e) { A.fatal(e, function () { A.ROUTES.onboarding(r); }); });
     };
     function referralCard() {
@@ -127,8 +128,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         return '';
       };
       T.dom = [
-        h('div', { class: 'obdre-box' }, h('div', { class: 'row2' }, fld('Agent DRE license #', T.dre), look),
-          h('label', { class: 'check' }, T.verified, h('span', null, 'Verified'))),
+        h('div', { class: 'obdre-box' }, fld('Agent DRE license #', T.dre),
+          h('div', { class: 'obdre-row' }, look, h('label', { class: 'check' }, T.verified, h('span', null, 'Verified')))),
         h('div', { class: 'row2' }, fld('Agent split %', T.split), fld('Annual cap ($)', T.cap)),
         h('div', { class: 'row2' }, fld('Team (optional)', T.team), fld('Effective date', T.eff)),
         h('div', { class: 'obref' }, fld('Referred by (optional)', T.ref), tiers),
@@ -201,7 +202,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
 
     function intakeCard(f) {
       var miss = !f.intakeSubmittedAt;
-      return section('2 · Agent intake', miss ? null : 'Submitted ' + A.fmt(f.intakeSubmittedAt), h('div', null,
+      return section('2 · Agent intake', null, h('div', null,
         kv([['Legal name', f.name], ['Phone', f.phone], ['Mailing address', [f.mailingAddress, f.mailingCity, f.mailingState, f.mailingZip].filter(Boolean).join(', ')],
           ['License', (f.licenseType || '?') + ' · exp ' + (f.licenseExp || '?')], ['MLS ID', f.mlsId], ['Board', f.board],
           !f.referredById ? ['Agent says referred by', f.agentReferral ? f.agentReferral : (miss ? '' : 'Left blank')] : null,
@@ -226,9 +227,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt; ' + f.firstName + ' was emailed the updated version and the old one was deleted.'); reload(f.id); });
         }).catch(function (e) { busy(save, false); err.appendChild(errBox(e.message)); });
       } }, locked ? 'Save notes' : 'Save terms');
-      add(out, [T.dom, err, h('div', { class: 'actions' }, save, h('span', { class: 'hint' }, 'Effective cap now: ' + money(f.capEffective || f.capBase)))]);
-      var sub = locked ? (f.agentSignedAt ? 'Locked · signed ' + A.fmt(f.agentSignedAt) : 'Locked') : null;
-      return section('1 · License & terms', sub, out);
+      add(out, [T.dom, err, h('div', { class: 'actions' }, save)]);
+      return section('1 · License & terms', null, out);
     }
 
     function exhibitCard(f) {
