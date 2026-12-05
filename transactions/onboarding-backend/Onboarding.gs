@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.0';
+TC.VERSION = '1.13.1';
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -466,7 +466,13 @@ function obInviteText_(f) {
 function obSendInvite_(f) {
   return obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'Welcome to ENESMA Realty – complete your intake and sign', obInviteHtml_(f), obInviteText_(f));
 }
-ACTIONS.obResendInvite = function (ctx) { var f = obFile_(ctx.body.id); return { sent: obSendInvite_(f) }; };
+ACTIONS.obResendInvite = function (ctx) {
+  var f = obFile_(ctx.body.id);
+  if (obIsStaff_(f) || f.agentSignedAt || ['invited', 'intake', 'packet_sent'].indexOf(f.status) < 0) fail_('This invitation can’t be resent.', 'FORBIDDEN');
+  var sent = obSendInvite_(f);
+  audit_('ob_invite_resent', '', '', { file: f.id, test: obIsTest_(f), sent: !!sent });
+  return { sent: sent };
+};
 
 /* ------------------------------ intake (agent: own file; admin: any) ------------------------------ */
 ACTIONS.obMine = function (ctx) {
