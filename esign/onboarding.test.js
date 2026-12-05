@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.12\.0'/.test(tc) && /ES\.VERSION = '1\.6\.0'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.13\.0'/.test(tc) && /ES\.VERSION = '1\.7\.0'/.test(es), 'versions');
 // DRE#: exactly 8 digits, leading zeros kept, on both sides
 assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE validation');
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');

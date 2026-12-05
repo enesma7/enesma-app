@@ -35,7 +35,7 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.6.0';
+ES.VERSION = '1.7.0';
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -74,6 +74,7 @@ ACTIONS.ob = function (ctx) {
     if (!pf.isTest && pf.agentSignedAt) fail_('This record is kept: the agent signed.', 'RETENTION');
     if (pf.packetEnvelopeId) obDeletePacketForce_(pf.packetEnvelopeId, 'Onboarding record deleted', ctx.user);
     obClearPrep_(line_(payload.id, 40));
+    CTX._obDelUserId = (!pf.isTest && pf.userId) ? pf.userId : '';
   }
   var res = tcCall_(payload);
   if (!res.ok) { var e = new Error(res.error || 'Transaction Center error.'); e.code = res.code || 'TC'; if (res.fields) e.fields = res.fields; throw e; }
@@ -85,6 +86,7 @@ ACTIONS.ob = function (ctx) {
     try { data.packet = obCancelPacket_(data.esignEnvelopeId, 'Onboarding canceled', ctx.user); } catch (e2) { data.packet = { error: String(e2.message || e2) }; }
   }
   if (op === 'obCancel') { obClearPrep_(line_(payload.id, 40)); }
+  if (op === 'obDeleteRecord' && CTX._obDelUserId) { try { data.esign = obRevokeEsign_(CTX._obDelUserId); } catch (e3) { data.esign = { error: String(e3.message || e3) }; } CTX._obDelUserId = ''; }
   return data;
 };
 
