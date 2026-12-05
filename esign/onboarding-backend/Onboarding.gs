@@ -288,11 +288,11 @@ function obScheduleRun_() {
   } catch (e) { console.warn('obPacketRun trigger: ' + e); }
 }
 /** Arm the build as soon as Exhibit B exists, before the browser finishes finding tabs. */
+function obHasHits_(q) { return !!(q && q.hits && q.hits.length); }
 function obArmPacket_(fid, by) {
   var st = obJsonProp_('OBS_' + fid) || {};
   if (st.state === 'building' && Date.now() - Number(st.at) < 3 * 60 * 1000) return;
-  var q = obJsonProp_('OBQ_' + fid);
-  if (!q || !q.hits || !q.hits.length) obSetJson_('OBQ_' + fid, { hits: [], at: Date.now(), by: by || '' });
+  if (!obHasHits_(obJsonProp_('OBQ_' + fid))) obSetJson_('OBQ_' + fid, { hits: [], at: Date.now(), by: by || '' });
   obSetJson_('OBS_' + fid, { state: 'queued', at: Date.now(), agentEmail: st.agentEmail || '', by: by || st.by || '', test: !!st.test });
   obScheduleRun_();
 }
@@ -319,13 +319,28 @@ async function obPacketRun() {
   obHardDeletePending_();
   var keys = props_().getKeys().filter(function (k) { return /^OBQ_/.test(k); }), n = 0;
   for (var i = 0; i < keys.length; i++) {
-    var fid = keys[i].slice(4), q = obJsonProp_(keys[i]), prep = obJsonProp_('OBP_' + fid), st = obJsonProp_('OBS_' + fid) || {}, waited = 0;
-    while (prep && (!q || !q.hits || !q.hits.length) && waited < 20000) { Utilities.sleep(500); waited += 500; q = obJsonProp_(keys[i]); }
-    props_().deleteProperty(keys[i]);
-    if (!q || !prep || !q.hits || !q.hits.length) {
-      if (q && prep) { q.waits = (q.waits || 0) + 1; if (q.waits < 5) { obSetJson_(keys[i], q); obScheduleRun_(); } }
-      continue;
+    var fid = keys[i].slice(4), prep = obJsonProp_('OBP_' + fid), st = obJsonProp_('OBS_' + fid) || {}, waited = 0, q = obJsonProp_(keys[i]);
+    while (prep && !obHasHits_(q) && waited < 20000) { Utilities.sleep(500); waited += 500; q = obJsonProp_(keys[i]); }
+    q = obJsonProp_(keys[i]);
+    if (!obHasHits_(q)) {
+      var cur = obJsonProp_(keys[i]);
+      if (obHasHits_(cur)) q = cur;
+      else if (cur && prep) {
+        var live = obJsonProp_(keys[i]);
+        if (obHasHits_(live)) q = live;
+        else {
+          cur.waits = (cur.waits || 0) + 1;
+          live = obJsonProp_(keys[i]);
+          if (obHasHits_(live)) q = live;
+          else if (cur.waits < 5) {
+            if (obHasHits_(obJsonProp_(keys[i]))) q = obJsonProp_(keys[i]);
+            else { obSetJson_(keys[i], cur); obScheduleRun_(); continue; }
+          } else { if (!obHasHits_(obJsonProp_(keys[i]))) props_().deleteProperty(keys[i]); continue; }
+        }
+      } else { if (cur && !obHasHits_(cur)) props_().deleteProperty(keys[i]); continue; }
     }
+    if (!prep || !obHasHits_(q)) continue;
+    props_().deleteProperty(keys[i]);
     obSetJson_('OBS_' + fid, { state: 'building', at: Date.now(), agentEmail: st.agentEmail || '', by: st.by || '', test: !!prep.test });
     try {
       var r = await obBuildAndSend_(fid, prep, q);

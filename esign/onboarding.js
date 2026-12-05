@@ -179,7 +179,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           function done(msg) { A.closeModal(); toast(msg); A.go('#/onboarding/' + r.file.id); }
           if (!r.file.staff) return done(r.file.isTest ? 'Test onboarding started. Email sent to you only.' : 'Invite sent to ' + r.file.email + '.');
           go.textContent = 'Preparing…';
-          return queuePacket(r.file.id, function (m) { go.textContent = m; }).then(function () { done(r.file.isTest ? 'Test packet ready.' : 'Packet ready.'); })
+          return queuePacket(r.file.id, function (m) { go.textContent = m; }).then(function () { done(r.file.isTest ? 'Test packet sent to you only.' : 'Packet sent to ' + r.file.email + '.'); })
             .catch(function (e) { A.closeModal(); toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id); });
         }).catch(function (e) { busy(go, false); err.appendChild(errBox(e.message)); });
       }
@@ -247,7 +247,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         ob('obSaveAdmin', p).then(function (r) {
           if (!r.regenerate) { toast(r.termsChanged ? 'Saved. The packet uses these terms.' : 'Saved.'); return reload(f.id); }
           busy(save, true, 'Rebuilding packet…');
-          return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt. The old unsigned packet was deleted.'); reload(f.id); });
+          return queuePacket(f.id, function (m) { save.textContent = m; }).then(function () { toast('Saved. Packet rebuilt; ' + f.firstName + ' was emailed the updated version and the old one was deleted.'); reload(f.id); });
         }).catch(function (e) { busy(save, false); err.appendChild(errBox(e.message)); });
       } }, locked ? 'Save Other Terms' : 'Save terms');
       add(out, [T.dom, err, h('div', { class: 'actions' }, save)]);
@@ -268,7 +268,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       build.onclick = function () {
         if (f.status === 'packet_sent' && !confirm('Rebuild the packet from the current terms and intake? ' + f.firstName + ' gets the updated version; the old unsigned packet is deleted.')) return;
         busy(build, true, 'Building…');
-        queuePacket(f.id, function (m) { build.textContent = m; }).then(function () { toast('Packet ready for ' + f.firstName + '.'); reload(f.id); }).catch(function (e) { busy(build, false); info.appendChild(errBox(e.message)); });
+        queuePacket(f.id, function (m) { build.textContent = m; }).then(function () { toast('Packet sent to ' + f.firstName + '.'); reload(f.id); }).catch(function (e) { busy(build, false); info.appendChild(errBox(e.message)); });
       };
       var docs = h('ul', { class: 'obdocs' }, (f.staff ? [f.role === 'tc' ? 'TC Confidentiality, IP & Client Data Disclosure' : 'Staff Confidentiality, IP & Client Data Disclosure', 'Policies & Procedures acknowledgment', 'IRS Form W-9'] : ['Independent Contractor Agreement (C.A.R. ICA)', 'Exhibit B (commission terms)', 'Policies & Procedures acknowledgment', 'IRS Form W-9']).map(function (x) { return h('li', null, x); }));
       if (f.status === 'invited' && f.staff) add(out, [docs, h('div', { class: 'toolbar' }, build)]);
@@ -353,10 +353,10 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     async function queuePacket(id, onMsg, intakeToken) {
       onMsg = onMsg || function () { };
       onMsg('Preparing…');
-      var prep = await retryNet(function () { return intakeToken ? A.api('obIntakePrepare', { intakeToken: intakeToken, embedded: true }) : A.api('obPacketPrepare', { id: id, embedded: true }); }, 3);
+      var prep = await retryNet(function () { return intakeToken ? A.api('obIntakePrepare', { intakeToken: intakeToken, embedded: true }) : A.api('obPacketPrepare', { id: id }); }, 3);
       var t = await findText(A.bytesFromB64(prep.pdf), prep.needles || ['Agent Name', 'Enrique Esparza', 'Initials']);
       onMsg('Building…');
-      await retryNet(function () { return intakeToken ? A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits, embedded: true }) : A.api('obPacketQueue', { id: id, hits: t.hits, embedded: true }); }, 3);
+      await retryNet(function () { return intakeToken ? A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits, embedded: true }) : A.api('obPacketQueue', { id: id, hits: t.hits }); }, 3);
       for (var i = 0; i < 120; i++) {
         await sleep(i < 30 ? 1000 : 2000);
         var st = await retryNet(function () { return intakeToken ? A.api('obIntakeStatus', { intakeToken: intakeToken }) : A.api('obPacketStatus', { id: id }); }, 5);
