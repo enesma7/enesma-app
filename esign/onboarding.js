@@ -348,18 +348,18 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       return { hits: hits, pages: doc.numPages };
     }
     function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    async function retryNet(fn, n) { for (var i = 0; ; i++) { try { return await fn(); } catch (e) { if (e.code !== 'NET' || i >= (n || 3)) throw e; await sleep(2000 * (i + 1)); } } }
     /** prepare → label positions → queue → poll. Resolves with the status (envelopeId, signUrl for the agent). */
     async function queuePacket(id, onMsg, intakeToken) {
       onMsg = onMsg || function () { };
       onMsg('Preparing your documents…');
-      var prep = intakeToken ? await A.api('obIntakePrepare', { intakeToken: intakeToken }) : await A.api('obPacketPrepare', { id: id });
+      var prep = await retryNet(function () { return intakeToken ? A.api('obIntakePrepare', { intakeToken: intakeToken }) : A.api('obPacketPrepare', { id: id }); }, 3);
       var t = await findText(A.bytesFromB64(prep.pdf), prep.needles || ['Agent Name', 'Enrique Esparza', 'Initials']);
-      if (intakeToken) await A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits });
-      else await A.api('obPacketQueue', { id: id, hits: t.hits });
+      await retryNet(function () { return intakeToken ? A.api('obIntakeQueue', { intakeToken: intakeToken, hits: t.hits }) : A.api('obPacketQueue', { id: id, hits: t.hits }); }, 3);
       onMsg('Building your packet… (usually under a minute)');
       for (var i = 0; i < 90; i++) {
         await sleep(i < 5 ? 2000 : 4000);
-        var st = intakeToken ? await A.api('obIntakeStatus', { intakeToken: intakeToken }) : await A.api('obPacketStatus', { id: id });
+        var st = await retryNet(function () { return intakeToken ? A.api('obIntakeStatus', { intakeToken: intakeToken }) : A.api('obPacketStatus', { id: id }); }, 5);
         if (st.state === 'ready') return st;
         if (st.state === 'error') throw new Error(st.error || 'The packet could not be built.');
       }
@@ -437,7 +437,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           spin.remove();
           msg.textContent = 'Your packet is ready. We also emailed you the signing link.';
           if (st.signUrl) acts.appendChild(h('a', { class: 'btn red big', href: st.signUrl }, 'Review & sign now'));
-        }).catch(function (e) { spin.remove(); msg.textContent = ''; acts.appendChild(errBox(e.message + ' The broker has been notified; you will get the signing link by email.')); });
+        }).catch(function (e) { spin.remove(); msg.textContent = ''; acts.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
       var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, onclick: function () { save(true, sb); } }, 'Submit intake');

@@ -44,14 +44,18 @@ assert(!/A\.api\(|ob\(/.test(cs), 'connect step makes no API calls (cannot affec
 // Invite email: black logo, gradients, no office address
 assert(/obInviteHtml_[\s\S]*logo-black\.png/.test(tc) && !/obInviteHtml_[\s\S]{0,3000}(Haven Ave|Cerritos)/.test(tc), 'invite email brand');
 assert(js.includes('Resend invitation') && tc.includes('obResendInvite') && tc.includes('This invitation'), 'resend invite');
-assert(tc.includes("ENESMA Realty – Complete Your Onboarding") && tc.includes("You have been invited to join ENESMA Realty, ") && tc.includes("Complete your information and Sign the Onboarding Documents.") && tc.includes("'ONBOARDING'"), 'invite subject and heading');
+assert(tc.includes("ENESMA Realty – Complete Your Onboarding") && tc.includes("You have been invited to join ENESMA Realty, ") && tc.includes("Fill out your information and e-sign your agreement packet.") && tc.includes("'Start Onboarding'"), 'invite subject and heading');
 const inviteSrc = tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('ACTIONS.obResendInvite'));
 assert(inviteSrc.length > 200 && !/Welcome|Congratulations/i.test(inviteSrc), 'invite copy has no Welcome or Congratulations');
 assert(/obSendWelcome_\(fw\);\s*var due =/.test(tc) && tc.includes('is fully executed.') && !tc.includes('receives the welcome email'), 'welcome on execution; DRE mail does not wait on welcome');
 const app = R('esign/app.js');
 assert(app.includes('X.welcome && X.completed && window.ESAPP'), 'congratulations screen only after the packet is fully executed');
 assert(inviteSrc.length > 200 && !/password|Email me a code|Set Up Your Password|Getting started|Agent Hub/i.test(inviteSrc), 'invite has no password or login steps');
-assert((tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('function obInviteText_')).match(/'ONBOARDING'/g) || []).length === 1, 'invite html has one ONBOARDING button');
+assert((tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('function obInviteText_')).match(/'Start Onboarding'/g) || []).length === 1, 'invite html has one Start Onboarding button');
+assert(!tc.includes('Complete your information and Sign the Onboarding Documents.') && !tc.includes("'ONBOARDING'"), 'invite copy matches live');
+assert(js.includes('async function retryNet(fn, n)') && js.includes("e.code !== 'NET'"), 'retry helper');
+assert((js.slice(js.indexOf('async function queuePacket'), js.indexOf('async function packetPreview')).match(/retryNet\(/g) || []).length === 3, 'prepare, queue, and status retry a dropped connection');
+assert(js.includes('Open your invite link again and tap Submit intake to finish.') && !js.includes('The broker has been notified'), 'dropped packet does not claim the broker was notified');
 assert(tc.includes('obIssueIntakeToken_') && es.includes('ACTIONS.obIntakeGet') && js.includes('obIntakeGet') && app.includes('isIntakeTok'), 'no-login intake token');
 assert(tc.includes("1. Set up your Agent Hub password") && tc.includes('Set Up Your Password') && /function obWelcomeHtml_[\s\S]*Email me a code/.test(tc), 'welcome email has password setup');
 

@@ -512,13 +512,13 @@ function obFileByIntakeToken_(token) {
 }
 function obInviteLink_(f, tok) { return OB.ESIGN_URL + '#/intake/' + (tok || obIssueIntakeToken_(f)); }
 function obInviteHtml_(f, tok) {
-  var inner = '<p style="margin:0 0 22px">Complete your information and Sign the Onboarding Documents.</p>' +
-    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'ONBOARDING', 'red') + '</div>';
+  var inner = '<p style="margin:0 0 22px">Fill out your information and e-sign your agreement packet.</p>' +
+    '<div style="margin:0 0 6px">' + obBrandBtn_(obInviteLink_(f, tok), 'Start Onboarding', 'red') + '</div>';
   return obMailHtml_('You have been invited to join ENESMA Realty, ' + obEsc_(f.firstName), inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
 function obInviteText_(f, tok) {
-  return ['You have been invited to join ENESMA Realty, ' + (f.firstName || '') + '.', '', 'Complete your information and Sign the Onboarding Documents.', '',
-    'ONBOARDING: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
+  return ['You have been invited to join ENESMA Realty, ' + (f.firstName || '') + '.', '', 'Fill out your information and e-sign your agreement packet.', '',
+    'Start Onboarding: ' + obInviteLink_(f, tok), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
 }
 function obSendInvite_(f) {
   var tok = obIssueIntakeToken_(f);
