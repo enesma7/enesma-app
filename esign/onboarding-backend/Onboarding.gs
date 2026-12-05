@@ -35,7 +35,7 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  */
-ES.VERSION = '1.7.3';   // onboarding packets open here for signing; no signer-invite email
+ES.VERSION = '1.7.4';   // intake opens the signer immediately; the sign link is not a 10-minute cache entry
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -50,7 +50,9 @@ var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSave
 WRITE_ACTIONS.obRevokeGmail = true; WRITE_ACTIONS.obRetryHook = true; WRITE_ACTIONS.obPacketPrepare = true; WRITE_ACTIONS.obPacketQueue = true;
 PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true;
 PUBLIC_ACTIONS.obIntakePrepare = true; PUBLIC_ACTIONS.obIntakeQueue = true; PUBLIC_ACTIONS.obIntakeStatus = true;
+PUBLIC_ACTIONS.obIntakeAssets = true; PUBLIC_ACTIONS.obIntakeExhibitPositions = true; PUBLIC_ACTIONS.obIntakeStage = true; PUBLIC_ACTIONS.obIntakeOpen = true;
 WRITE_ACTIONS.obIntakeSave = true; WRITE_ACTIONS.obIntakeUpload = true; WRITE_ACTIONS.obIntakePrepare = true; WRITE_ACTIONS.obIntakeQueue = true;
+WRITE_ACTIONS.obIntakeExhibitPositions = true; WRITE_ACTIONS.obIntakeStage = true; WRITE_ACTIONS.obIntakeOpen = true;
 ADMIN_ACTIONS.agentRecords = true; ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
 var OB_TERM_KEYS = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate'];
 
@@ -223,7 +225,7 @@ ACTIONS.obIntakeQueue = function (ctx) {
   var fid = (got.file || {}).id;
   if (!fid) fail_('Onboarding file not found.', 'NOT_FOUND');
   var prep = obJsonProp_('OBP_' + fid);
-  if (!prep || prep.by !== ('intake:' + fid) || Date.now() - Number(prep.at) > 30 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
+  if (!prep || prep.by !== ('intake:' + fid) || Date.now() - Number(prep.at) > 6 * 60 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
   var stNow = obJsonProp_('OBS_' + fid) || {};
   if (stNow.state === 'building' || stNow.state === 'ready') return { state: stNow.state, envelopeId: stNow.envelopeId || '' };
   var had = !!obJsonProp_('OBQ_' + fid);
@@ -240,11 +242,90 @@ ACTIONS.obIntakeStatus = function (ctx) {
   if (!st) return { state: 'none' };
   if (st.state === 'queued' && Date.now() - Number(st.at) > 90 * 1000) obScheduleRun_();
   var out = { state: st.state, envelopeId: st.envelopeId || '', error: st.error || '', replaced: st.replaced || '', parts: st.parts || [], warn: st.warn || [] };
-  if (st.state === 'ready') {
-    var tok = CacheService.getScriptCache().get('obsign_' + fid);
-    if (tok) out.signUrl = ES.APP_URL + '#/sign/' + tok;
-  }
+  if (st.state === 'ready') out.signUrl = obSignUrl_(fid);
   return out;
+};
+
+/** The signer token lives on the recipient row. This copy only hands the URL to the browser, so it is kept for the CacheService maximum and also in script properties (no TTL). */
+function obRememberSign_(fid, tok) {
+  if (!tok) return;
+  props_().setProperty('OBSIGN_' + fid, tok);
+  try { CacheService.getScriptCache().put('obsign_' + fid, tok, 21600); } catch (e) { }
+}
+function obSignUrl_(fid) {
+  var tok = '';
+  try { tok = CacheService.getScriptCache().get('obsign_' + fid) || ''; } catch (e) { tok = ''; }
+  if (!tok) tok = prop_('OBSIGN_' + fid) || '';
+  if (!tok) return '';
+  obRememberSign_(fid, tok);
+  return ES.APP_URL + '#/sign/' + tok;
+}
+ACTIONS.obIntakeAssets = function (ctx) {
+  var kit = obIntakeTc_('obIntakeExhibitKit', { intakeToken: ctx.body.intakeToken });
+  var t = obIcaTemplate_(), ica = null;
+  if (t) ica = { pdf: Utilities.base64Encode(DriveApp.getFileById(t.pdfFileId).getBlob().getBytes()), fields: json_(t.fields, []), roles: json_(t.roles, []) };
+  return { exhibitPdf: kit.cleanPdf || '', markerPdf: kit.markerPdf || '', positions: kit.positions || null, ica: ica };
+};
+ACTIONS.obIntakeExhibitPositions = function (ctx) {
+  return obIntakeTc_('obIntakeExhibitPositions', { intakeToken: ctx.body.intakeToken, positions: ctx.body.positions });
+};
+ACTIONS.obIntakeStage = function (ctx) {
+  var got = obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken });
+  var fid = (got.file || {}).id;
+  if (!fid || !/^OBT?[A-Z0-9]+$/.test(fid)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  var bytes = Utilities.base64Decode(String(ctx.body.pdf || ''));
+  if (!bytes || bytes.length < 1000) fail_('The packet is empty.', 'BAD_REQUEST');
+  var fields = Array.isArray(ctx.body.fields) ? ctx.body.fields.slice(0, 80) : [];
+  var fileId = saveFile_('System', 'Onboarding packet (' + fid + ').pdf', bytes);
+  var book = obJsonProp_('OBST_' + fid) || {}, ids = Array.isArray(book.ids) ? book.ids : [];
+  ids.push(fileId);
+  var packed = { ids: ids.slice(-5), fileId: fileId, fields: fields, pages: parseInt(ctx.body.pages, 10) || 0, at: Date.now() };
+  if (JSON.stringify(packed).length > 8000) packed.fields = fields.map(function (f) { var o = { recipient: f.recipient, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h }; if (f.required === false) o.required = false; return o; });
+  obSetJson_('OBST_' + fid, packed);
+  return { stageId: fileId };
+};
+/** Create the embedded envelope from the packet already staged while the agent filled the form. Returns the sign URL in this response. */
+ACTIONS.obIntakeOpen = function (ctx) {
+  var meta = obIntakeTc_('obIntakeSignMeta', { intakeToken: ctx.body.intakeToken });
+  var fid = meta.id;
+  if (!fid || !/^OBT?[A-Z0-9]+$/.test(fid)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  var book = obJsonProp_('OBST_' + fid) || {}, ids = Array.isArray(book.ids) ? book.ids : (book.fileId ? [book.fileId] : []);
+  var fileId = String(ctx.body.stageId || book.fileId || '');
+  if (!fileId || ids.indexOf(fileId) < 0) fail_('Open the packet again.', 'BAD_REQUEST');
+  var bytes = DriveApp.getFileById(fileId).getBlob().getBytes();
+  var stage = { fileId: fileId, fields: (book.fileId === fileId && book.fields) ? book.fields : (Array.isArray(ctx.body.fields) ? ctx.body.fields.slice(0, 80) : []), pages: book.fileId === fileId ? book.pages : (parseInt(ctx.body.pages, 10) || 1) };
+  var broker = meta.broker || {}, agent = meta.agent || {};
+  if (!broker.userId || !broker.email) fail_('The broker account is not set up in the Transaction Center.', 'SETUP');
+  var prev = prop_('OB_FILEENV_' + fid) || meta.previousEnvelopeId || '';
+  if (prev && obAgentHasSigned_(prev)) fail_('The agent already signed the current packet; it can’t be replaced.', 'LOCKED');
+  var replacing = !!prev && !!find_('Envelopes', prev);
+  var msg = 'One envelope, four documents: Independent Contractor Agreement, Exhibit B (commission terms), Policies & Procedures acknowledgment and IRS W-9. You sign first; the broker countersigns.' +
+    (replacing ? '\n\nThis UPDATED packet replaces the one we sent earlier (the earlier link no longer works). Please review and sign this version.' : '');
+  CTX.user = { id: broker.userId, email: String(broker.email).toLowerCase(), name: broker.name || ES.BRAND, role: 'admin' };
+  var origToken = randomToken_, captured = [];
+  randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
+  var out;
+  try {
+    out = obCreateEmbedded_({ body: {
+      name: 'ENESMA Realty Onboarding Packet – ' + (agent.name || '') + (meta.test && String(agent.name || '').indexOf('(TEST)') < 0 ? ' (TEST)' : ''),
+      subject: (replacing ? 'Updated: ' : '') + 'Your ENESMA Realty agreement packet – review & sign',
+      message: msg, orderMode: 'sequential', pages: stage.pages || 1, pdf: Utilities.base64Encode(bytes), embedded: true,
+      recipients: [{ key: 'A', name: agent.name, email: agent.email, roleLabel: ES.OB_AGENT_ROLE, order: 1 }, { key: 'B', name: broker.name, email: broker.email, roleLabel: ES.OB_BROKER_ROLE, order: 2 }],
+      fields: stage.fields || []
+    }, user: CTX.user });
+  } finally { randomToken_ = origToken; }
+  var envId = out.envelope.id, tok = captured.length ? captured[captured.length - 1] : '';
+  props_().setProperty('OB_ENV_' + envId, fid);
+  props_().setProperty('OB_FILEENV_' + fid, envId);
+  obRememberSign_(fid, tok);
+  var linked = obHookCall_('obPacketLinked', 'OBLNK', fid, envId, '', {});
+  var old = [prev, linked.previousEnvelopeId].filter(function (x, i, a) { return x && x !== envId && a.indexOf(x) === i; });
+  old.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });
+  try { if (stage.fileId) DriveApp.getFileById(stage.fileId).setTrashed(true); } catch (e2) { }
+  props_().deleteProperty('OBST_' + fid);
+  audit_('ob_packet_built', envId, { file: fid, pages: stage.pages || 0, fields: (stage.fields || []).length, immediate: true, replaced: old.join(',') });
+  obSetJson_('OBS_' + fid, { state: 'ready', at: Date.now(), agentEmail: String(agent.email || '').toLowerCase(), by: 'intake:' + fid, test: !!meta.test, envelopeId: envId });
+  return { signUrl: tok ? (ES.APP_URL + '#/sign/' + tok) : '', envelopeId: envId };
 };
 
 /** Step 1 (browser of the agent who just submitted, or the broker): TC fills Exhibit B; we keep it + the stamp values. */
@@ -273,7 +354,7 @@ function obCleanHits_(hits) {
 /** Step 2: label positions in Exhibit B → queue the build (one-off trigger, pdf-lib needs async). */
 ACTIONS.obPacketQueue = function (ctx) {
   var fid = obFid_(ctx.body.id), prep = obJsonProp_('OBP_' + fid);
-  if (!prep || prep.by !== ctx.user.id || Date.now() - Number(prep.at) > 30 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
+  if (!prep || prep.by !== ctx.user.id || Date.now() - Number(prep.at) > 6 * 60 * 60 * 1000) fail_('Start again: the packet data expired.', 'EXPIRED');
   var stNow = obJsonProp_('OBS_' + fid) || {};
   if (stNow.state === 'building' || stNow.state === 'ready') return { state: stNow.state, envelopeId: stNow.envelopeId || '' };
   var hadQ = !!obJsonProp_('OBQ_' + fid);
@@ -296,7 +377,7 @@ function obArmPacket_(fid, by) {
   obSetJson_('OBS_' + fid, { state: 'queued', at: Date.now(), agentEmail: st.agentEmail || '', by: by || st.by || '', test: !!st.test });
   obScheduleRun_();
 }
-/** Step 3 (polled): queued → ready (+ the agent's own signing link, once, for 10 minutes) | error. */
+/** Step 3 (polled, admin rebuilds): queued → ready. The sign link stays available for six hours and is also kept in script properties. */
 ACTIONS.obPacketStatus = function (ctx) {
   var fid = obFid_(ctx.body.id), st = obJsonProp_('OBS_' + fid);
   if (!st) return { state: 'none' };
@@ -304,10 +385,7 @@ ACTIONS.obPacketStatus = function (ctx) {
   if (ctx.user.role !== 'admin' && me !== st.agentEmail && ctx.user.id !== st.by) fail_('Onboarding file not found.', 'NOT_FOUND');
   if (st.state === 'queued' && Date.now() - Number(st.at) > 90 * 1000) obScheduleRun_();   // a lost one-off trigger
   var out = { state: st.state, envelopeId: st.envelopeId || '', error: st.error || '', replaced: st.replaced || '', parts: st.parts || [], warn: st.warn || [] };
-  if (st.state === 'ready' && (me === st.agentEmail || (st.test && ctx.user.role === 'admin'))) {
-    var tok = CacheService.getScriptCache().get('obsign_' + fid);
-    if (tok) out.signUrl = ES.APP_URL + '#/sign/' + tok;
-  }
+  if (st.state === 'ready' && (me === st.agentEmail || (st.test && ctx.user.role === 'admin'))) out.signUrl = obSignUrl_(fid);
   return out;
 };
 
@@ -564,7 +642,7 @@ async function obBuildAndSend_(fid, prep, q) {
   var envId = out.envelope.id;
   props_().setProperty('OB_ENV_' + envId, fid);
   props_().setProperty('OB_FILEENV_' + fid, envId);
-  if (captured.length) CacheService.getScriptCache().put('obsign_' + fid, captured[captured.length - 1], 600);
+  if (captured.length) obRememberSign_(fid, captured[captured.length - 1]);
   var linked = obHookCall_('obPacketLinked', 'OBLNK', fid, envId, '', {});
   var old = [prev, linked.previousEnvelopeId].filter(function (x, i, a) { return x && x !== envId && a.indexOf(x) === i; });
   old.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });

@@ -1,8 +1,8 @@
 /* ENESMA E-Sign · Agent onboarding & offboarding (individual agents). Loaded before app.js; app.js calls window.ES_ONB(ESAPP).
  * Admin:  #/onboarding (list + start with DRE#, split, cap, team, effective date, referral, notes), #/onboarding/<id>
  *         (terms editable until the agent signs, packet status + preview, DRE confirm, offboarding)
- * Agent:  #/intake (own file) → on submit the server builds ONE packet (ICA + Exhibit B + P&P ack + W-9) and
- *         the signing view opens on this screen. Admin can open #/intake/<id> for any file.
+ * Agent:  #/intake (own file) → the packet is assembled while the form is open, and Submit opens the
+ *         signing view on this screen immediately. Admin can open #/intake/<id> for any file.
  * Signing page: after the packet is fully executed, the Associate-Licensee sees the "Congratulations & Welcome" screen, then an optional
  *         "Connect your accounts" step (Agent Hub → Connections). It is links only: the signature is already saved.
  * Data lives in the Transaction Center (owner-only); E-Sign only proxies through action "ob". */
@@ -338,7 +338,235 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       return b.length ? h('div', { class: 'toolbar obdanger' }, b) : null;
     }
 
-    /* ================= packet (built on the E-Sign server; the browser only finds the Exhibit B labels) ================= */
+    /* ================= packet: assembled in the browser from the cached template so Submit can open the signer ================= */
+    var stages = {}, packetHold = false, packetKitP = null, w9P = null, stageFlight = null, packetWatch = null, kitFailed = false;
+    function winAnsi(s) { return String(s == null ? '' : s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, ''); }
+    function fmtMoney(n) { n = Number(n) || 0; return '$' + n.toFixed(n % 1 ? 2 : 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+    function usDate(iso) { iso = String(iso || ''); return iso.length >= 10 ? iso.slice(5, 7) + '/' + iso.slice(8, 10) + '/' + iso.slice(0, 4) : ''; }
+    function packetStamp(f, v) {
+      v = v || {};
+      var b = f.broker || {}, s = Number(f.splitPct) || 80, cap = Number(f.capBase) || 0;
+      var city = [v.mailingCity, [v.mailingState, v.mailingZip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      var full = [f.firstName, v.middleName, f.lastName, v.suffix].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' ');
+      var so = v.socials || {};
+      return {
+        'agent.fullName': full, 'agent.firstName': f.firstName || '', 'agent.lastName': f.lastName || '', 'agent.email': f.email || '', 'agent.phone': v.phone || '',
+        'agent.address': v.mailingAddress || '', 'agent.cityStateZip': city, 'agent.addressFull': [v.mailingAddress, city].filter(Boolean).join(', '),
+        'agent.dre': f.dre || v.dre || '', 'agent.licenseType': v.licenseType || '', 'agent.isSalesperson': v.licenseType === 'Salesperson' ? 'X' : '', 'agent.isBroker': v.licenseType === 'Broker' ? 'X' : '',
+        'agent.otherNames': v.otherNames || 'None', 'agent.mlsId': v.mlsId || '',
+        'plan.split': s + '% Agent / ' + (Math.round((100 - s) * 100) / 100) + '% Brokerage', 'plan.cap': fmtMoney(cap),
+        'agreement.date': usDate(f.effectiveDate), 'broker.notes': f.brokerNotes || '',
+        'broker.name': b.name || '', 'broker.address': b.address || '', 'broker.cityStateZip': b.cityStateZip || '', 'broker.phone': b.phone || '',
+        'broker.email': b.email || '', 'broker.dre': b.corpDre || '', 'broker.signer': b.signer || '', 'broker.signerDre': b.signerDre || '',
+        'broker.association': v.board || b.association || '', 'team.name': f.teamName || '',
+        'ins.baseline': (f.autoIns && f.autoIns.baseline) || '', 'ins.propertyDamage': (f.autoIns && f.autoIns.propertyDamage) || '',
+        'exhibit.middle': v.middleName || '', 'exhibit.suffix': v.suffix || '', 'exhibit.birth': usDate(v.birthDate), 'exhibit.shirt': v.shirtSize || '',
+        'exhibit.emFirst': v.emergencyFirst || '', 'exhibit.emLast': v.emergencyLast || '', 'exhibit.emPhone': v.emergencyPhone || '', 'exhibit.emEmail': v.emergencyEmail || '',
+        'exhibit.ig': so.instagram || '', 'exhibit.tt': so.tiktok || '', 'exhibit.fb': so.facebook || '', 'exhibit.x': so.x || ''
+      };
+    }
+    function stampValue(stamp, key) { key = String(key || '').replace(/^@/, '').trim(); return Object.prototype.hasOwnProperty.call(stamp, key) ? String(stamp[key] || '') : null; }
+    function loadPacketKit(intakeToken) {
+      if (kitFailed) { var e = new Error('Exhibit B layout is not ready.'); e.code = 'FALLBACK'; return Promise.reject(e); }
+      if (packetKitP) return packetKitP;
+      packetKitP = A.api('obIntakeAssets', { intakeToken: intakeToken }).then(function (kit) {
+        function ready(positions) {
+          kit.positions = positions || kit.positions || null;
+          if (!kit.positions || !kit.positions.ZQAN || !kit.positions.ZQSP || !kit.ica || !kit.exhibitPdf) { kitFailed = true; packetKitP = null; var e = new Error('Exhibit B layout is not ready.'); e.code = 'FALLBACK'; throw e; }
+          return kit;
+        }
+        if (kit.positions) return ready(kit.positions);
+        if (!kit.markerPdf) return ready(null);
+        return findMarkers(A.bytesFromB64(kit.markerPdf)).then(function (positions) {
+          return A.api('obIntakeExhibitPositions', { intakeToken: intakeToken, positions: positions }).then(function (r) { return ready(r.positions || positions); }).catch(function () { return ready(positions); });
+        });
+      });
+      packetKitP.catch(function () { packetKitP = null; });
+      return packetKitP;
+    }
+    function w9Bytes() {
+      if (w9P) return w9P;
+      w9P = fetch('assets/onboarding/fw9.pdf').then(function (r) { if (!r.ok) throw new Error('Could not load the IRS W-9.'); return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); });
+      w9P.catch(function () { w9P = null; });
+      return w9P;
+    }
+    async function findMarkers(bytes) {
+      var doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, disableAutoFetch: true, disableStream: true }).promise, hits = {}, re = /ZQ(?:EFN|ELN|EPH|EEM|DRE|MLS|BRD|CAP|AN|TM|NT|FN|MN|LN|XS|PH|EM|BD|SH|AD|IG|TT|FB|XH|SP)/g;
+      for (var p = 1; p <= doc.numPages; p++) {
+        var page = await doc.getPage(p), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
+        tc.items.forEach(function (it) {
+          if (!it.str) return;
+          var m, s = it.str; re.lastIndex = 0;
+          while ((m = re.exec(s))) { if (!hits[m[0]]) hits[m[0]] = { page: p, x: it.transform[4] / vp.width, y: 1 - it.transform[5] / vp.height }; }
+        });
+      }
+      return hits;
+    }
+    function drawAt(page, font, text, hit, cover) {
+      text = winAnsi(text); if (!text || !hit) return;
+      var W = page.getWidth(), H = page.getHeight(), x = hit.x * W, base = (1 - hit.y) * H, size = 9, maxW = Math.min(cover ? 340 : 240, W - x - 36);
+      var first = text.split('\n')[0];
+      while (size > 6 && font.widthOfTextAtSize(first, size) > maxW) size -= 0.5;
+      if (cover) page.drawRectangle({ x: Math.max(0, x - 1), y: base - 3, width: maxW, height: size + 5, color: PDFLib.rgb(1, 1, 1) });
+      var words = text.split(/\s+/), line = '', y = base;
+      words.forEach(function (w) {
+        var t = line ? line + ' ' + w : w;
+        if (font.widthOfTextAtSize(t, size) > maxW && line) { page.drawText(line, { x: x, y: y, size: size, font: font, color: PDFLib.rgb(0, 0, 0.03) }); y -= size + 3; line = w; }
+        else line = t;
+      });
+      if (line) page.drawText(line, { x: x, y: y, size: size, font: font, color: PDFLib.rgb(0, 0, 0.03) });
+    }
+    async function buildExhibit(kit, stamp) {
+      var pos = kit.positions || {};
+      if (!pos.ZQAN || !pos.ZQSP) { var e = new Error('Exhibit B layout is not ready.'); e.code = 'FALLBACK'; throw e; }
+      var doc = await PDFLib.PDFDocument.load(A.bytesFromB64(kit.exhibitPdf), { ignoreEncryption: true });
+      var font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), pages = doc.getPages();
+      function put(token, text, cover) { var h = pos[token], page = h && pages[h.page - 1]; if (page && text) drawAt(page, font, text, h, cover); }
+      put('ZQAN', 'Agent Name: ' + stamp['agent.fullName'], true);
+      put('ZQTM', stamp['team.name'], true);
+      put('ZQNT', stamp['broker.notes'], false);
+      put('ZQFN', stamp['agent.firstName'], false); put('ZQMN', stamp['exhibit.middle'], false); put('ZQLN', stamp['agent.lastName'], false); put('ZQXS', stamp['exhibit.suffix'], false);
+      put('ZQPH', stamp['agent.phone'], false); put('ZQEM', stamp['agent.email'], false); put('ZQBD', stamp['exhibit.birth'], false); put('ZQSH', stamp['exhibit.shirt'], false); put('ZQAD', stamp['agent.addressFull'], true);
+      put('ZQIG', stamp['exhibit.ig'], false); put('ZQTT', stamp['exhibit.tt'], false); put('ZQFB', stamp['exhibit.fb'], false); put('ZQXH', stamp['exhibit.x'], false);
+      put('ZQDRE', stamp['agent.dre'], true); put('ZQMLS', stamp['agent.mlsId'], false); put('ZQBRD', stamp['broker.association'], false);
+      put('ZQEFN', stamp['exhibit.emFirst'], false); put('ZQELN', stamp['exhibit.emLast'], false); put('ZQEPH', stamp['exhibit.emPhone'], false); put('ZQEEM', stamp['exhibit.emEmail'], false);
+      put('ZQSP', stamp['plan.split'], true); put('ZQCAP', stamp['plan.cap'], true);
+      return await doc.save();
+    }
+    function drawFit(page, font, text, box, maxSize) {
+      text = winAnsi(text); var size = Math.min(maxSize || 10, box.h * 0.8);
+      while (size > 5 && font.widthOfTextAtSize(text, size) > box.w - 2) size -= 0.5;
+      page.drawText(text, { x: box.x + 1, y: box.y + (box.h - size) / 2 + size * 0.2, size: size, font: font, color: PDFLib.rgb(0, 0, 0.03) });
+    }
+    function fracBox(page, f) { var W = page.getWidth(), H = page.getHeight(); return { x: f.x * W, y: H - (f.y + f.h) * H, w: f.w * W, h: f.h * H }; }
+    async function buildIca(kit, stamp) {
+      var doc = await PDFLib.PDFDocument.load(A.bytesFromB64(kit.ica.pdf), { ignoreEncryption: true }), helv = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+      try {
+        var form = doc.getForm();
+        form.getFields().forEach(function (fl) { var v = stampValue(stamp, fl.getName()); if (v !== null && fl.setText) { try { fl.setText(winAnsi(v)); } catch (e) { } } });
+        form.updateFieldAppearances(helv); form.flatten();
+      } catch (e1) { }
+      var roleMap = {}, pages = doc.getPages(), fields = [];
+      (kit.ica.roles || []).forEach(function (r) { roleMap[r.key] = /broker/i.test(r.label || '') && !/associate/i.test(r.label || '') ? 'B' : 'A'; });
+      (kit.ica.fields || []).forEach(function (fl) {
+        var v = /^@/.test(fl.label || '') ? stampValue(stamp, fl.label) : null;
+        if (v !== null && pages[fl.page - 1]) { drawFit(pages[fl.page - 1], helv, v, fracBox(pages[fl.page - 1], fl), 10); return; }
+        fields.push({ recipient: roleMap[fl.recipient] || 'A', type: fl.type, page: fl.page, x: fl.x, y: fl.y, w: fl.w, h: fl.h, required: fl.required, label: fl.label || '' });
+      });
+      return { name: 'Independent Contractor Agreement (C.A.R. ICA)', bytes: await doc.save(), fields: fields };
+    }
+    async function buildAck(stamp) {
+      var doc = await PDFLib.PDFDocument.create(), pg = doc.addPage([612, 792]), sf = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bf = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      var y = 724, gold = PDFLib.rgb(0.835, 0.745, 0.53), st = stamp;
+      pg.drawRectangle({ x: 0, y: 770, width: 612, height: 22, color: PDFLib.rgb(0, 0, 0.03) }); pg.drawRectangle({ x: 0, y: 767, width: 612, height: 3, color: gold });
+      pg.drawText('ENESMA REALTY', { x: 54, y: 776, size: 10, font: bf, color: PDFLib.rgb(0.98, 0.98, 0.98) });
+      pg.drawText(winAnsi('Policies & Procedures Manual – Acknowledgment of Receipt'), { x: 54, y: y, size: 15, font: bf }); y -= 30;
+      function para(s, size) {
+        var words = winAnsi(s).split(' '), line = ''; size = size || 10.5;
+        words.forEach(function (w) { var t = line ? line + ' ' + w : w; if (sf.widthOfTextAtSize(t, size) > 504) { pg.drawText(line, { x: 54, y: y, size: size, font: sf }); y -= size + 5; line = w; } else line = t; });
+        if (line) { pg.drawText(line, { x: 54, y: y, size: size, font: sf }); y -= size + 5; } y -= 6;
+      }
+      para('I, ' + st['agent.fullName'] + ' (DRE# ' + st['agent.dre'] + '), acknowledge that I received access to the ENESMA Realty Policies & Procedures Manual (2026 edition) and its updates in the Agent Hub, that I have read it or will read it before conducting any licensed activity, and that I agree to follow it as a condition of my Independent Contractor Agreement with ' + st['broker.name'] + '.');
+      para('In particular I understand that:');
+      ['I submit every transaction document to the Transaction Center within 48 hours (Manual §4).', 'I do not perform property management or business opportunity brokerage through ENESMA Realty (§4.5).',
+        'If I drive clients or display branded material on a vehicle, I carry at least ' + st['ins.baseline'] + ' / ' + st['ins.propertyDamage'] + ' auto liability with ENESMA Realty as additional insured, give proof before doing so and at every renewal; all other business driving meets the California minimum (§9.6).',
+        'I complete broker orientation within 30 days of my effective date; ENESMA Realty provides E&O coverage (§2).', 'Either party may end the affiliation at any time in writing; my access ends and the DRE is notified (§6.8).',
+        'The Manual may be updated; updates are announced in the Agent Hub and bind me from their effective date.'].forEach(function (s) { para('-  ' + s, 10); });
+      y = Math.min(y, 300);
+      pg.drawLine({ start: { x: 54, y: y - 40 }, end: { x: 330, y: y - 40 }, thickness: 0.7 }); pg.drawLine({ start: { x: 380, y: y - 40 }, end: { x: 558, y: y - 40 }, thickness: 0.7 });
+      pg.drawText('Associate-Licensee signature', { x: 54, y: y - 52, size: 9, font: sf }); pg.drawText('Date', { x: 380, y: y - 52, size: 9, font: sf });
+      pg.drawText(winAnsi(st['agent.fullName']), { x: 54, y: y - 66, size: 10, font: bf });
+      return { name: 'Policies & Procedures acknowledgment', bytes: await doc.save(), fields: [
+        { recipient: 'A', type: 'signature', page: 1, x: 54 / 612, y: (792 - (y - 40) - 30) / 792, w: 270 / 612, h: 30 / 792 },
+        { recipient: 'A', type: 'date', page: 1, x: 380 / 612, y: (792 - (y - 40) - 18) / 792, w: 170 / 612, h: 18 / 792 }] };
+    }
+    async function buildW9(stamp) {
+      var raw = await w9Bytes(), full = await PDFLib.PDFDocument.load(raw, { ignoreEncryption: true }), doc = await PDFLib.PDFDocument.create(), helv = await full.embedFont(PDFLib.StandardFonts.Helvetica);
+      var form = full.getForm(), st = stamp;
+      function set(name, v) { try { form.getTextField(name).setText(winAnsi(v || '')); } catch (e) { } }
+      set('topmostSubform[0].Page1[0].f1_01[0]', st['agent.fullName']);
+      set('topmostSubform[0].Page1[0].Address_ReadOrder[0].f1_07[0]', st['agent.address']);
+      set('topmostSubform[0].Page1[0].Address_ReadOrder[0].f1_08[0]', st['agent.cityStateZip']);
+      try { form.updateFieldAppearances(helv); } catch (e) { }
+      form.flatten();
+      var copied = await doc.copyPages(full, [0]); doc.addPage(copied[0]);
+      function R(x1, y1, x2, y2) { return { x: x1 / 612, y: (792 - y2) / 792, w: (x2 - x1) / 612, h: (y2 - y1) / 792 }; }
+      function F(o, r) { Object.keys(r).forEach(function (k) { o[k] = r[k]; }); return o; }
+      return { name: 'IRS Form W-9 (Rev. March 2024)', bytes: await doc.save(), fields: [
+        F({ recipient: 'A', type: 'text', page: 1, required: false, label: 'Business name (optional)' }, R(59, 636, 576, 650)),
+        F({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'Individual/sole proprietor' }, R(72, 603, 82, 613)),
+        F({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'LLC' }, R(72, 589, 82, 599)),
+        F({ recipient: 'A', type: 'text', page: 1, required: false, label: 'LLC tax class (C, S or P)' }, R(418, 589, 446, 600)),
+        F({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'S corporation' }, R(251, 603, 261, 613)),
+        F({ recipient: 'A', type: 'checkbox', page: 1, required: false, label: 'C corporation' }, R(179, 603, 189, 613)),
+        F({ recipient: 'A', type: 'text', page: 1, required: false, label: 'SSN (or leave blank and give EIN)' }, R(418, 398, 576, 418)),
+        F({ recipient: 'A', type: 'text', page: 1, required: false, label: 'EIN' }, R(418, 350, 576, 370)),
+        F({ recipient: 'A', type: 'signature', page: 1 }, R(112, 192, 370, 214)),
+        F({ recipient: 'A', type: 'date', page: 1 }, R(410, 194, 560, 208))] };
+    }
+    function exhibitFields(hits, pages) {
+      var fields = [], list = hits || [];
+      function sigAbove(hit, who) {
+        var lineY = hit.y - 34 / hit.H;
+        fields.push({ recipient: who, type: 'signature', page: hit.page, x: 0.14, y: Math.max(0, lineY - 6 / hit.H), w: 0.38, h: 30 / hit.H });
+        fields.push({ recipient: who, type: 'date', page: hit.page, x: 0.6, y: Math.max(0, lineY + 6 / hit.H), w: 0.25, h: 18 / hit.H });
+      }
+      var ag = list.filter(function (x) { return x.needle === 'Agent Name'; }).pop(), br = list.filter(function (x) { return x.needle === 'Enrique Esparza'; }).pop();
+      if (ag) sigAbove(ag, 'A'); else fields.push({ recipient: 'A', type: 'signature', page: pages, x: 0.14, y: 0.8, w: 0.38, h: 0.04 });
+      if (br) sigAbove(br, 'B'); else fields.push({ recipient: 'B', type: 'signature', page: pages, x: 0.14, y: 0.88, w: 0.38, h: 0.04 });
+      list.filter(function (x) { return x.needle === 'Initials'; }).forEach(function (x) { fields.push({ recipient: 'A', type: 'initials', page: x.page, x: Math.min(0.9, x.x + 48 / x.W), y: Math.max(0, x.y - 16 / x.H), w: 0.09, h: 20 / x.H, required: true }); });
+      return fields;
+    }
+    async function assemblePacket(kit, stamp) {
+      if (!kit || !kit.ica || !kit.exhibitPdf) { var e = new Error('Packet templates are not ready.'); e.code = 'FALLBACK'; throw e; }
+      var exhibitBytes = await buildExhibit(kit, stamp);
+      var found = await findText(exhibitBytes, ['Agent Name', 'Enrique Esparza', 'Initials']);
+      var parts = [await buildIca(kit, stamp), { bytes: exhibitBytes, fields: exhibitFields(found.hits, found.pages) }, await buildAck(stamp), await buildW9(stamp)];
+      var doc = await PDFLib.PDFDocument.create(), fields = [], offset = 0;
+      for (var i = 0; i < parts.length; i++) {
+        var src = await PDFLib.PDFDocument.load(parts[i].bytes, { ignoreEncryption: true }), idx = src.getPageIndices(), cp = await doc.copyPages(src, idx);
+        cp.forEach(function (p) { doc.addPage(p); });
+        parts[i].fields.forEach(function (x) { var c = {}; Object.keys(x).forEach(function (k) { c[k] = x[k]; }); c.page = x.page + offset; fields.push(c); });
+        offset += idx.length;
+      }
+      doc.setTitle('ENESMA Realty Onboarding Packet – ' + (stamp['agent.fullName'] || ''));
+      return { bytes: await doc.save(), pages: offset, fields: fields };
+    }
+    function slimFields(fields) {
+      return (fields || []).slice(0, 80).map(function (f) {
+        var o = { recipient: f.recipient, type: f.type, page: f.page, x: Math.round(Number(f.x) * 10000) / 10000, y: Math.round(Number(f.y) * 10000) / 10000, w: Math.round(Number(f.w) * 10000) / 10000, h: Math.round(Number(f.h) * 10000) / 10000 };
+        if (typeof f.required === 'boolean') o.required = f.required;
+        if (f.label) o.label = f.label;
+        return o;
+      });
+    }
+    async function stageStamp(f, intakeToken, stamp, hash) {
+      var kit = await loadPacketKit(intakeToken);
+      var built = await assemblePacket(kit, stamp);
+      var fields = slimFields(built.fields);
+      var up = await A.api('obIntakeStage', { intakeToken: intakeToken, pdf: A.b64FromBytes(built.bytes), fields: fields, pages: built.pages, hash: hash });
+      stages[hash] = { stageId: up.stageId, fields: fields, pages: built.pages };
+      return stages[hash];
+    }
+    function scheduleStage(f, intakeToken, vals) {
+      if (packetHold || kitFailed) return;
+      clearTimeout(scheduleStage.t);
+      scheduleStage.t = setTimeout(function () {
+        if (packetHold) return;
+        var stamp = packetStamp(f, vals()), hash = JSON.stringify(stamp);
+        if (stages[hash] && stages[hash].stageId) return;
+        stageFlight = stageStamp(f, intakeToken, stamp, hash).catch(function () { }).then(function () { stageFlight = null; });
+      }, 700);
+    }
+    async function openIntake(f, intakeToken, v) {
+      var stamp = packetStamp(f, v), hash = JSON.stringify(stamp), staged = stages[hash] || null;
+      if (!(staged && staged.stageId) && stageFlight) { try { await stageFlight; } catch (e) { } staged = stages[hash] || null; }
+      if (!(staged && staged.stageId)) staged = await stageStamp(f, intakeToken, stamp, hash);
+      var r = await A.api('obIntakeOpen', { intakeToken: intakeToken, stageId: staged.stageId, fields: staged.fields, pages: staged.pages });
+      return r.signUrl || '';
+    }
+
+    /* ================= packet (built on the E-Sign server for admin rebuilds; the browser finds the Exhibit B labels) ================= */
     async function findText(bytes, needles) {
       var doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, disableAutoFetch: true, disableStream: true }).promise, hits = [];
       for (var p = 1; p <= doc.numPages; p++) {
@@ -427,19 +655,35 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         var saveP = intakeToken ? A.api('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
         saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
-      function done() {
-        clear($app);
-        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Preparing…'), spin = h('div', { class: 'obspin' });
-        $app.appendChild(h('div', { class: 'done-hero obdone' }, spin, msg));
+      function showQueued(msg) {
         queuePacket(f.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
           var url = String(st.signUrl || ''), hash = url.indexOf('#') >= 0 ? url.slice(url.indexOf('#')) : '';
           if (hash) { A.go(hash); return; }
-          spin.remove(); msg.textContent = '';
+          msg.textContent = '';
           $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
-        }).catch(function (e) { spin.remove(); msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
+        }).catch(function (e) { msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
+      }
+      function done() {
+        clear($app);
+        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Opening your documents…');
+        $app.appendChild(h('div', { class: 'done-hero obdone' }, h('div', { class: 'obspin' }), msg));
+        if (!(intakeToken && !f.staff)) return showQueued(msg);
+        packetHold = true;
+        if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
+        openIntake(f, intakeToken, vals()).then(function (url) {
+          var hash = String(url || ''), cut = hash.indexOf('#');
+          if (cut >= 0) { A.go(hash.slice(cut)); return; }
+          msg.textContent = '';
+          $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
+        }).catch(function (e) {
+          var fallback = e && (e.code === 'FALLBACK' || /unknown action/i.test(e.message || ''));
+          if (fallback) { msg.textContent = 'Preparing…'; return showQueued(msg); }
+          msg.textContent = '';
+          $app.appendChild(errBox((e && e.message ? e.message : 'Something went wrong.') + ' Open your invite link again and tap Submit intake to finish.'));
+        });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
-      var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, onclick: function () { save(true, sb); } }, 'Submit intake');
+      var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, 'data-k': 'intake-submit', onclick: function () { save(true, sb); } }, 'Submit intake');
       add($app, [f.isTest ? h('div', { class: 'obtestbar' }, h('b', null, 'TEST onboarding'), ' · filled by the admin; nothing is published.') : null,
         h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Complete your onboarding'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
@@ -456,6 +700,17 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           h('div', { class: 'toolbar' }, h('label', { class: 'check' }, yes, ' Yes'), h('label', { class: 'check' }, no, ' No')), insBox)),
         section('Social & website (optional)', 'Shown on your public profile once you’re active. You can change these later in the Agent Hub.', h('div', { class: 'row2 wrap' }, Object.keys(S2).map(function (k) { return fld({ x: 'X', tiktok: 'TikTok', youtube: 'YouTube', linkedin: 'LinkedIn' }[k] || (k[0].toUpperCase() + k.slice(1)), S2[k]); }))),
         err, h('div', { class: 'actions' }, sb, sv)]);
+      if (!locked && intakeToken && !f.staff) {
+        packetHold = false;
+        if (kitFailed) { kitFailed = false; packetKitP = null; }
+        loadPacketKit(intakeToken).catch(function () { });
+        w9Bytes().catch(function () { });
+        if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); }
+        packetWatch = function () { if ($app.querySelector('[data-k="intake-submit"]')) scheduleStage(f, intakeToken, vals); };
+        $app.addEventListener('input', packetWatch);
+        $app.addEventListener('change', packetWatch);
+        scheduleStage(f, intakeToken, vals);
+      }
     }
 
     /* ================= welcome screen (signing page) ================= */
