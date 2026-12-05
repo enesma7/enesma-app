@@ -175,7 +175,7 @@
   $user.addEventListener('click', function (e) {
     e.stopPropagation(); var old = document.querySelector('.menu'); if (old) return old.remove();
     var m = h('div', { class: 'menu' }, h('div', { class: 'me' }, h('b', null, S.user.name), S.user.email, h('div', null, h('span', { class: 'pill' + (isAdmin() ? ' dark' : '') }, isAdmin() ? 'Admin' : 'Agent'))),
-      h('button', { type: 'button', onclick: function () { m.remove(); go('#/profile'); } }, 'Profile & Email' + (S.gmail && !S.gmail.connected ? ' · connect' : '')),
+      h('button', { type: 'button', onclick: function () { m.remove(); go('#/profile'); } }, 'Profile & Email' + (S.gmail && !S.gmail.connected ? ' · not connected' : '')),
       h('button', { type: 'button', onclick: function () { m.remove(); api('logout').catch(function () { }); setSession(null); go('#/login'); } }, 'Sign Out'));
     document.body.appendChild(m); setTimeout(function () { document.addEventListener('click', function z(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', z); } }); });
   });
@@ -272,46 +272,37 @@
 
   function refreshMe() { return api('me').then(function (d) { S.user = d.user; S.testMode = !!d.testMode; S.gmail = d.gmail || { connected: true, legacy: true }; try { localStorage.setItem('es_user', JSON.stringify(d.user)); } catch (e) { } chrome(); }); }
 
-  /* ---------- Google email connection (per-user OAuth, gmail.send only) ---------- */
-  function gmailStart(btn) {
-    busy(btn, true, 'Opening Google…');
-    api('gmailStart').then(function (d) { try { sessionStorage.setItem('es_after_connect', S.afterConnect || '#/'); } catch (e) { } location.href = d.url; })
-      .catch(function (er) { busy(btn, false); toast(er.message); });
+  /* ---------- Google email connection: managed in the Agent Hub (My Profile → Connections). Read-only here. ---------- */
+  var HUB_CONN = 'https://agent.enesmarealty.com/?open=connections';
+  function lockSvg() {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'cn-lock-ico'); s.setAttribute('aria-hidden', 'true');
+    var p = document.createElementNS(NS, 'path'); p.setAttribute('d', 'M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3'); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.8'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); s.appendChild(p); return s;
+  }
+  function lockNote() { return h('a', { class: 'cn-lock', href: HUB_CONN, target: '_blank', rel: 'noopener' }, lockSvg(), 'Managed in Agent Hub, then Connections'); }
+  function gmailStatusLine() {
+    var g = S.gmail || {};
+    return g.connected ? h('div', { class: 'ok', id: 'gstatus' }, h('b', null, 'Connected'), ' · sending as ' + g.email + (g.connectedAt ? ' · since ' + fmtDate(g.connectedAt) : ''))
+      : h('div', { class: 'err', id: 'gstatus' }, h('b', null, g.error ? 'Needs reconnecting' : 'Not connected'), g.error ? ' · ' + g.error : '');
   }
   function gmailCard(blocked) {
-    var g = S.gmail || {}, btn = h('button', { class: 'btn red wide', type: 'button', id: 'connectBtn', onclick: function (ev) { gmailStart(ev.currentTarget); } }, g.error ? 'Reconnect Your Google Email' : 'Connect Your Google Email');
-    return h('div', { class: 'card connect' }, h('span', { class: 'rule' }), h('h1', null, blocked ? 'Connect Your Email to Send' : 'Connect Your Google Email'),
-      h('p', { class: 'sub' }, 'Invitations, reminders and completion emails go out from your own Gmail — ', h('b', null, S.user.email), ' — so clients see you as the sender and replies come straight to you.'),
-      g.error ? errBox('Your connection stopped working: ' + g.error) : null,
-      g.configured === false ? errBox('Google sign-in is not set up yet. Ask the admin to finish the OAuth setup.') : null,
-      h('ul', { class: 'hint connect-list' }, h('li', null, 'Sign in with ', h('b', null, S.user.email), ' on the Google screen.'), h('li', null, 'E-Sign asks only for permission to send email. It cannot read your inbox.'),
-        h('li', null, 'Signed PDFs and certificates are stored in ENESMA’s business Drive, never in your Drive.')),
-      btn, h('p', { class: 'hint', style: { textAlign: 'center', marginTop: '12px' } }, h('a', { href: '#/' }, blocked ? 'Back to envelopes' : 'Do this later'), ' · you can’t send envelopes until it’s connected.'));
+    var g = S.gmail || {};
+    return h('div', { class: 'card connect cn-locked' }, h('span', { class: 'rule' }), h('h1', null, blocked ? 'Connect Your Email to Send' : 'Your Google Email'),
+      gmailStatusLine(), g.error ? errBox('Your connection stopped working: ' + g.error) : null,
+      h('p', null, lockNote()), h('p', { class: 'hint', style: { marginTop: '12px' } }, h('a', { href: '#/' }, 'Back to envelopes')));
   }
   ROUTES.connect = function (r) { add($app, [h('div', { class: 'auth' }, gmailCard(r && r.q && r.q.blocked))]); };
   ROUTES.profile = function () {
-    var g = S.gmail || {};
-    var status = g.connected ? h('div', { class: 'ok', id: 'gstatus' }, h('b', null, 'Connected'), ' · sending as ' + g.email + (g.connectedAt ? ' · since ' + fmtDate(g.connectedAt) : ''))
-      : h('div', { class: 'err', id: 'gstatus' }, h('b', null, g.error ? 'Needs reconnecting' : 'Not connected'), g.error ? ' · ' + g.error : ' · you can’t send envelopes yet');
-    var acts = h('div', { class: 'actions' }, h('button', { class: 'btn ' + (g.connected ? 'ghost' : 'red'), type: 'button', id: 'reconnectBtn', onclick: function (ev) { S.afterConnect = '#/profile'; gmailStart(ev.currentTarget); } }, g.connected || g.error ? 'Reconnect' : 'Connect Your Google Email'),
-      g.connected ? h('button', { class: 'btn plain', type: 'button', onclick: function (ev) { if (!confirm('Disconnect your Gmail? You won’t be able to send until you connect again.')) return; var b = ev.currentTarget; busy(b, true); api('gmailDisconnect').then(function (d) { S.gmail = d; render(); }).catch(function (er) { busy(b, false); toast(er.message); }); } }, 'Disconnect') : null);
     add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Profile'))),
-      h('div', { class: 'card', style: { maxWidth: '640px' } }, h('h2', null, S.user.name), h('p', { class: 'hint' }, S.user.email + ' · ' + (isAdmin() ? 'Admin' : 'Agent')),
-        h('h2', { style: { marginTop: '18px' } }, 'Sending Email'), status,
-        h('p', { class: 'hint' }, 'Every invitation, resend and completion email is sent through Gmail from your own address. E-Sign only has permission to send — it can’t read your mail. Files stay in ENESMA’s business Drive.'), acts)]);
+      h('div', { class: 'card cn-locked', style: { maxWidth: '640px' } }, h('h2', null, S.user.name), h('p', { class: 'hint' }, S.user.email + ' · ' + (isAdmin() ? 'Admin' : 'Agent')),
+        h('h2', { style: { marginTop: '18px' } }, 'Sending Email'), gmailStatusLine(),
+        h('p', null, lockNote()))]);
   };
   function fmtDate(iso) { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return iso; } }
+  /* An old Google return link (from before connections moved to the Agent Hub) just shows the read-only state. */
   function handleOAuthReturn() {
     var q = new URLSearchParams(location.search); if (!q.get('state') || !(q.get('code') || q.get('error'))) return false;
-    var back = '#/'; try { back = sessionStorage.getItem('es_after_connect') || '#/'; sessionStorage.removeItem('es_after_connect'); } catch (e) { }
-    S.afterConnect = back;
     history.replaceState(null, '', location.pathname + '#/connect');
-    if (!S.token) { render(); return true; }
-    if (q.get('error')) { toast(q.get('error') === 'access_denied' ? 'Google connection was cancelled.' : 'Google sign-in failed: ' + q.get('error')); render(); return true; }
-    loading('Connecting your Google email…');
-    api('gmailConnect', { code: q.get('code'), state: q.get('state') }).then(function (d) { S.gmail = d; toast('Connected — emails now go out from ' + d.email + '.'); history.replaceState(null, '', location.pathname + back); render(); })
-      .catch(function (er) { refreshMe().catch(function () { }).then(function () { render(); clear($app); $app.appendChild(h('div', { class: 'auth' }, h('div', null, errBox(er.message), gmailCard(false)))); }); });
-    return true;
+    return false;
   }
 
   /* ---------- envelopes ---------- */

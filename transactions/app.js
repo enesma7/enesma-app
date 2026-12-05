@@ -2173,7 +2173,8 @@ function remNotes(c) {
 /* Calendar: the Connections page's private calendar feed (free). When it is on, every open follow-up is an event
    ("Follow up: <client>", note + CRM link); Mark Done or Delete takes it off. Calendars refresh the feed on their own schedule. */
 function calOn(d) { d = d || S.crm; return !!(d && d.feed && d.feed.active); }
-function calHint(d) { return calOn(d) ? '<small class="calh">Adds to your calendar automatically.</small>' : '<small class="calh">Want it on your calendar? <a href="#/connections">Connect calendar</a></small>'; }
+function calHint(d) { return calOn(d) ? '<small class="calh">Adds to your calendar automatically.</small>' : '<small class="calh"><a class="cn-lock" href="https://agent.enesmarealty.com/?open=connections" target="_blank" rel="noopener">' + CN_LOCK_SVG + 'Calendar is off. Managed in Agent Hub, then Connections</a></small>'; }
+var CN_LOCK_SVG = '<svg class="cn-lock-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function remAdded(d) { toast(calOn(d) ? 'Follow-up added. It will appear on your calendar.' : 'Follow-up added.'); }
 /* New Follow Up: on the client's page use its form; elsewhere a small pop-up for that client. */
 function remNext(c, after) {
@@ -2758,18 +2759,11 @@ function lenderForm(l, d) {
   };
 }
 
+/* Calendar feed is managed in the Agent Hub (My Profile → Connections). Read-only here: state, a lock, and a link. */
 function feedModal(d) {
-  var m = modal('<h2>Calendar Feed</h2><p class="sub">Subscribe once and your open follow-ups appear in Google Calendar, Apple Calendar or Outlook, updating on their own. The link is private: anyone who has it can see your follow-ups, so don’t share it. You can turn it off or replace it any time.</p><div id="fe"></div><div id="fb"></div>');
-  function draw(active, token) {
-    var url = token ? CFG.API_URL + (CFG.API_URL.indexOf('?') >= 0 ? '&' : '?') + 'feed=' + encodeURIComponent(token) : '';
-    qs('#fb', m).innerHTML = (token ? '<div class="ok">Copy this link now. For safety it is shown only once.</div><div class="f"><label for="fu">Feed link</label><input type="text" id="fu" readonly value="' + h(url) + '"></div>' +
-      '<p class="cmuted">Google Calendar (computer): Other calendars → + → From URL → paste. iPhone: Settings → Calendar → Accounts → Add Subscribed Calendar.</p>' : '<p>' + (active ? 'Your feed is <b>on</b>' + (d.feed.createdAt ? ' (since ' + h(fmtTs(d.feed.createdAt)) + ')' : '') + '. The link was shown when you created it; make a new one if you lost it (the old one stops working).' : 'Your feed is <b>off</b>.') + '</p>') +
-      '<div class="actions">' + (token ? '<button class="btn" id="fc">Copy Link</button>' : '') + (active ? '<button class="ub red" id="fr">Turn Off</button>' : '') + '<button class="' + (token ? 'ub' : 'btn') + '" id="fn">' + (active ? 'Make a New Link' : 'Turn On') + '</button></div>';
-    var fc = qs('#fc', m); if (fc) fc.onclick = function () { var i = qs('#fu', m); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(function () { toast('Copied.'); }, function () { document.execCommand('copy'); toast('Copied.'); }); };
-    var fr = qs('#fr', m); if (fr) fr.onclick = function () { api('crmFeed', { op: 'revoke' }).then(function () { d.feed = { active: false }; toast('Feed turned off.'); draw(false); }).catch(function (e) { qs('#fe', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; }); };
-    qs('#fn', m).onclick = function () { if (active && !confirm('Make a new link? The old link stops working.')) return; api('crmFeed', { op: 'create' }).then(function (r) { d.feed = { active: true, createdAt: r.createdAt }; draw(true, r.token); }).catch(function (e) { qs('#fe', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; }); };
-  }
-  draw(!!(d.feed && d.feed.active));
+  var on = !!(d.feed && d.feed.active);
+  modal('<h2>Calendar Feed</h2><p class="sub">' + (on ? 'Your private calendar feed is <b>on</b>' + (d.feed.createdAt ? ' (since ' + h(fmtTs(d.feed.createdAt)) + ')' : '') + '. Your open follow-ups appear in the calendar you subscribed it to.' : 'Your calendar feed is <b>off</b>.') + '</p>' +
+    '<p><a class="cn-lock" href="https://agent.enesmarealty.com/?open=connections" target="_blank" rel="noopener">' + CN_LOCK_SVG + 'Managed in Agent Hub, then Connections</a></p>');
 }
 
 /* ---------------- 1.5.0: categories, misc titles, deletes, notes popup, goals, teams ---------------- */
