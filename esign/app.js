@@ -45,6 +45,8 @@
   var INPUT_T = { text: 1, company: 1, title: 1 };
   var REQ_DEF = { signature: 1, initials: 1, date: 1, name: 1, email: 1, company: 1, title: 1, text: 1 };
   function isReq(f) { return f.required === undefined || f.required === null ? !!REQ_DEF[f.type] : !!f.required; }
+  /** Required fields the signer acts on. Date, name and email fill themselves, so they are not counted. */
+  function isToDo(f) { return isReq(f) && f.type !== 'date' && f.type !== 'name' && f.type !== 'email'; }
   var STATUS = { sent: 'Out for signature', viewed: 'Viewed', finalizing: 'Finishing up', completed: 'Completed', declined: 'Declined', voided: 'Voided', created: 'Waiting turn', waiting: 'Waiting turn', signed: 'Signed' };
   function badge(st) { return h('span', { class: 'badge ' + st }, STATUS[st] || st); }
   function toast(msg) { $toast.textContent = msg; $toast.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(function () { $toast.classList.add('hidden'); }, 3800); }
@@ -829,7 +831,7 @@
       $app.appendChild(h('div', { class: 'consent card' }, h('img', { src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign', style: { width: '180px', display: 'block', marginBottom: '16px' } }),
         h('h1', { class: 'dochead', style: { fontSize: '22px' } }, X.envelope.name), h('p', { class: 'sub' }, X.envelope.sender + ' (' + X.envelope.senderEmail + ') sent you documents to review and sign.'),
         X.envelope.message ? h('div', { class: 'ok', style: { whiteSpace: 'pre-wrap' } }, X.envelope.message) : null,
-        h('p', { class: 'hint' }, 'Signing as ', h('b', null, X.signer.name + ' · ' + X.signer.email + role), '. ' + X.fields.filter(isReq).length + ' required field' + (X.fields.filter(isReq).length === 1 ? '' : 's') + ' to complete.'),
+        h('p', { class: 'hint' }, 'Signing as ', h('b', null, X.signer.name + ' · ' + X.signer.email + role), '. ' + X.fields.filter(isToDo).length + ' required field' + (X.fields.filter(isToDo).length === 1 ? '' : 's') + ' to complete.'),
         h('h2', { class: 'ersd-title' }, 'Electronic Record and Signature Disclosure'),
         disc ? h('div', { class: 'disclosure', tabindex: '0' }, disc) : h('p', { class: 'hint' }, 'The disclosure could not be loaded. Refresh this page and try again.'),
         h('label', { class: 'check', for: 'cons', style: { margin: '16px 0' } }, cb, h('span', null, 'I Agree to the Electronic Record and Signature Disclosure above. I agree to use electronic records and signatures for these documents, and that my electronic signature is the legal equivalent of my handwritten signature (ESIGN Act / UETA). I can download a copy, and I may ask the sender for a paper copy at no fee.')),
@@ -865,7 +867,7 @@
         else { var inp = h('input', { type: 'text', maxlength: 300, value: vals[f.id] || '', placeholder: f.label || (f.type !== 'text' ? FT[f.type][0] : f.required ? 'Required' : 'Optional'), 'aria-label': f.label || FT[f.type][0], oninput: function () { vals[f.id] = inp.value; el.className = 'sfld ' + (filled(f) ? 'done' : need(f) ? 'need' : 'opt'); update(); } }); el.appendChild(inp); }
       }
       function todo() { return els.filter(function (el) { return need(el._f) && !filled(el._f); }); }
-      function update() { var t = todo(), n = els.filter(function (el) { return need(el._f); }).length; prog.textContent = t.length ? (n - t.length) + ' of ' + n + ' required fields done' : 'All set — tap Finish to sign.'; nextB.classList.toggle('hidden', !t.length); fin.disabled = !!t.length; }
+      function update() { var t = todo(), n = els.filter(function (el) { return isToDo(el._f); }).length; t = t.filter(function (el) { return isToDo(el._f); }); prog.textContent = t.length ? (n - t.length) + ' of ' + n + ' required fields done' : 'All set — tap Finish to sign.'; nextB.classList.toggle('hidden', !t.length); fin.disabled = !!t.length; }
       function nextField() { var t = todo()[0]; if (!t) return; els.forEach(function (e) { e.classList.remove('cur'); }); t.classList.add('cur'); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); var i = t.querySelector('input,button'); if (i) setTimeout(function () { i.focus({ preventScroll: true }); }, 350); }
       // Mouse / tap anywhere on a field acts on it (not only keyboard).
       function tapField(el, e) {

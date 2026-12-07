@@ -178,6 +178,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       function submit() {
         clear(err);
         if (!staff()) { var bad = T.check(isTest()); if (bad) { err.appendChild(errBox(bad)); return; } }
+        if (!isTest() && !String(phone.value || '').trim()) { err.appendChild(errBox('Enter the mobile phone.')); return; }
         if (role.value === 'admin' && !isTest() && !confirm('Give ' + (first.value || 'this person') + ' admin access?')) return;
         busy(go, true, 'Starting…');
         // Optional. An older Transaction Center that does not read these keys still starts the onboarding.
@@ -347,13 +348,27 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
 
     /* ================= packet: the server builds the official PDF while the form is open; Submit only opens it ================= */
     var packetHold = false, packetWatch = null, warmFlight = null, warmSave = null;
+    /* Intake get / save / upload go straight to the Transaction Center (public, invite-token actions), one Apps Script hop instead of two. Falls back to the E-Sign proxy. */
+    var TC_DIRECT = (window.ES_CONFIG && window.ES_CONFIG.TC_URL) || 'https://script.google.com/macros/s/AKfycbzYtmzYv74D0yi0sVy-_JaLDYlNLSU795sqhREsqbGYYU1BEDR5KDAB7Du9Mm0Gp4ba/exec';
+    function intakeApi(action, params) {
+      var body = Object.assign({ action: action }, params || {});
+      return fetch(TC_DIRECT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', credentials: 'omit', cache: 'no-store' })
+        .then(function (r) { return r.text(); })
+        .then(function (t) { return JSON.parse(t); })
+        .then(function (j) {
+          if (!j || typeof j.ok !== 'boolean') throw Object.assign(new Error('fallback'), { code: 'DIRECT' });
+          if (!j.ok) throw Object.assign(new Error(j.error || 'Something went wrong.'), { code: j.code, fields: j.fields, direct: true });
+          return j.data || {};
+        })
+        .catch(function (e) { if (e && e.direct) throw e; return A.api(action, params); });
+    }
     function scheduleWarm(f, intakeToken, vals) {
       if (packetHold || f.staff) return;
       clearTimeout(scheduleWarm.t);
       scheduleWarm.t = setTimeout(function () {
         if (packetHold) return;
         var v = vals();
-        var sp = warmSave = A.api('obIntakeSave', { intakeToken: intakeToken, values: v, submit: false }).catch(function () { });
+        var sp = warmSave = intakeApi('obIntakeSave', { intakeToken: intakeToken, values: v, submit: false }).catch(function () { });
         sp.then(function () { if (warmSave === sp) warmSave = null; });
         warmFlight = sp.then(function () {
           return A.api('obIntakeWarm', { intakeToken: intakeToken });
@@ -418,7 +433,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     A.ROUTES.intake = function (r) {
       A.loading('Loading your onboarding…');
       var tok = (A.isIntakeTok && A.isIntakeTok(r.arg)) ? r.arg : '';
-      var p = tok ? A.api('obIntakeGet', { intakeToken: tok }) : (r.arg && A.isAdmin() ? ob('obGet', { id: r.arg }) : ob('obMine'));
+      var p = tok ? intakeApi('obIntakeGet', { intakeToken: tok }) : (r.arg && A.isAdmin() ? ob('obGet', { id: r.arg }) : ob('obMine'));
       p.then(function (d) {
         if (!d.file) { clear($app); return $app.appendChild(h('div', { class: 'auth' }, h('div', { class: 'card' }, h('h1', null, 'No onboarding found')))); }
         intakeForm(d.file, tok);
@@ -440,7 +455,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       var up = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png', disabled: locked, onchange: function () {
         var file = up.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) return toast('Choose a file under 10 MB.');
         proofState.textContent = 'Uploading…';
-        A.readFile(file).then(function (u8) { return intakeToken ? A.api('obIntakeUpload', { intakeToken: intakeToken, mime: file.type, base64: A.b64FromBytes(u8) }) : ob('obUploadInsurance', { id: f.id, mime: file.type, base64: A.b64FromBytes(u8) }); }).then(function () { proofState.textContent = 'Proof on file ✓ (' + file.name + ')'; f.insProof = true; })
+        A.readFile(file).then(function (u8) { return intakeToken ? intakeApi('obIntakeUpload', { intakeToken: intakeToken, mime: file.type, base64: A.b64FromBytes(u8) }) : ob('obUploadInsurance', { id: f.id, mime: file.type, base64: A.b64FromBytes(u8) }); }).then(function () { proofState.textContent = 'Proof on file ✓ (' + file.name + ')'; f.insProof = true; })
           .catch(function (e) { proofState.textContent = ''; toast(e.message); });
       } });
       var ai = f.autoIns || {};
@@ -454,7 +469,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       function save(submit, b) {
         clear(err); if (submit && !yes.checked && !no.checked) { err.appendChild(errBox('Answer the vehicle question.')); return; }
         busy(b, true, submit ? 'Submitting…' : 'Saving…');
-        var saveP = intakeToken ? A.api('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
+        var saveP = intakeToken ? intakeApi('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
         saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
       function showQueued(msg) {
