@@ -1,7 +1,7 @@
 /* ENESMA REALTY · ENESMA E-Sign frontend (v1.0.0). Talks only to the E-Sign Apps Script backend (config.js API_URL). */
 (function () {
   'use strict';
-  var CFG = window.ES_CONFIG || {}, API = String(CFG.API_URL || '').trim();
+  var CFG = window.ES_CONFIG || {}, API = String(CFG.API_URL || '').trim(), SIGN = String(CFG.SIGN_URL || '').replace(/\/$/, '');
   var $app = document.getElementById('app'), $modal = document.getElementById('modal'), $toast = document.getElementById('toast');
   var S = { token: '', user: null, testMode: false, dirty: false, route: '', gmail: null };
   try { S.token = localStorage.getItem('es_token') || ''; S.user = JSON.parse(localStorage.getItem('es_user') || 'null'); } catch (e) { }
@@ -93,6 +93,17 @@
           if (j.code === 'AUTH' && action !== 'login' && action !== 'loginWithToken' && action !== 'verifyLoginOtp' && action !== 'resendLoginOtp' && !/^sign/.test(action) && !/^obIntake/.test(action)) { setSession(null); S.afterLogin = location.hash; go('#/login'); }
           throw err;
         }
+        return j.data;
+      });
+  }
+  /** One GET to the sign store. Apps Script is not on this path. Consent and submit still use api(). */
+  function signOpen(token) {
+    if (!SIGN) return Promise.reject(Object.assign(new Error('E-Sign is coming soon.'), { code: 'SETUP' }));
+    return fetch(SIGN + '/v1/sign/' + encodeURIComponent(token), { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'follow' })
+      .then(function (r) { return r.text(); }, function () { throw Object.assign(new Error('Can’t reach E-Sign right now. Check your connection and try again.'), { code: 'NET' }); })
+      .then(function (t) {
+        var j; try { j = JSON.parse(t); } catch (e) { throw Object.assign(new Error('E-Sign returned an unexpected response. Please try again.'), { code: 'BAD' }); }
+        if (!j.ok) throw Object.assign(new Error(j.error || 'This signing link is no longer valid. Ask the sender for a new one.'), { code: j.code || 'INVALID' });
         return j.data;
       });
   }
@@ -778,7 +789,8 @@
   ROUTES.sign = function (r) {
     var token = r.arg, ip = '', X = null, vals = {}, adopted = { signature: '', initials: '' };
     loading('Opening your documents…');
-    clientIp().then(function (v) { ip = v; return api('signLoad', { token: token, ip: ip, userAgent: navigator.userAgent.slice(0, 250) }); }).then(function (d) { X = d; route(); })
+    clientIp().then(function (v) { ip = v; });
+    signOpen(token).then(function (d) { X = d; route(); })
       .catch(function (e) { clear($app); $app.appendChild(h('div', { class: 'done-hero' }, h('img', { src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign', style: { width: '200px', margin: '0 auto 20px', display: 'block' } }), errBox(e.message))); });
     function route() { if (X.signer.status === 'signed' || X.completed) return doneView(); consentView(); }
     function hero(title, text, extra) { clear($app); $app.appendChild(h('div', { class: 'done-hero' }, h('div', { class: 'tick' }, svg(I.tick)), h('h1', null, title), h('p', { class: 'sub' }, text), extra || null)); }

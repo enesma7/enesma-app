@@ -32,7 +32,7 @@ assert.ok(app.indexOf("'Loading Signature Styles…'") >= 0);
 assert.ok(app.indexOf('Choose Draw To Sign') >= 0);
 assert.ok(app.indexOf("mode !== 'type'") >= 0);
 assert.ok(css.indexOf('.dochead{white-space:pre-line}') >= 0);
-assert.ok(html.indexOf('app.js?v=26') >= 0);
+assert.ok(html.indexOf('app.js?v=27') >= 0);
 assert.ok(html.indexOf('app.css?v=13') >= 0);
 assert.ok(app.indexOf("class: 'err' }, 'The signed PDF could not be filed") >= 0);
 console.log('esign signature font checks passed');
