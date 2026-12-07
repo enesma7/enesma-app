@@ -813,19 +813,18 @@
       var role = X.signer.roleLabel ? ' · ' + X.signer.roleLabel : '';
       var disc = (X.disclosure && X.disclosure.text) || '';
       var cb = h('input', { type: 'checkbox', id: 'cons' }), go2 = h('button', { class: 'btn red wide', type: 'button', disabled: true, onclick: docView }, 'Review & Sign');
-      var pending = false;
       cb.addEventListener('change', function () {
-        go2.disabled = !cb.checked || pending || !disc;
+        // Enabled as soon as the box is checked (no scroll or round-trip wait); consent is recorded in the background
+        // and Finish sends consent:true again, so signSubmit records it even if this call is slow.
+        go2.disabled = !cb.checked || !disc;
         if (!cb.checked) return;
-        pending = true; go2.disabled = true;
         api('signConsent', { token: token, consent: true, ip: ip, userAgent: navigator.userAgent.slice(0, 250) })
-          .then(function () { pending = false; go2.disabled = !cb.checked; })
           .catch(function (err) {
             // 1.2.2 backends have no signConsent; Finish still sends consent:true.
             var stale = err && (err.code === 'BAD_REQUEST' || /unknown action/i.test(err.message || ''));
-            pending = false;
-            if (stale) { go2.disabled = !cb.checked; return; }
-            cb.checked = false; go2.disabled = true; toast(err.message);
+            if (stale || err.code === 'NET') return;
+            if (go2.isConnected) { cb.checked = false; go2.disabled = true; }
+            toast(err.message);
           });
       });
       $app.appendChild(h('div', { class: 'consent card' }, h('img', { src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign', style: { width: '180px', display: 'block', marginBottom: '16px' } }),
@@ -854,17 +853,17 @@
         update();
       }).catch(function (e) { pagesEl.appendChild(errBox('Could not open the document: ' + e.message)); });
       function need(f) { return isReq(f); }
+      function fieldHint(f) { if (f.w && f.w < 0.12) return ''; var l = String(f.label || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim(); return l || (f.type !== 'text' ? FT[f.type][0] : ''); }
       function filled(f) { if (f.type === 'signature' || f.type === 'initials') return !!adopted[f.type] && (need(f) || !!vals[f.id]); if (f.type === 'date' || f.type === 'name' || f.type === 'email') return true; if (f.type === 'checkbox') return !!vals[f.id]; return !!String(vals[f.id] || '').trim(); }
       function paint(el) {
         var f = el._f; clear(el); el.className = 'sfld ' + (filled(f) ? 'done' : need(f) ? 'need' : 'opt');
-        if (!need(f) && !filled(f)) el.appendChild(h('span', { class: 'optl' }, 'Optional'));
         if (f.type === 'signature' || f.type === 'initials') {
           el.appendChild(h('button', { class: 'sg', type: 'button', 'aria-label': FT[f.type][0] + (need(f) ? '' : ' (optional)') }, filled(f) ? h('img', { src: adopted[f.type], alt: FT[f.type][0] }) : (f.type === 'signature' ? 'Sign here' : 'Initial')));
         } else if (f.type === 'date') el.appendChild(h('span', { class: 'auto' }, today));
         else if (f.type === 'name') el.appendChild(h('span', { class: 'auto' }, X.signer.name));
         else if (f.type === 'email') el.appendChild(h('span', { class: 'auto' }, X.signer.email));
         else if (f.type === 'checkbox') el.appendChild(h('input', { type: 'checkbox', 'aria-label': f.label || 'Checkbox', checked: !!vals[f.id], onclick: function (e) { e.stopPropagation(); }, onchange: function (e) { vals[f.id] = e.target.checked; el.className = 'sfld ' + (filled(f) ? 'done' : need(f) ? 'need' : 'opt'); update(); } }));
-        else { var inp = h('input', { type: 'text', maxlength: 300, value: vals[f.id] || '', placeholder: f.label || (f.type !== 'text' ? FT[f.type][0] : f.required ? 'Required' : 'Optional'), 'aria-label': f.label || FT[f.type][0], oninput: function () { vals[f.id] = inp.value; el.className = 'sfld ' + (filled(f) ? 'done' : need(f) ? 'need' : 'opt'); update(); } }); el.appendChild(inp); }
+        else { var inp = h('input', { type: 'text', maxlength: 300, value: vals[f.id] || '', placeholder: fieldHint(f), 'aria-label': f.label || FT[f.type][0], oninput: function () { vals[f.id] = inp.value; el.className = 'sfld ' + (filled(f) ? 'done' : need(f) ? 'need' : 'opt'); update(); } }); el.appendChild(inp); }
       }
       function todo() { return els.filter(function (el) { return need(el._f) && !filled(el._f); }); }
       function update() { var t = todo(), n = els.filter(function (el) { return isToDo(el._f); }).length; t = t.filter(function (el) { return isToDo(el._f); }); prog.textContent = t.length ? (n - t.length) + ' of ' + n + ' required fields done' : 'All set — tap Finish to sign.'; nextB.classList.toggle('hidden', !t.length); fin.disabled = !!t.length; }
@@ -882,8 +881,11 @@
       function finish() {
         if (todo().length) return nextField();
         busy(fin, true, 'Signing…');
-        api('signSubmit', { token: token, values: vals, signature: adopted.signature, initials: adopted.initials, consent: true, ip: ip, userAgent: navigator.userAgent.slice(0, 250) })
-          .then(function (d) { $app.className = ''; doneView(true, d.allSigned); }).catch(function (e) { busy(fin, false); toast(e.message); });
+        api('signSubmit', { token: token, values: vals, signature: adopted.signature, initials: adopted.initials, consent: true, after: true, ip: ip, userAgent: navigator.userAgent.slice(0, 250) })
+          .then(function (d) {
+            if (d && d.after) api('obSignAfter', { token: token }).catch(function () { });   // next signer's invite etc.; the server also sweeps it
+            $app.className = ''; doneView(true, d.allSigned);
+          }).catch(function (e) { busy(fin, false); toast(e.message); });
       }
     }
   };

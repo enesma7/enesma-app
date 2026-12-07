@@ -268,7 +268,7 @@ body.signing .ah-back{display:none}
 .fld.optional{border-style:dashed}
 .reqseg button{flex:1}
 .sfld{cursor:pointer}
-.sfld .optl{position:absolute;top:-14px;left:0;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:rgba(0,0,7,.62);pointer-events:none;white-space:nowrap}
+.sfld input::placeholder{font-size:11px;opacity:.75}
 .sfld.opt .sg{opacity:.7}
 
 /* Connections are managed in the Agent Hub; here they are read-only with a lock. */
