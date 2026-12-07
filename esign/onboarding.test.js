@@ -5,8 +5,8 @@ const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.8'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=18') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
-assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=29'), 'sign open cache bust');
+assert(R('esign/index.html').includes('onboarding.js?v=19') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=30'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
@@ -36,7 +36,7 @@ assert(tc.includes("(admin || !f.dre)"), 'agent cannot change the broker DRE#');
 // Packet: the server builds the official PDF. Submit does not upload one. Admin rebuilds stay on prepare/queue/poll.
 assert(!/createEnvelope', \{ obFileId/.test(js), 'browser does not call createEnvelope');
 assert(js.includes('async function openIntake') && js.includes("'Opening your documents…'") && js.includes("A.api('obIntakeOpen', { intakeToken: intakeToken })"), 'submit still finalizes the packet');
-assert(/openIntake\(intakeToken\)\.then\(function \(url\) \{\s*if \(goToSignUrl\(url\)\) return;/.test(js), 'sign-link submit opens the agent signing link');
+assert(js.includes("A.api('obIntakeSend', { intakeToken: intakeToken })") && js.includes('Your onboarding documents will be sent to your inbox to e-sign.'), 'async submit: thank-you screen, server sends both links');
 assert(/if \(goToSignUrl\(st && st\.signUrl\)\) return;/.test(js), 'queued submit opens the agent signing link');
 assert(!js.includes('obIntakeStage') && !/obIntakeOpen[\s\S]{0,180}pdf:/.test(js), 'submit does not send a pdf');
 assert(!es.includes('ACTIONS.obIntakeStage') && !es.includes('ACTIONS.obIntakeExhibitPositions') && !/ctx\.body\.pdf/.test(es), 'server does not accept a client pdf or layout');
@@ -63,7 +63,7 @@ const cs = js.slice(js.indexOf('function connectStep()'), js.indexOf('function c
 assert(!/A\.api\(|ob\(/.test(cs), 'connect step makes no API calls (cannot affect the packet)');
 // Invite email: black logo, gradients, no office address
 assert(/obInviteHtml_[\s\S]*logo-black\.png/.test(tc) && !/obInviteHtml_[\s\S]{0,3000}(Haven Ave|Cerritos)/.test(tc), 'invite email brand');
-assert(js.includes('Resend invitation') && tc.includes('obResendInvite') && tc.includes('This invitation'), 'resend invite');
+assert(js.includes("ob('obResend'") && js.includes("}, 'Resend')") && tc.includes('obResendInvite') && tc.includes('This invitation'), 'resend invite');
 assert(tc.includes("ENESMA Realty – Complete Your Onboarding") && tc.includes("You have been invited to join ENESMA Realty, ") && tc.includes("Fill out your information and e-sign your agreement packet.") && tc.includes("'Start Onboarding'"), 'invite subject and heading');
 const inviteSrc = tc.slice(tc.indexOf('function obInviteHtml_'), tc.indexOf('ACTIONS.obResendInvite'));
 assert(inviteSrc.length > 200 && !/Welcome|Congratulations/i.test(inviteSrc), 'invite copy has no Welcome or Congratulations');

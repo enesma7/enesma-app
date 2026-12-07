@@ -41,16 +41,17 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     function section(title, sub, body, cls) { return h('section', { class: 'card obs ' + (cls || '') }, h('h2', null, title), sub ? h('p', { class: 'sub' }, sub) : null, body); }
 
-    function canResend(f) { return !f.staff && !f.agentSignedAt && ['invited', 'intake', 'packet_sent'].indexOf(f.status) >= 0; }
+    /* One stage-aware Resend: intake invite before Submit, e-sign links to whoever has not signed while the packet is out. */
+    function canResend(f) { return !f.signedAt && ['invited', 'intake', 'packet_sent'].indexOf(f.status) >= 0 && !(f.staff && f.status !== 'packet_sent'); }
     function resendBtn(f, cls) {
       if (!canResend(f)) return null;
       return h('button', { class: cls || 'btn plain sm', type: 'button', onclick: function (e) {
         e.stopPropagation();
-        if (!confirm('Resend invitation?')) return;
+        if (!confirm('Resend?')) return;
         var b = e.currentTarget; busy(b, true);
-        ob('obResendInvite', { id: f.id }).then(function (r) { busy(b, false); toast(r.sent ? 'Invitation sent' : 'Invitation not sent'); })
+        ob('obResend', { id: f.id }).then(function (r) { busy(b, false); toast(r.sent ? 'Sent' : 'Not sent'); })
           .catch(function (er) { busy(b, false); toast(er.message); });
-      } }, 'Resend invitation');
+      } }, 'Resend');
     }
 
     /* ================= admin list ================= */
@@ -486,16 +487,11 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         if (!(intakeToken && !f.staff)) return showQueued(msg);
         packetHold = true;
         if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
-        openIntake(intakeToken).then(function (url) {
-          if (goToSignUrl(url)) return;
-          msg.textContent = '';
-          $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
-        }).catch(function (e) {
-          var fallback = e && (e.code === 'FALLBACK' || e.code === 'TIMEOUT' || e.code === 'SETUP' || /unknown action/i.test(e.message || ''));
-          if (fallback) { msg.textContent = 'Preparing…'; return showQueued(msg); }
-          msg.textContent = '';
-          $app.appendChild(errBox((e && e.message ? e.message : 'Something went wrong.') + ' Open your invite link again and tap Submit intake to finish.'));
-        });
+        // Async: the server builds the packet and emails both signers. No wait here.
+        clear($app);
+        $app.appendChild(h('div', { class: 'done-hero obdone', 'data-k': 'intake-thanks' }, h('h1', null, 'Thank you!'), h('p', { class: 'sub' }, 'Your onboarding documents will be sent to your inbox to e-sign.')));
+        var sendNow = function () { return A.api('obIntakeSend', { intakeToken: intakeToken }); };
+        (warmSave ? warmSave.then(sendNow, sendNow) : sendNow()).catch(function () { });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
       var sb = h('button', { class: 'btn red', type: 'button', disabled: locked, 'data-k': 'intake-submit', onclick: function () { save(true, sb); } }, 'Submit intake');
@@ -508,7 +504,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           h('div', { class: 'row2' }, fld('Shirt size', I.shirtSize), h('div')), t('mailingAddress', 'Mailing address'), h('div', { class: 'row3' }, t('mailingCity', 'City'), t('mailingState', 'State', { maxlength: 2 }), t('mailingZip', 'ZIP', { maxlength: 10 })))),
         section('License & MLS', null, h('div', null, h('div', { class: 'row2' }, f.dre ? fld('DRE license #', inp(f.dre, { disabled: true, 'data-k': 'dre-ro' }), 'Entered by your broker. Wrong number? Tell the broker.') : t('dre', 'DRE license #', { inputmode: 'numeric', maxlength: 10 }), fld('License type', I.licenseType)),
           h('div', { class: 'row2' }, t('licenseExp', 'License expiration', { type: 'date' }), t('mlsId', 'MLS ID')),
-          h('div', { class: 'row2' }, t('board', 'Board / Association of REALTORS®', { placeholder: 'CVAR' }), t('otherNames', 'Other names used (ICA ¶2)', { placeholder: 'None' })))),
+          h('div', { class: 'row2' }, t('board', 'Board / Association of REALTORS®'), t('otherNames', 'Other names used (ICA ¶2)')))),
         !f.referredById ? section('Who referred you? (optional)', null, h('div', { class: 'obrefq' }, t('agentReferral', 'Referred by', { maxlength: 120, placeholder: 'Name (optional)' }))) : null,
         section('Emergency contact', null, h('div', null, h('div', { class: 'row2' }, t('emergencyFirst', 'First name'), t('emergencyLast', 'Last name')), h('div', { class: 'row3' }, t('emergencyRelation', 'Relationship'), t('emergencyPhone', 'Phone', { type: 'tel' }), t('emergencyEmail', 'Email', { type: 'email' })))),
         section('Vehicle & auto insurance', null, h('div', null, h('p', null, h('b', null, 'Will you drive clients or display branded material on your vehicle?')),
@@ -535,7 +531,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
           h('p', { class: 'obw-kicker' }, justSigned ? 'Signed · ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Your onboarding packet is signed'),
           h('h1', null, 'Congratulations', h('br'), h('span', null, '& Welcome to ENESMA Realty')),
           h('p', { class: 'obw-lead' }, (first ? first + ', y' : 'Y') + 'ou’re officially part of the family. We’re proud to have you.'),
-          h('div', { class: 'obw-acts' }, X.completed ? [dl, dc] : h('p', { class: 'obw-small' }, 'Your signature is saved. The broker countersigns next; the fully signed copy and Certificate of Completion are emailed to you.')),
+          h('div', { class: 'obw-acts' }, X.completed ? [dl, dc] : h('p', { class: 'obw-small' }, 'Your signature is saved. When the broker has signed, the fully signed copy and Certificate of Completion are emailed to you.')),
           connectStep())));
     };
     /** Optional, after signing. Links only: nothing here touches the packet (the signature is already saved). */
