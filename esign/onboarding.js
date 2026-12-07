@@ -346,20 +346,23 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     }
 
     /* ================= packet: the server builds the official PDF while the form is open; Submit only opens it ================= */
-    var packetHold = false, packetWatch = null, warmFlight = null;
+    var packetHold = false, packetWatch = null, warmFlight = null, warmSave = null;
     function scheduleWarm(f, intakeToken, vals) {
       if (packetHold || f.staff) return;
       clearTimeout(scheduleWarm.t);
       scheduleWarm.t = setTimeout(function () {
         if (packetHold) return;
         var v = vals();
-        warmFlight = A.api('obIntakeSave', { intakeToken: intakeToken, values: v, submit: false }).then(function () {
+        var sp = warmSave = A.api('obIntakeSave', { intakeToken: intakeToken, values: v, submit: false }).catch(function () { });
+        sp.then(function () { if (warmSave === sp) warmSave = null; });
+        warmFlight = sp.then(function () {
           return A.api('obIntakeWarm', { intakeToken: intakeToken });
         }).catch(function () { }).then(function () { warmFlight = null; });
       }, 800);
     }
     async function openIntake(intakeToken) {
-      if (warmFlight) { try { await warmFlight; } catch (e0) { } }
+      // Wait only for a pending draft save (so it cannot land after Submit). The server reuses or waits for a matching warm build.
+      if (warmSave) { try { await warmSave; } catch (e0) { } }
       var r = await A.api('obIntakeOpen', { intakeToken: intakeToken });
       return r.signUrl || '';
     }
