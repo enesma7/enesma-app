@@ -91,6 +91,9 @@ assert(!es.includes('Note from the broker'), 'envelope message no longer carries
 // Fast sign open: the page GETs the Worker. Apps Script publishes on build and deletes on void, replace, and resend.
 const cfg = R('esign/config.js');
 assert(cfg.includes("SIGN_URL: 'https://enesma-esign-sign.enesma.workers.dev'"), 'placeholder sign URL is one line in config.js');
+const signOrigin = (cfg.match(/SIGN_URL:\s*'(https:\/\/[^'/]+)/) || [])[1];
+const connect = (R('esign/index.html').match(/connect-src[^;]*/) || [''])[0];
+assert(signOrigin && connect.includes(signOrigin), 'sign page CSP allows the sign store');
 assert(app.includes('function signOpen(token)') && app.includes('route(); noteView();'), 'sign page opens with one GET, then records the view');
 assert(!app.includes("api('signLoad'"), 'Apps Script is off the open path');
 assert(app.includes("api('signView'"), 'view is a separate call and does not carry the PDF');
