@@ -789,8 +789,13 @@
   ROUTES.sign = function (r) {
     var token = r.arg, ip = '', X = null, vals = {}, adopted = { signature: '', initials: '' };
     loading('Opening your documents…');
-    clientIp().then(function (v) { ip = v; });
-    signOpen(token).then(function (d) { X = d; route(); })
+    var ipPromise = clientIp().then(function (v) { ip = v || ''; return ip; });
+    function noteView() {
+      ipPromise.then(function (ipAddr) {
+        api('signView', { token: token, ip: ipAddr, userAgent: navigator.userAgent.slice(0, 250) }).catch(function () {});
+      });
+    }
+    signOpen(token).then(function (d) { X = d; route(); noteView(); })
       .catch(function (e) { clear($app); $app.appendChild(h('div', { class: 'done-hero' }, h('img', { src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign', style: { width: '200px', margin: '0 auto 20px', display: 'block' } }), errBox(e.message))); });
     function route() { if (X.signer.status === 'signed' || X.completed) return doneView(); consentView(); }
     function hero(title, text, extra) { clear($app); $app.appendChild(h('div', { class: 'done-hero' }, h('div', { class: 'tick' }, svg(I.tick)), h('h1', null, title), h('p', { class: 'sub' }, text), extra || null)); }

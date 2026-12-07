@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { handle, INVALID_LINK, MAX_BYTES } from './index.mjs';
+import { handle, INVALID_LINK, MAX_BYTES, CACHE_TTL, expirationTtl } from './index.mjs';
 
 const KEY = 'test-write-key';
 const TOKEN = 'agenttoken_abcdefghij';
@@ -8,19 +8,26 @@ const OTHER = 'othertoken_abcdefghij';
 
 function memoryKv() {
   const map = new Map();
+  const meta = new Map();
+  const puts = [];
   return {
     map: map,
-    async get(key, opts) {
+    meta: meta,
+    puts: puts,
+    lastGet: null,
+    async getWithMetadata(key, opts) {
+      this.lastGet = opts;
+      if (!map.has(key)) return { value: null, metadata: null };
       const v = map.get(key);
-      if (v == null) return null;
-      if (opts && opts.type === 'stream') {
-        return new ReadableStream({
-          start: function (c) { c.enqueue(new TextEncoder().encode(v)); c.close(); }
-        });
-      }
-      return v;
+      const value = opts && opts.type === 'stream'
+        ? new ReadableStream({ start: function (c) { c.enqueue(new TextEncoder().encode(v)); c.close(); } })
+        : v;
+      return { value: value, metadata: meta.get(key) || null };
     },
-    async put(key, val) {
+    async put(key, val, opts) {
+      puts.push(opts || null);
+      if (opts && opts.metadata) meta.set(key, opts.metadata);
+      else meta.delete(key);
       if (val && typeof val.getReader === 'function') {
         const reader = val.getReader();
         const chunks = [];
@@ -36,7 +43,7 @@ function memoryKv() {
         map.set(key, new TextDecoder().decode(all));
       } else map.set(key, String(val));
     },
-    async delete(key) { map.delete(key); }
+    async delete(key) { map.delete(key); meta.delete(key); }
   };
 }
 
@@ -106,11 +113,28 @@ test('unknown, malformed, and deleted tokens fail with the same error', async fu
   }
   const del = await call(e, 'DELETE', '/v1/sign/' + TOKEN, null, { 'x-sign-key': KEY });
   assert.equal(del.status, 200);
+  assert.deepEqual(e.SIGN_KV.meta.get(Array.from(e.SIGN_KV.map.keys())[0]), { void: 1 });
   const after = await call(e, 'GET', '/v1/sign/' + TOKEN);
   assert.equal(after.status, 404);
   assert.equal((await after.json()).error, INVALID_LINK);
+  assert.equal(e.SIGN_KV.lastGet.cacheTtl, CACHE_TTL);
   const noKey = await call(e, 'DELETE', '/v1/sign/' + OTHER);
   assert.equal(noKey.status, 401);
+});
+
+test('lifetime follows X-Sign-Ttl and reads use the 30s KV floor', async function () {
+  assert.equal(expirationTtl(''), 0);
+  assert.equal(expirationTtl('10'), 60);
+  assert.equal(expirationTtl('7200'), 7200);
+  const e = env();
+  const body = JSON.stringify({ ok: true, data: { pdf: 'JVBERi0=' } });
+  const put = await call(e, 'POST', '/v1/sign/' + TOKEN, body, { 'x-sign-key': KEY, 'x-sign-ttl': '7200' });
+  assert.equal(put.status, 200);
+  assert.equal(e.SIGN_KV.puts[0].expirationTtl, 7200);
+  const res = await call(e, 'GET', '/v1/sign/' + TOKEN, null, { origin: 'https://app.enesmarealty.com' });
+  assert.equal(res.status, 200);
+  assert.equal(e.SIGN_KV.lastGet.cacheTtl, CACHE_TTL);
+  assert.equal(await res.text(), body);
 });
 
 test('oversized packets are refused', async function () {

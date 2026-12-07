@@ -8,6 +8,9 @@
 
 export const INVALID_LINK = 'This signing link is no longer valid. Ask the sender for a new one.';
 export const MAX_BYTES = 20000000;
+/** KV cannot cache a read for less than 30 seconds. A void is visible on a cold edge immediately and on an edge that already served the packet within 30 seconds. */
+export const CACHE_TTL = 30;
+const TTL_CAP = 400 * 24 * 3600;
 
 const ORIGINS = {
   'https://app.enesmarealty.com': true,
@@ -31,24 +34,26 @@ export async function handle(req, env) {
   const key = await tokenKey(token);
 
   if (req.method === 'GET') {
-    const body = await env.SIGN_KV.get(key, { type: 'stream' });
-    if (!body) return invalid(req);
+    const got = await env.SIGN_KV.getWithMetadata(key, { type: 'stream', cacheTtl: CACHE_TTL });
+    if (!got || got.value == null || (got.metadata && got.metadata.void)) return invalid(req);
     const headers = cors(req);
     headers['content-type'] = 'application/json; charset=utf-8';
-    return new Response(body, { status: 200, headers: headers });
+    return new Response(got.value, { status: 200, headers: headers });
   }
 
   if (req.method === 'POST') {
     if (!(await allowed(req, env))) return json(req, { ok: false, error: 'Rejected' }, 401);
     const len = Number(req.headers.get('content-length') || '0');
     if (!Number.isFinite(len) || len < 2 || len > MAX_BYTES) return json(req, { ok: false, error: 'Packet is too large to store.' }, 413);
-    await env.SIGN_KV.put(key, req.body);
+    const ttl = expirationTtl(req.headers.get('x-sign-ttl'));
+    await env.SIGN_KV.put(key, req.body, ttl ? { expirationTtl: ttl } : undefined);
     return json(req, { ok: true }, 200);
   }
 
   if (req.method === 'DELETE') {
     if (!(await allowed(req, env))) return json(req, { ok: false, error: 'Rejected' }, 401);
-    await env.SIGN_KV.delete(key);
+    // Replace the packet. A cold read 404s at once. An edge that already cached the packet drops it within CACHE_TTL.
+    await env.SIGN_KV.put(key, '0', { expirationTtl: 60, metadata: { void: 1 } });
     return json(req, { ok: true }, 200);
   }
 
@@ -61,6 +66,15 @@ function tokenFrom(pathname) {
   let token = m[1];
   try { token = decodeURIComponent(token); } catch (e) { return ''; }
   return /^[A-Za-z0-9_-]{16,200}$/.test(token) ? token : '';
+}
+
+export function expirationTtl(header) {
+  if (header == null || String(header) === '') return 0;
+  const n = Number(header);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const secs = Math.floor(n);
+  const bounded = secs > TTL_CAP ? TTL_CAP : secs;
+  return bounded < 60 ? 60 : bounded;
 }
 
 async function tokenKey(token) {

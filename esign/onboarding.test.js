@@ -6,7 +6,7 @@ const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.8'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
 assert(R('esign/index.html').includes('onboarding.js?v=15') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
-assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=27'), 'sign open cache bust');
+assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=28'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
@@ -91,8 +91,9 @@ assert(!es.includes('Note from the broker'), 'envelope message no longer carries
 // Fast sign open: the page GETs the Worker. Apps Script publishes on build and deletes on void, replace, and resend.
 const cfg = R('esign/config.js');
 assert(cfg.includes("SIGN_URL: 'https://enesma-esign-sign.enesma.workers.dev'"), 'placeholder sign URL is one line in config.js');
-assert(app.includes('function signOpen(token)') && app.includes("signOpen(token).then(function (d) { X = d; route(); })"), 'sign page opens with one GET');
+assert(app.includes('function signOpen(token)') && app.includes('route(); noteView();'), 'sign page opens with one GET, then records the view');
 assert(!app.includes("api('signLoad'"), 'Apps Script is off the open path');
+assert(app.includes("api('signView'"), 'view is a separate call and does not carry the PDF');
 assert(app.includes("api('signSubmit'") && app.includes("api('signConsent'") && app.includes("api('signDecline'") && app.includes("api('signDownload'"), 'signing still posts to Apps Script');
 assert(es.includes('var OB_SIGN_STORE_URL = \'https://enesma-esign-sign.enesma.workers.dev\';'), 'Apps Script store URL');
 assert(es.includes('function obSignStorePut_') && es.includes('function obSignStoreDelete_') && es.includes('function obSignStoreDropEnvelope_'), 'store write and delete');
@@ -100,5 +101,9 @@ assert(es.includes('obSignStorePublishCaptured_(captured, envId)'), 'packet buil
 assert(/function obPurgePacket_[\s\S]{0,220}obSignStoreDropEnvelope_/.test(es), 'replace deletes the stored token');
 assert(/ACTIONS\.voidEnvelope = function \(ctx\) \{\s*var id = String\(ctx\.body\.id \|\| ''\);\s*try \{ obSignStoreDropEnvelope_\(id\); \}/.test(es), 'void deletes the stored token');
 assert(es.includes("obSignStoreWrapMint_('resendInvite')"), 'resend deletes the old token and stores the new one');
+assert(es.includes('PUBLIC_ACTIONS.signView = true') && es.includes('ACTIONS.signView = function'), 'signView records the open without returning the PDF');
+assert(es.includes("action === 'envelope_viewed'"), 'publishing does not write the viewed audit');
+assert(es.includes('tokenExpires') && es.includes("headers['X-Sign-Ttl']"), 'KV lifetime follows tokenExpires');
+assert(es.includes('OB_SIGN_DONE_SECS') && es.includes('signer is not openable yet') && !es.includes('function obSignPayloadFrom_'), 'only the signer whose turn it is is stored');
 assert(es.includes('E-Sign deployment version 22') && es.includes('Rollback is deployment version 21'), 'version 22, rollback 21');
 console.log('onboarding.test.js: all checks passed');
