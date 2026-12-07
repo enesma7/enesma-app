@@ -104,6 +104,8 @@ assert(es.includes("obSignStoreWrapMint_('resendInvite')"), 'resend deletes the 
 assert(es.includes('PUBLIC_ACTIONS.signView = true') && es.includes('ACTIONS.signView = function'), 'signView records the open without returning the PDF');
 assert(es.includes("action === 'envelope_viewed'"), 'publishing does not write the viewed audit');
 assert(es.includes('tokenExpires') && es.includes("headers['X-Sign-Ttl']"), 'KV lifetime follows tokenExpires');
-assert(es.includes('OB_SIGN_DONE_SECS') && es.includes('signer is not openable yet') && !es.includes('function obSignPayloadFrom_'), 'only the signer whose turn it is is stored');
+assert(es.includes('OB_SIGN_DONE_SECS = 30 * 24 * 60 * 60') && es.includes('signer is not openable yet') && !es.includes('function obSignPayloadFrom_'), 'only the signer whose turn it is is stored');
+assert(es.includes("peek: true") && !/if \(!already && pre && pre\.r\)/.test(es), 'republish does not write another viewed audit');
+assert(es.includes('data.completed || st === \'signed\'') && es.includes('function obSignStorePublishCompleted_') && es.includes('completedLink_ = function'), 'signed and completion links are stored without a PDF, and the old token is deleted');
 assert(es.includes('E-Sign deployment version 22') && es.includes('Rollback is deployment version 21'), 'version 22, rollback 21');
 console.log('onboarding.test.js: all checks passed');

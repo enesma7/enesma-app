@@ -41,6 +41,8 @@
  *         (finished PDF included) and a KV lifetime of tokenExpires. The next signer is posted
  *         from signSubmit. Void, replace, and resend DELETE that token in the same action.
  *         The sign page reads the Worker, then signView records the view (no PDF in that response).
+ *         A signed signer and the completed-email link are stored without a PDF (the done screen
+ *         downloads through signDownload) for at most 30 days. completedLink_ deletes the token it replaces.
  *         signSubmit, signConsent, signDecline, and signDownload stay here.
  */
 ES.VERSION = '1.7.6';   // signing packets open from the sign store; this web app is off the open path
@@ -297,13 +299,12 @@ function obSignStoreIndex_(envId, rid) {
   if (ids.indexOf(rid) < 0) ids.push(rid);
   props_().setProperty('OBSIGNE_' + envId, ids.join(',').slice(0, 500));
 }
-/** The payload the page renders. Publishing is not someone opening the link, so the viewed row, its IP and browser, and the envelope_viewed audit are not written here. */
+/** The payload the page renders. peek: true asks signLoad not to record a view. The update filter always drops a viewed write anyway, including when this signer was already viewed. */
 function obSignLoadQuiet_(tok) {
   var pre = null;
   try { pre = signerByToken_(tok); } catch (e) { pre = null; }
-  var already = pre && pre.r && (String(pre.r.status || '') === 'viewed' || !!pre.r.viewedAt);
   var origUpdate = update_, origAudit = audit_;
-  if (!already && pre && pre.r) {
+  if (pre && pre.r) {
     update_ = function (table, row, patch) {
       if (table === 'Recipients' && row && String(row.id || '') === String(pre.r.id) && patch) {
         var p = {}, k;
@@ -325,15 +326,18 @@ function obSignLoadQuiet_(tok) {
     };
   }
   try {
-    var data = ACTIONS.signLoad({ body: { token: tok, ip: '', userAgent: 'sign-store' } });
-    if (!already && data && data.signer && String(data.signer.status || '') === 'viewed') data.signer.status = (pre && pre.r && pre.r.status) || 'sent';
+    var data = ACTIONS.signLoad({ body: { token: tok, ip: '', userAgent: 'sign-store', peek: true } });
+    if (data && data.signer && String(data.signer.status || '') === 'viewed') {
+      var prior = pre && pre.r ? String(pre.r.status || '') : '';
+      if (prior && prior !== 'viewed') data.signer.status = prior;
+    }
     return data;
   } finally {
     update_ = origUpdate;
     audit_ = origAudit;
   }
 }
-var OB_SIGN_DONE_SECS = 14 * 24 * 60 * 60;   // a signed or completed copy does not stay in KV forever
+var OB_SIGN_DONE_SECS = 30 * 24 * 60 * 60;   // a signed or completed link stays at most 30 days
 function obSignExpiryMs_(v) {
   if (v == null || v === '') return 0;
   var n = Number(v);
@@ -418,7 +422,9 @@ function obSignStorePublishCaptured_(tokens, envId) {
       return;
     }
     var st = data && data.signer ? String(data.signer.status || '') : '';
-    if (!data || !data.pdf || !data.disclosure || !data.disclosure.text || st === 'waiting' || st === 'created') {
+    var done = !!(data && (data.completed || st === 'signed'));
+    var canSign = !!(data && data.pdf && data.disclosure && data.disclosure.text);
+    if (!data || st === 'waiting' || st === 'created' || (!done && !canSign)) {
       audit_('ob_sign_store_failed', envId || '', { error: 'signer is not openable yet' });
       return;
     }
@@ -450,6 +456,31 @@ function obSignStoreWrapMint_(actionName) {
     return out;
   };
 }
+/** Completion email "Download signed copy". completedLink_ mints a fresh token outside signSubmit. Store it (no PDF; the done screen uses signDownload) for at most 30 days, and drop the token it replaced. */
+function obSignStorePublishCompleted_(tokens) {
+  (tokens || []).forEach(function (tok) {
+    if (!obSignTokOk_(tok)) return;
+    var pre = null;
+    try { pre = signerByToken_(tok); } catch (e) { pre = null; }
+    var rid = pre && pre.r && pre.r.id, old = rid ? (prop_('OBSIGNT_' + rid) || '') : '';
+    obSignStorePublishCaptured_([tok], (pre && pre.e && pre.e.id) || '');
+    if (old && old !== tok && rid && prop_('OBSIGNT_' + rid) === tok) obSignStoreDelete_(old);
+  });
+}
+(function () {
+  if (typeof completedLink_ !== 'function') return;
+  var base = completedLink_;
+  completedLink_ = function () {
+    var orig = randomToken_, captured = [];
+    randomToken_ = function () { var t = orig(); captured.push(t); return t; };
+    var out;
+    try { out = base.apply(this, arguments); }
+    finally { randomToken_ = orig; }
+    try { obSignStorePublishCompleted_(captured); }
+    catch (e) { audit_('ob_sign_store_failed', '', { error: String(e.message || e).slice(0, 200) }); }
+    return out;
+  };
+})();
 /** pdf-lib is async. The web app handler is sync, so yield with sleep: V8 runs the promise microtasks once the stack is in native code. */
 function obAwait_(p) {
   var state = { done: false };
