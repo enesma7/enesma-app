@@ -1,0 +1,15 @@
+name = "enesma-esign-sign"
+main = "index.mjs"
+compatibility_date = "2026-11-01"
+account_id = "35f3f79538b5823852f728d4eeca9af3"
+
+# Workers Free. One KV namespace. No R2.
+# SIGN_WRITE_KEY is a secret. Do not put it in this file.
+#   openssl rand -base64 32
+#   npx wrangler secret put SIGN_WRITE_KEY
+# Create the namespace, then replace the id on the line below:
+#   npx wrangler kv namespace create SIGN_KV
+
+[[kv_namespaces]]
+binding = "SIGN_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

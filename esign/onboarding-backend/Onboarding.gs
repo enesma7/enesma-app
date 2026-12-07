@@ -34,8 +34,18 @@
  *  - signLoad          adds { onboarding, welcome } so the signing page shows the "Congratulations & Welcome" screen
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
+ *
+ * 1.7.6 · Fast sign open. Publish this file as E-Sign deployment version 22.
+ *         Rollback is deployment version 21 (this file at 1.7.5). Code.gs is not edited.
+ *         Building a packet POSTs only the signer whose turn it is, with the signLoad payload
+ *         (finished PDF included) and a KV lifetime of tokenExpires. The next signer is posted
+ *         from signSubmit. Void, replace, and resend DELETE that token in the same action.
+ *         The sign page reads the Worker, then signView records the view (no PDF in that response).
+ *         A signed signer and the completed-email link are stored without a PDF (the done screen
+ *         downloads through signDownload) for at most 30 days. completedLink_ deletes the token it replaces.
+ *         signSubmit, signConsent, signDecline, and signDownload stay here.
  */
-ES.VERSION = '1.7.5';   // official packet is built on the server; submit returns the sign link
+ES.VERSION = '1.7.6';   // signing packets open from the sign store; this web app is off the open path
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -51,6 +61,7 @@ WRITE_ACTIONS.obRevokeGmail = true; WRITE_ACTIONS.obRetryHook = true; WRITE_ACTI
 PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true;
 PUBLIC_ACTIONS.obIntakePrepare = true; PUBLIC_ACTIONS.obIntakeQueue = true; PUBLIC_ACTIONS.obIntakeStatus = true;
 PUBLIC_ACTIONS.obIntakeWarm = true; PUBLIC_ACTIONS.obIntakeOpen = true;
+PUBLIC_ACTIONS.signView = true;
 WRITE_ACTIONS.obIntakeSave = true; WRITE_ACTIONS.obIntakeUpload = true; WRITE_ACTIONS.obIntakePrepare = true; WRITE_ACTIONS.obIntakeQueue = true;
 WRITE_ACTIONS.obIntakeWarm = true; WRITE_ACTIONS.obIntakeOpen = true;
 ADMIN_ACTIONS.agentRecords = true; ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
@@ -113,7 +124,11 @@ ACTIONS.obRevokeGmail = function (ctx) { return obRevokeEsign_(ctx.body.userId);
   ACTIONS.createEnvelope = function (ctx) {
     var fid = line_(ctx.body.obFileId, 40);
     if (fid && (ctx.user.role !== 'admin' || !/^OBT?[A-Z0-9]+$/.test(fid))) fail_('Only an admin can send an onboarding packet.', 'FORBIDDEN');
-    var out = base(ctx);
+    var origToken = randomToken_, captured = [];
+    randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
+    var out;
+    try { out = base(ctx); }
+    finally { randomToken_ = origToken; }
     if (fid && out && out.envelope) {
       props_().setProperty('OB_ENV_' + out.envelope.id, fid); props_().setProperty('OB_FILEENV_' + fid, out.envelope.id);
       try {
@@ -122,6 +137,7 @@ ACTIONS.obRevokeGmail = function (ctx) { return obRevokeEsign_(ctx.body.userId);
       } catch (e) { audit_('ob_packet_link_failed', out.envelope.id, { file: fid, error: String(e.message || e) }); }
       out.obFileId = fid;
     }
+    if (captured.length) obSignStorePublishCaptured_(captured, out && out.envelope && out.envelope.id);
     return out;
   };
 })();
@@ -260,6 +276,211 @@ function obSignUrl_(fid) {
   obRememberSign_(fid, tok);
   return ES.APP_URL + '#/sign/' + tok;
 }
+
+/* ---------- fast sign store (Worker + KV). The open path never calls this web app. ----------
+ * Confirm OB_SIGN_STORE_URL against the URL `npx wrangler deploy` prints.
+ * Script property SIGN_STORE_URL overrides it. Script property SIGN_WRITE_KEY must match the Worker secret.
+ * Neither value is written in the repo. */
+var OB_SIGN_STORE_URL = 'https://enesma-esign-sign.enesma.workers.dev';
+function obSignTokOk_(t) { return /^[A-Za-z0-9_-]{16,200}$/.test(String(t || '')); }
+function obSignStoreUrl_() { return String(prop_('SIGN_STORE_URL') || OB_SIGN_STORE_URL || '').replace(/\/$/, ''); }
+function obSignStoreKey_() { return prop_('SIGN_WRITE_KEY') || ''; }
+function obSignRaw_(envId) { return String(prop_('OBSIGNRAW_' + envId) || '').split(',').filter(obSignTokOk_); }
+function obSignRememberRaw_(envId, tokens) {
+  if (!envId) return;
+  var cur = obSignRaw_(envId);
+  (tokens || []).forEach(function (t) { if (obSignTokOk_(t) && cur.indexOf(t) < 0) cur.push(t); });
+  if (cur.length) props_().setProperty('OBSIGNRAW_' + envId, cur.join(',').slice(0, 9000));
+}
+function obSignStoreIndex_(envId, rid) {
+  if (!envId || !rid) return;
+  rid = String(rid);
+  var ids = String(prop_('OBSIGNE_' + envId) || '').split(',').filter(Boolean);
+  if (ids.indexOf(rid) < 0) ids.push(rid);
+  props_().setProperty('OBSIGNE_' + envId, ids.join(',').slice(0, 500));
+}
+/** The payload the page renders. peek: true asks signLoad not to record a view. The update filter always drops a viewed write anyway, including when this signer was already viewed. */
+function obSignLoadQuiet_(tok) {
+  var pre = null;
+  try { pre = signerByToken_(tok); } catch (e) { pre = null; }
+  var origUpdate = update_, origAudit = audit_;
+  if (pre && pre.r) {
+    update_ = function (table, row, patch) {
+      if (table === 'Recipients' && row && String(row.id || '') === String(pre.r.id) && patch) {
+        var p = {}, k;
+        for (k in patch) if (Object.prototype.hasOwnProperty.call(patch, k)) p[k] = patch[k];
+        if (p.status === 'viewed') delete p.status;
+        if (p.viewedAt && !pre.r.viewedAt) delete p.viewedAt;
+        if (p.events && json_(p.events, []).length > json_(pre.r.events, []).length) delete p.events;
+        ['viewIp', 'viewUa', 'viewedIp', 'viewerIp', 'ip', 'userAgent', 'ua', 'browser'].forEach(function (name) {
+          if (p[name] && !pre.r[name]) delete p[name];
+        });
+        if (!Object.keys(p).length) return row;
+        return origUpdate(table, row, p);
+      }
+      return origUpdate.apply(null, arguments);
+    };
+    audit_ = function (action) {
+      if (action === 'envelope_viewed') return;
+      return origAudit.apply(null, arguments);
+    };
+  }
+  try {
+    var data = ACTIONS.signLoad({ body: { token: tok, ip: '', userAgent: 'sign-store', peek: true } });
+    if (data && data.signer && String(data.signer.status || '') === 'viewed') {
+      var prior = pre && pre.r ? String(pre.r.status || '') : '';
+      if (prior && prior !== 'viewed') data.signer.status = prior;
+    }
+    return data;
+  } finally {
+    update_ = origUpdate;
+    audit_ = origAudit;
+  }
+}
+var OB_SIGN_DONE_SECS = 30 * 24 * 60 * 60;   // a signed or completed link stays at most 30 days
+function obSignExpiryMs_(v) {
+  if (v == null || v === '') return 0;
+  var n = Number(v);
+  if (!isNaN(n) && n > 1000000000) return n < 100000000000 ? n * 1000 : n;
+  var ms = Date.parse(String(v));
+  return isNaN(ms) ? 0 : ms;
+}
+/** Seconds until tokenExpires. 0 means already expired (do not store). null means the row has no tokenExpires. */
+function obSignTtlSecs_(pre, data) {
+  var ms = [];
+  function add(v) { var t = obSignExpiryMs_(v); if (t) ms.push(t); }
+  if (pre) {
+    add(pre.tokenExpires);
+    if (pre.r) { add(pre.r.tokenExpires); add(pre.r.expiresAt); }
+    if (pre.e) { add(pre.e.tokenExpires); add(pre.e.expiresAt); }
+  }
+  if (data) {
+    add(data.tokenExpires);
+    if (data.signer) add(data.signer.tokenExpires);
+    if (data.envelope) { add(data.envelope.tokenExpires); add(data.envelope.expiresAt); }
+  }
+  var ttl = ms.length ? Math.floor((Math.min.apply(null, ms) - Date.now()) / 1000) : null;
+  var done = !!(data && (data.completed || (data.signer && (data.signer.status === 'signed' || data.signer.status === 'declined'))));
+  if (ttl !== null && ttl <= 0) return 0;
+  if (done) return Math.min(ttl == null ? OB_SIGN_DONE_SECS : ttl, OB_SIGN_DONE_SECS);
+  return ttl;
+}
+function obSignStorePut_(tok, data, ttl) {
+  if (!obSignTokOk_(tok)) fail_('This signing link is no longer valid. Ask the sender for a new one.', 'INVALID');
+  var key = obSignStoreKey_();
+  if (!key) fail_('Set Script Property SIGN_WRITE_KEY (same value as the Worker secret) before sending a packet.', 'SETUP');
+  var url = obSignStoreUrl_();
+  if (!url) fail_('Set Script Property SIGN_STORE_URL to the enesma-esign-sign Worker URL.', 'SETUP');
+  var headers = { 'X-Sign-Key': key };
+  if (typeof ttl === 'number' && ttl > 0) headers['X-Sign-Ttl'] = String(Math.floor(ttl));
+  var res = UrlFetchApp.fetch(url + '/v1/sign/' + encodeURIComponent(tok), {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: headers, payload: JSON.stringify({ ok: true, data: data })
+  });
+  var code = res.getResponseCode();
+  if (code !== 200 && code !== 204) fail_('The signing packet could not be stored for opening (' + code + ').', 'SIGN_STORE');
+  var rid = data && data.signer && data.signer.id, eid = data && data.envelope && data.envelope.id;
+  if (rid) props_().setProperty('OBSIGNT_' + rid, tok);
+  if (eid && rid) obSignStoreIndex_(eid, rid);
+}
+/** Records the open on the Certificate of Completion. Same signLoad side effects (viewedAt, IP, browser, viewed event, envelope_viewed). The PDF is not returned. */
+ACTIONS.signView = function (ctx) {
+  var data = ACTIONS.signLoad(ctx);
+  return { viewed: true, status: data && data.signer ? data.signer.status : '' };
+};
+function obSignStoreDelete_(tok) {
+  if (!obSignTokOk_(tok)) return;
+  var key = obSignStoreKey_(), url = obSignStoreUrl_();
+  if (!key || !url) return;
+  try {
+    UrlFetchApp.fetch(url + '/v1/sign/' + encodeURIComponent(tok), { method: 'delete', muteHttpExceptions: true, headers: { 'X-Sign-Key': key } });
+  } catch (e) { audit_('ob_sign_store_failed', '', { error: String(e.message || e).slice(0, 200) }); }
+}
+function obSignStoreDropEnvelope_(envId) {
+  envId = String(envId || '');
+  if (!envId) return;
+  String(prop_('OBSIGNE_' + envId) || '').split(',').filter(Boolean).forEach(function (rid) {
+    var tok = prop_('OBSIGNT_' + rid);
+    if (tok) obSignStoreDelete_(tok);
+    props_().deleteProperty('OBSIGNT_' + rid);
+  });
+  obSignRaw_(envId).forEach(function (tok) { obSignStoreDelete_(tok); });
+  props_().deleteProperty('OBSIGNE_' + envId);
+  props_().deleteProperty('OBSIGNRAW_' + envId);
+}
+/** Stores a token only when signLoad accepts it: not expired, and it is that signer's turn. Others stay remembered and are tried again from signSubmit. */
+function obSignStorePublishCaptured_(tokens, envId) {
+  tokens = (tokens || []).filter(function (t, i, a) { return obSignTokOk_(t) && a.indexOf(t) === i; });
+  if (envId) obSignRememberRaw_(envId, tokens);
+  if (!tokens.length) return;
+  tokens.forEach(function (tok) {
+    var pre = null, data = null;
+    try { pre = signerByToken_(tok); } catch (e) { pre = null; }
+    if (!pre || !pre.r) return;
+    try { data = obSignLoadQuiet_(tok); } catch (e2) {
+      audit_('ob_sign_store_failed', envId || (pre.e && pre.e.id) || '', { error: 'signer is not openable yet' });
+      return;
+    }
+    var st = data && data.signer ? String(data.signer.status || '') : '';
+    var done = !!(data && (data.completed || st === 'signed'));
+    var canSign = !!(data && data.pdf && data.disclosure && data.disclosure.text);
+    if (!data || st === 'waiting' || st === 'created' || (!done && !canSign)) {
+      audit_('ob_sign_store_failed', envId || '', { error: 'signer is not openable yet' });
+      return;
+    }
+    var ttl = obSignTtlSecs_(pre, data);
+    if (ttl === 0) return;
+    obSignStorePut_(tok, data, ttl);
+    if (!envId && data.envelope && data.envelope.id) envId = data.envelope.id;
+  });
+  if (envId) obSignRememberRaw_(envId, tokens);
+}
+function obSignStorePublishKnown_(envId, extra) {
+  obSignStorePublishCaptured_(obSignRaw_(envId).concat(extra || []), envId);
+}
+function obSignStoreWrapMint_(actionName) {
+  var base = ACTIONS[actionName];
+  if (typeof base !== 'function') return;
+  ACTIONS[actionName] = function (ctx) {
+    var rid = String((ctx.body && ctx.body.recipientId) || '');
+    var old = rid ? (prop_('OBSIGNT_' + rid) || '') : '';
+    var orig = randomToken_, captured = [];
+    randomToken_ = function () { var t = orig(); captured.push(t); return t; };
+    var out;
+    try { out = base(ctx); }
+    finally { randomToken_ = orig; }
+    if (captured.length) {
+      obSignStorePublishCaptured_(captured, String((ctx.body && ctx.body.id) || ''));
+      if (old && captured.indexOf(old) < 0) obSignStoreDelete_(old);
+    }
+    return out;
+  };
+}
+/** Completion email "Download signed copy". completedLink_ mints a fresh token outside signSubmit. Store it (no PDF; the done screen uses signDownload) for at most 30 days, and drop the token it replaced. */
+function obSignStorePublishCompleted_(tokens) {
+  (tokens || []).forEach(function (tok) {
+    if (!obSignTokOk_(tok)) return;
+    var pre = null;
+    try { pre = signerByToken_(tok); } catch (e) { pre = null; }
+    var rid = pre && pre.r && pre.r.id, old = rid ? (prop_('OBSIGNT_' + rid) || '') : '';
+    obSignStorePublishCaptured_([tok], (pre && pre.e && pre.e.id) || '');
+    if (old && old !== tok && rid && prop_('OBSIGNT_' + rid) === tok) obSignStoreDelete_(old);
+  });
+}
+(function () {
+  if (typeof completedLink_ !== 'function') return;
+  var base = completedLink_;
+  completedLink_ = function () {
+    var orig = randomToken_, captured = [];
+    randomToken_ = function () { var t = orig(); captured.push(t); return t; };
+    var out;
+    try { out = base.apply(this, arguments); }
+    finally { randomToken_ = orig; }
+    try { obSignStorePublishCompleted_(captured); }
+    catch (e) { audit_('ob_sign_store_failed', '', { error: String(e.message || e).slice(0, 200) }); }
+    return out;
+  };
+})();
 /** pdf-lib is async. The web app handler is sync, so yield with sleep: V8 runs the promise microtasks once the stack is in native code. */
 function obAwait_(p) {
   var state = { done: false };
@@ -493,11 +714,13 @@ ACTIONS.obIntakeOpen = function (ctx) {
     obRememberSign_(fid, tok);
     var linked = obHookCall_('obPacketLinked', 'OBLNK', fid, envId, '', {});
     var oldIds = [prev, linked.previousEnvelopeId].filter(function (x, i, a) { return x && x !== envId && a.indexOf(x) === i; });
-    oldIds.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });
     audit_('ob_packet_built', envId, { file: fid, pages: packed.pages || 0, fields: (packed.fields || []).length, official: true, replaced: oldIds.join(',') });
     obSetJson_('OBS_' + fid, { state: 'ready', at: Date.now(), agentEmail: String(agent.email || '').toLowerCase(), by: 'intake:' + fid, test: !!meta.test, envelopeId: envId });
-    return { signUrl: tok ? (ES.APP_URL + '#/sign/' + tok) : '', envelopeId: envId };
   } finally { try { lock.releaseLock(); } catch (e2) { } }
+  // After the script lock: signLoad can take that lock, and this must not deadlock the build.
+  obSignStorePublishCaptured_(captured, envId);
+  oldIds.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });
+  return { signUrl: tok ? (ES.APP_URL + '#/sign/' + tok) : '', envelopeId: envId };
 };
 
 /** Step 1 (browser of the agent who just submitted, or the broker): TC fills Exhibit B; we keep it + the stamp values. */
@@ -815,6 +1038,7 @@ async function obBuildAndSend_(fid, prep, q) {
   props_().setProperty('OB_ENV_' + envId, fid);
   props_().setProperty('OB_FILEENV_' + fid, envId);
   if (captured.length) obRememberSign_(fid, captured[captured.length - 1]);
+  obSignStorePublishCaptured_(captured, envId);
   var linked = obHookCall_('obPacketLinked', 'OBLNK', fid, envId, '', {});
   var old = [prev, linked.previousEnvelopeId].filter(function (x, i, a) { return x && x !== envId && a.indexOf(x) === i; });
   old.forEach(function (id) { try { obPurgePacket_(id, 'Replaced by updated packet ' + envId, { silent: true }); } catch (e) { audit_('ob_packet_delete_failed', id, { error: String(e.message || e) }); } });
@@ -845,11 +1069,19 @@ function obNotifyAgentSigned_(fid, envId) {
   var base = ACTIONS.signSubmit;
   ACTIONS.signSubmit = function (ctx) {
     var pre = null; try { pre = signerByToken_(ctx.body.token); } catch (e) { pre = null; }
-    var out = base(ctx);
+    var origToken = randomToken_, captured = [];
+    randomToken_ = function () { var t = origToken(); captured.push(t); return t; };
+    var out;
+    try { out = base(ctx); }
+    finally { randomToken_ = origToken; }
     try {
       var fid = pre && prop_('OB_ENV_' + pre.e.id);
       if (fid && pre.r.roleLabel === ES.OB_AGENT_ROLE) obNotifyAgentSigned_(fid, pre.e.id);
     } catch (e) { }
+    try {
+      var envId = pre && pre.e ? pre.e.id : '';
+      obSignStorePublishKnown_(envId, [ctx.body.token].concat(captured));
+    } catch (e3) { audit_('ob_sign_store_failed', pre && pre.e ? pre.e.id : '', { error: String(e3.message || e3).slice(0, 200) }); }
     return out;
   };
 })();
@@ -862,6 +1094,7 @@ function obPacketSigned_(e) {
  *  Leaves exactly one audit line. A packet with any signature (or completed) is never deleted: { kept: true }. */
 function obPurgePacket_(envId, reason, opt) {
   opt = opt || {};
+  try { obSignStoreDropEnvelope_(String(envId || '')); } catch (err) { }
   var e = find_('Envelopes', String(envId || ''));
   if (!e) return { gone: true };
   if (!prop_('OB_ENV_' + e.id)) return { skipped: 'not an onboarding packet' };
@@ -930,7 +1163,9 @@ function obCancelPacket_(envId, reason, user) {
 var OB_BASE_VOID_ = ACTIONS.voidEnvelope;
 (function () {   // voiding an onboarding packet anywhere in E-Sign (e.g. the envelope page) deletes it when unsigned
   ACTIONS.voidEnvelope = function (ctx) {
-    var out = OB_BASE_VOID_(ctx), id = String(ctx.body.id || '');
+    var id = String(ctx.body.id || '');
+    try { obSignStoreDropEnvelope_(id); } catch (e) { }
+    var out = OB_BASE_VOID_(ctx);
     if (prop_('OB_ENV_' + id)) {
       CTX.cache = {};
       var r = obPurgePacket_(id, line_(ctx.body.reason, 160) || 'Voided by sender');
@@ -1077,3 +1312,18 @@ ACTIONS.agentRecords = function (ctx) {
     .sort(function (a, b) { return (rank[a.agentStatus] - rank[b.agentStatus]) || a.name.localeCompare(b.name); });
   return { retentionYears: ES.OB_RETAIN_YEARS, today: today, tcReachable: !!files, agents: list };
 };
+
+/* Resend and "fix signer" mint a new token and kill the old one. Decline cancels the envelope. */
+obSignStoreWrapMint_('resendInvite');
+obSignStoreWrapMint_('updateRecipient');
+(function () {
+  var base = ACTIONS.signDecline;
+  if (typeof base !== 'function') return;
+  ACTIONS.signDecline = function (ctx) {
+    var envId = '';
+    try { var pre = signerByToken_(ctx.body.token); envId = pre && pre.e ? pre.e.id : ''; } catch (e) { }
+    var out = base(ctx);
+    if (envId) { try { obSignStoreDropEnvelope_(envId); } catch (e2) { } }
+    return out;
+  };
+})();
