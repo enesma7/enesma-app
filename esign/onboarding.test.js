@@ -5,7 +5,7 @@ const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.8'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=16') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(R('esign/index.html').includes('onboarding.js?v=17') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
 assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=28'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
