@@ -11,6 +11,13 @@
   window.ES_ONB = function (A) {
     var h = A.h, add = A.add, clear = A.clear, S = A.S, toast = A.toast, busy = A.busy, errBox = A.errBox, $app = A.$app;
     function ob(op, data) { return A.api('ob', { op: op, data: data || {} }); }
+    /** Open the agent's signing link. A signed-out agent must not be sent to #/onboarding (that is the broker login). */
+    function goToSignUrl(url) {
+      var s = String(url || ''), hash = s, n = s.indexOf('#');
+      if (n >= 0) hash = s.slice(n);
+      if (/^#\/sign\/[A-Za-z0-9_-]{16,}$/.test(hash)) { A.go(hash); return true; }
+      return false;
+    }
     var DRE_LOOKUP = 'https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=';   // DRE public license lookup (checked Dec 4, 2026)
     var HUB_CONNECT_URL = 'https://agent.enesmarealty.com/#/connections';           // Agent Hub → Connections (falls back to the Hub home)
     function dreOk(v) { return /^\d{8}$/.test(String(v || '').replace(/[\s-]/g, '')); }
@@ -449,7 +456,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       }
       function showQueued(msg) {
         queuePacket(f.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
-          if (st && st.signUrl) { A.go('#/onboarding'); return; }
+          if (goToSignUrl(st && st.signUrl)) return;
           msg.textContent = '';
           $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
         }).catch(function (e) { msg.textContent = ''; $app.appendChild(errBox(e.message + ' Open your invite link again and tap Submit intake to finish.')); });
@@ -462,7 +469,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         packetHold = true;
         if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
         openIntake(intakeToken).then(function (url) {
-          if (url) { A.go('#/onboarding'); return; }
+          if (goToSignUrl(url)) return;
           msg.textContent = '';
           $app.appendChild(errBox('The packet is not ready to sign yet. Tap Submit intake again.'));
         }).catch(function (e) {
