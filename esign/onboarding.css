@@ -65,8 +65,17 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
 .obw-connect .btn.red{background:linear-gradient(90deg,#EF0207,#9A0007)!important;color:#fff!important;border:0}
 .obw-fine{margin-top:10px;font-size:12px}
 @media(max-width:520px){.obw-conn-list{grid-template-columns:1fr}}
-.arec .arec-h{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}.arec .arec-h h2{margin:0}.arec .m{font-size:12px;color:var(--soft)}
+.arec .arec-h{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}.arec .arec-h h2{margin:0}.arec .m{font-size:12px;color:var(--soft);overflow-wrap:anywhere}
 .arec .list{margin-top:14px}.arec-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.arec-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;margin:0;padding:8px 2px;border:0;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.arec-toggle:hover{background:var(--tint)}.arec-toggle:focus-visible{outline:2px solid #9A0007;outline-offset:2px}
+.arec-name{font-size:18px;line-height:1.3;min-width:0;overflow-wrap:anywhere}
+.arec-chev{flex:0 0 20px;width:20px;height:20px;color:var(--soft);transition:transform .15s ease}
+.arec.open .arec-chev{transform:rotate(90deg)}
+.arec-drop{padding:2px 2px 4px}
+.urec-seg{display:flex;width:100%;margin:10px 0 10px;box-sizing:border-box}
+.urec-seg button{flex:1 1 0;min-width:0;min-height:44px;padding:8px 6px}
+.urec-search input[type=search]{min-width:0;max-width:none;width:100%}
 
 .obdre-box .f{margin:0 0 4px}.obdre-row{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:2px 0 4px}
 .arec{padding:12px 0;border-top:1px solid rgba(0,0,7,.08)}.arec:first-child{border-top:0;padding-top:0}
@@ -83,4 +92,7 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
   .obt td[data-l=""]:before{display:none}
   .obt td.obt-act{text-align:left}
   .obt .obt-act .btn{width:100%}
+  .obs.urec{padding:16px 14px}
+  .arec-acts{justify-content:flex-start}
+  .arec-acts .btn{min-height:40px}
 }
