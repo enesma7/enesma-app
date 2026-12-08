@@ -169,21 +169,33 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       var first = inp('', { maxlength: 50, autocomplete: 'off' }), middle = inp('', { maxlength: 50, autocomplete: 'off' }), last = inp('', { maxlength: 50, autocomplete: 'off' }), suffix = suffixSelect('', false);
       var email = inp('', { type: 'email', maxlength: 120 }), phone = inp('', { type: 'tel', maxlength: 40 });
       var T = termsFields({}, d || {}, false);
-      var role = h('select', { 'data-k': 'role' }, ROLES.map(function (r) { return h('option', { value: r[0] }, r[1]); }));
+      var roleBoxes = ROLES.map(function (r) {
+        var input = h('input', { type: 'checkbox', checked: r[0] === 'agent' });
+        return { key: r[0], input: input, el: h('label', { class: 'check' }, input, ' ' + r[1]) };
+      });
+      var role = h('div', { class: 'obtiers' }, roleBoxes.map(function (b) { return b.el; }));
+      function selectedRoles() { return roleBoxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.key; }); }
+      function packetRole(list) {
+        if (list.indexOf('team_leader') >= 0) return 'team_leader';
+        if (list.indexOf('agent') >= 0) return 'agent';
+        if (list.indexOf('tc') >= 0) return 'tc';
+        return list[0] || 'agent';
+      }
       var termsWrap = h('div', null, h('h3', { class: 'obh3' }, 'License & terms'), T.dom);
-      function staff() { return role.value === 'tc' || role.value === 'admin'; }
-      role.onchange = function () { termsWrap.classList.toggle('hidden', staff()); };
-      // No test checkbox: the broker's own email address makes it a test (sends only to the broker, creates no user, never published).
-      function isTest() { return String(email.value || '').trim().toLowerCase() === String(S.user.email || '').toLowerCase(); }
+      function staff() { var s = selectedRoles(); return s.length > 0 && s.indexOf('agent') < 0 && s.indexOf('team_leader') < 0; }
+      function syncTerms() { termsWrap.classList.toggle('hidden', staff()); }
+      roleBoxes.forEach(function (b) { b.input.onchange = syncTerms; });
+      var testBox = h('input', { type: 'checkbox' });
       var err = h('div'), go = h('button', { class: 'btn red', type: 'button', onclick: submit }, 'Start & Send Invite');
       function submit() {
         clear(err);
-        if (!staff()) { var bad = T.check(isTest()); if (bad) { err.appendChild(errBox(bad)); return; } }
-        if (!isTest() && !String(phone.value || '').trim()) { err.appendChild(errBox('Enter the mobile phone.')); return; }
-        if (role.value === 'admin' && !isTest() && !confirm('Give ' + (first.value || 'this person') + ' admin access?')) return;
+        var roles = selectedRoles(), test = !!testBox.checked;
+        if (!roles.length) { err.appendChild(errBox('Choose at least one role.')); return; }
+        if (!staff()) { var bad = T.check(test); if (bad) { err.appendChild(errBox(bad)); return; } }
+        if (!test && !String(phone.value || '').trim()) { err.appendChild(errBox('Enter the mobile phone.')); return; }
+        if (roles.indexOf('admin') >= 0 && !test && !confirm('Give ' + (first.value || 'this person') + ' admin access?')) return;
         busy(go, true, 'Starting…');
-        // Optional. An older Transaction Center that does not read these keys still starts the onboarding.
-        var body = Object.assign({ role: role.value, firstName: first.value, middleName: middle.value, lastName: last.value, suffix: suffix.value, email: email.value, phone: phone.value, isTest: isTest() }, staff() ? {} : T.values());
+        var body = Object.assign({ role: packetRole(roles), roles: roles, firstName: first.value, middleName: middle.value, lastName: last.value, suffix: suffix.value, email: email.value, phone: phone.value, isTest: test }, staff() ? {} : T.values());
         ob('obStart', body).then(function (r) {
           function done(msg) { A.closeModal(); toast(msg); A.go('#/'); }
           if (!r.file.staff) return done(r.file.isTest ? 'Test onboarding started. Email sent to you only.' : 'Invite sent to ' + r.file.email + '.');
@@ -193,10 +205,11 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         }).catch(function (e) { busy(go, false); err.appendChild(errBox(e.message)); });
       }
       A.openModal('Start Onboarding', h('div', { class: 'obstart obteamhost' },
-        fld('Role', role),
+        fld('Roles', role),
         h('h3', { class: 'obh3' }, 'Person'),
         h('div', { class: 'obnames' }, fld('First name', first), fld('Middle name', middle), fld('Last name', last), fld('Suffix', suffix)),
         h('div', { class: 'row2' }, fld('Email', email), fld('Mobile phone', phone)),
+        h('label', { class: 'check' }, testBox, ' Test'),
         termsWrap,
         err, h('div', { class: 'actions' }, go, h('button', { class: 'btn plain', type: 'button', onclick: A.closeModal }, 'Cancel'))), { lg: true });
     }
@@ -220,15 +233,22 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         head, f.staff ? null : stepper(f), roleCard(f), f.staff ? null : planCard(f, d), f.staff ? null : intakeCard(f, d), packetCard(f, d), f.staff ? null : exhibitCard(f), f.staff ? null : dreCard(f), offboardCard(f), dangerCard(f)]);
     }
     function roleCard(f) {
-      var staffNow = !!f.staff, opts = ROLES.filter(function (r) { return staffNow ? (r[0] === 'tc' || r[0] === 'admin') : (r[0] === 'agent' || r[0] === 'team_leader'); });
-      var sel = h('select', { disabled: f.status !== 'active' }, opts.map(function (r) { return h('option', { value: r[0], selected: r[0] === f.role }, r[1]); }));
-      var save = h('button', { class: 'btn ghost sm', type: 'button', disabled: f.status !== 'active' }, 'Save role');
+      var have = (f.accountRoles && f.accountRoles.length) ? f.accountRoles : ((f.roles && f.roles.length) ? f.roles : [f.role || 'agent']);
+      var locked = f.status !== 'active' && f.status !== 'signed';
+      var boxes = ROLES.map(function (r) {
+        var input = h('input', { type: 'checkbox', checked: have.indexOf(r[0]) >= 0, disabled: locked });
+        return { key: r[0], input: input, el: h('label', { class: 'check' }, input, ' ' + r[1]) };
+      });
+      var save = h('button', { class: 'btn ghost sm', type: 'button', disabled: locked }, 'Save role');
       save.onclick = function () {
-        if (sel.value === f.role) return;
-        if (sel.value === 'admin' && !confirm('Give ' + (f.firstName || 'this person') + ' admin access?')) return;
-        busy(save, true, 'Saving…'); ob('obSetRole', { id: f.id, role: sel.value }).then(function () { toast('Role saved.'); reload(f.id); }).catch(function (e) { busy(save, false); toast(e.message); });
+        var roles = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.key; });
+        if (!roles.length) { toast('Choose at least one role.'); return; }
+        var same = roles.slice().sort().join() === have.slice().sort().join();
+        if (same) return;
+        if (roles.indexOf('admin') >= 0 && have.indexOf('admin') < 0 && !confirm('Give ' + (f.firstName || 'this person') + ' admin access?')) return;
+        busy(save, true, 'Saving…'); ob('obSetRole', { id: f.id, roles: roles, role: roles[0] }).then(function () { toast('Role saved.'); reload(f.id); }).catch(function (e) { busy(save, false); toast(e.message); });
       };
-      return section('Role', null, h('div', { class: 'toolbar' }, sel, save));
+      return section('Role', null, h('div', { class: 'toolbar' }, h('div', { class: 'obtiers' }, boxes.map(function (b) { return b.el; })), save));
     }
     function reload(id) { return ob('obGet', { id: id }).then(drawDetail); }
     function kv(rows) { return h('dl', { class: 'obkv' }, rows.filter(function (r) { return r; }).map(function (r) { return [h('dt', null, r[0]), h('dd', null, r[1] || '—')]; })); }

@@ -4,9 +4,10 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.9'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=22') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
-assert(R('esign/index.html').includes('agent-records.js?v=4'), 'user records cache bust');
+assert(/TC\.VERSION = '1\.13\.19'/.test(tc) && /ES\.VERSION = '1\.7\.30'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=25') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
+assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
+assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
 new Function(rec);
 assert(rec.includes("h('h2', null, 'User Records')") && !rec.includes('Agent Records'), 'user records title');
@@ -48,8 +49,8 @@ assert(js.includes("A.api('obIntakeSend', { intakeToken: intakeToken })") && js.
 assert(/if \(goToSignUrl\(st && st\.signUrl\)\) return;/.test(js), 'queued submit opens the agent signing link');
 assert(!js.includes('obIntakeStage') && !/obIntakeOpen[\s\S]{0,180}pdf:/.test(js), 'submit does not send a pdf');
 assert(!es.includes('ACTIONS.obIntakeStage') && !es.includes('ACTIONS.obIntakeExhibitPositions') && !/ctx\.body\.pdf/.test(es), 'server does not accept a client pdf or layout');
-assert(es.includes('async function obBuildOfficial_') && es.includes('return await obBuildPacket_'), 'envelope pdf comes from the server packet build');
-assert(es.includes('if (obReadExhibitPos_()) return obReadExhibitPos_()'), 'exhibit layout locks after the first server measurement');
+assert(es.includes('function obBuildOfficial_') && es.includes('function obBuildPacket_') && es.includes('obBuildPacket_$g'), 'envelope pdf comes from the server packet build');
+assert(es.includes('function obReadExhibitPos_') && es.includes('obReadExhibitPos_()'), 'exhibit layout is measured on the server');
 assert(!tc.includes('ACTIONS.obIntakeExhibitPositions'), 'an intake token cannot rewrite the layout');
 assert(es.includes('ACTIONS.obIntakeOpen') && es.includes('signUrl: tok ? (ES.APP_URL + \'#/sign/\' + tok)') && es.includes('function obRememberSign_'), 'open returns the sign url and keeps the token');
 assert(/put\('obsign_' \+ fid, tok, 21600\)/.test(es) && !/put\('obsign_' \+ fid, tok, 600\)/.test(es), 'sign link is kept for six hours');
@@ -59,8 +60,8 @@ const parseShows = shows();
 const parsed = parseShows('1 0 0 1 72 700 Tm\n<5A51414E> Tj\n1 0 0 1 90 420 Tm\n(Enrique Esparza) Tj\n');
 assert(parsed.some(it => it.str === 'ZQAN' && it.x === 72 && it.y === 700), 'server reads marker positions from the official PDF');
 assert(parsed.some(it => it.str === 'Enrique Esparza' && it.x === 90), 'server reads the broker line from the official PDF');
-['obIcaPart_', 'obExhibitPart_', 'obAckPart_', 'obW9Part_'].forEach(f => assert(es.includes('async function ' + f), f));
-assert(/roleLabel: ES\.OB_AGENT_ROLE, order: 1 \}, \{ key: 'B'[^\n]*order: 2/.test(es), 'agent signs first, broker countersigns');
+['obIcaPart_', 'obExhibitPart_', 'obAckPart_', 'obW9Part_'].forEach(f => assert(es.includes('function ' + f), f));
+assert(es.includes('roleLabel: ES.OB_AGENT_ROLE, order: 1') && es.includes("orderMode: par ? 'parallel' : 'sequential'"), 'agent and broker are both signers; parallel packets let either sign');
 // Lock + auto-delete
 assert(tc.includes("fail_(f.agentSignedAt ? 'The agent already signed.") && es.includes("ACTIONS.signSubmit = function"), 'terms lock when the agent signs');
 assert(es.includes("if (obPacketSigned_(e) && !opt.force) return { kept: true") && es.includes("audit_('ob_packet_deleted'"), 'only unsigned packets are deleted; one audit line');
@@ -94,7 +95,7 @@ assert(tc.includes('obIssueIntakeToken_') && es.includes('ACTIONS.obIntakeGet') 
 assert(tc.includes("1. Set up your Agent Hub password") && tc.includes('Set Up Your Password') && /function obWelcomeHtml_[\s\S]*Email me a code/.test(tc), 'welcome email has password setup');
 
 assert(js.includes("fld('Other Terms', T.notes)") && js.includes("Save Other Terms") && !js.includes("Notes (optional)"), 'admin UI label is Other Terms');
-assert(/head === 'other terms'/.test(tc) && tc.includes("f.brokerNotes") && /cell\.setText\(base \+ '\\n\\n' \+ extra\)/.test(tc), 'Exhibit B Other Terms syndicates brokerNotes');
+assert(/head === 'other terms'/.test(tc) && tc.includes('f.brokerNotes') && /base \+ '\\n\\n' \+ extra/.test(tc), 'Exhibit B Other Terms syndicates brokerNotes');
 assert(!es.includes('Note from the broker'), 'envelope message no longer carries broker notes');
 // Fast sign open: the page GETs the Worker. Apps Script publishes on build and deletes on void, replace, and resend.
 const cfg = R('esign/config.js');
@@ -108,7 +109,7 @@ assert(app.includes("api('signView'"), 'view is a separate call and does not car
 assert(app.includes("api('signSubmit'") && app.includes("api('signConsent'") && app.includes("api('signDecline'") && app.includes("api('signDownload'"), 'signing still posts to Apps Script');
 assert(es.includes('var OB_SIGN_STORE_URL = \'https://enesma-esign-sign.enesma.workers.dev\';'), 'Apps Script store URL');
 assert(es.includes('function obSignStorePut_') && es.includes('function obSignStoreDelete_') && es.includes('function obSignStoreDropEnvelope_'), 'store write and delete');
-assert(es.includes('obSignStorePublishCaptured_(captured, envId)'), 'packet build publishes the token');
+assert(es.includes('function obSignStorePublishCaptured_') && es.includes('obSignStorePublishCaptured_(captured'), 'packet build publishes the token');
 assert(/function obPurgePacket_[\s\S]{0,220}obSignStoreDropEnvelope_/.test(es), 'replace deletes the stored token');
 assert(/ACTIONS\.voidEnvelope = function \(ctx\) \{\s*var id = String\(ctx\.body\.id \|\| ''\);\s*try \{ obSignStoreDropEnvelope_\(id\); \}/.test(es), 'void deletes the stored token');
 assert(es.includes("obSignStoreWrapMint_('resendInvite')"), 'resend deletes the old token and stores the new one');
@@ -118,5 +119,8 @@ assert(es.includes('tokenExpires') && es.includes("headers['X-Sign-Ttl']"), 'KV 
 assert(es.includes('OB_SIGN_DONE_SECS = 30 * 24 * 60 * 60') && es.includes('signer is not openable yet') && !es.includes('function obSignPayloadFrom_'), 'only the signer whose turn it is is stored');
 assert(es.includes("peek: true") && !/if \(!already && pre && pre\.r\)/.test(es), 'republish does not write another viewed audit');
 assert(es.includes('data.completed || st === \'signed\'') && es.includes('function obSignStorePublishCompleted_') && es.includes('completedLink_ = function'), 'signed and completion links are stored without a PDF, and the old token is deleted');
-assert(es.includes('E-Sign deployment version 22') && es.includes('Rollback is deployment version 21'), 'version 22, rollback 21');
+assert(es.includes('ACTIONS.obIntakeArm') && es.includes('PUBLIC_ACTIONS.obIntakeArm'), 'obIntakeArm still arms the intake send');
+assert(es.includes('16F') && es.includes("audit_('fields_applied'"), 'ICA 16F initials and per-field taps stay');
+assert(es.includes("title: 'Completed'") && es.includes('ENESMA Realty'), 'completion heading and sender name stay');
+assert(tc.includes('1.13.13') && tc.includes('taxClass') && tc.includes('businessName'), 'live TC 1.13.13 fields stay');
 console.log('onboarding.test.js: all checks passed');

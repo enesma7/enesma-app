@@ -25,21 +25,22 @@ var NAME_MAX = 50;
 function nameErr(f, l) { if (!f) return 'First name is required.'; if (!l) return 'Last name is required.'; if (f.length > NAME_MAX || l.length > NAME_MAX) return 'Names must be ' + NAME_MAX + ' characters or fewer.'; return ''; }
 /* Activity labels. 'converted' from a listing (older backends) and 'accepted_contract' both read as Accepted Contract. */
 function actLabel(a, t) { var x = String(a.action || ''); if (x === 'accepted_contract' || (x === 'converted' && t && t.convertedFrom === 'listing')) return 'Accepted Contract'; return x.replace(/_/g, ' '); }
-function isAdmin() { return S.user && S.user.role === 'admin'; }
+function isAdmin() { return !!(S.user && (S.user.role === 'admin' || S.user.owner || holdsRole('admin'))); }
 /* 1.4.4: the backend can switch off transaction creation for TCs (user.canCreate false). Older backends don't send it. */
 function canCreate() { return !S.user || S.user.canCreate !== false; }
 /* Roles (backend 1.3.0+, detected from ping). Older backends: the single role field, and no TC features at all. */
-function myRoles() { if (!S.user) return []; if (S.user.role === 'admin') return ['admin']; return (S.tcApi && S.user.roles && S.user.roles.length) ? S.user.roles : [S.user.role === 'tc' ? 'tc' : 'agent']; }
-function isDual() { return !!S.tcApi && myRoles().length > 1; }
-function activeRole() { var r = myRoles(); return r.indexOf(S.asRole) >= 0 ? S.asRole : r[0]; }
-function isTC() { return !!S.tcApi && activeRole() === 'tc'; }
+function myRoles() { if (!S.user) return []; if (window.ENESMA_ROLES) return ENESMA_ROLES.readUserRoles(S.user); if (S.tcApi && S.user.roles && S.user.roles.length) return S.user.roles; return [S.user.role === 'tc' ? 'tc' : S.user.role === 'admin' ? 'admin' : 'agent']; }
+function holdsRole(name) { var r = myRoles(); if (name === 'agent') return r.indexOf('agent') >= 0 || r.indexOf('team_leader') >= 0; return r.indexOf(name) >= 0; }
+function isDual() { return !!S.tcApi && holdsRole('tc') && holdsRole('agent') && !holdsRole('admin') && !(S.user && S.user.owner); }
+function activeRole() { var r = myRoles().filter(function (x) { return x === 'agent' || x === 'tc'; }); if (!r.length) return myRoles()[0] || 'agent'; return r.indexOf(S.asRole) >= 0 ? S.asRole : r[0]; }
+function isTC() { if (!S.tcApi || !holdsRole('tc') || holdsRole('admin') || (S.user && S.user.owner)) return false; if (holdsRole('agent')) return activeRole() === 'tc'; return true; }
 function dreDigits(v) { var d = String(v || '').replace(/\D/g, '').slice(0, 10); return d.length >= 5 && d.length < 8 ? ('00000000' + d).slice(-8) : d; }
 function needsDre(roles) { return !roles || roles.indexOf('agent') >= 0 || roles.indexOf('admin') >= 0; }
 /* DRE # is saved with its own call (setUserDre) after create/update; an older backend without it is skipped. */
 function saveDre(userId, dre) { return api('setUserDre', { userId: userId, dre: dre }).catch(function (e) { if (/unknown action/i.test(e.message || '')) return null; throw e; }); }
-function rolesOf(u) { if (!u) return []; if (u.role === 'admin') return ['admin']; return (u.roles && u.roles.length) ? u.roles : [u.role === 'tc' ? 'tc' : 'agent']; }
+function rolesOf(u) { if (!u) return []; if (window.ENESMA_ROLES) return ENESMA_ROLES.readUserRoles(u); if (u.roles && u.roles.length) { var list = Array.isArray(u.roles) ? u.roles.slice() : String(u.roles).split(','); if ((u.role === 'admin' || u.owner) && list.indexOf('admin') < 0) list.unshift('admin'); return list; } return [u.role === 'tc' ? 'tc' : u.role === 'admin' ? 'admin' : 'agent']; }
 var TC_AGR = '<div class="f"><label class="tcagr" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tcAgr"> Written TC agreement on file</label></div>';
-function roleLabel(u) { var r = rolesOf(u); if (r[0] === 'admin') return 'Admin'; return r.map(function (x) { return x === 'tc' ? 'Transaction Coordinator' : 'Agent'; }).join(' · '); }
+function roleLabel(u) { var r = rolesOf(u); return r.map(function (x) { return x === 'tc' ? 'Transaction Coordinator' : x === 'admin' ? 'Admin' : x === 'team_leader' ? 'Team Leader' : 'Agent'; }).join(' · '); }
 function setRole(r) { S.asRole = r; sessionStorage.setItem('tc_role', r); S.scope = 'personal'; S.filter = ''; S.dash = null; S.txn = null; S.crm = null; if (location.hash && location.hash !== '#/') location.hash = '#/'; else route(); }
 var SEARCH_ICON = '<svg viewBox="0 0 24 24"><defs><linearGradient id="sgr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EAD59E"/><stop offset="1" stop-color="#D5BE87"/></linearGradient></defs><g fill="none" stroke="url(#sgr)" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></g></svg>';
 
@@ -1991,15 +1992,15 @@ function batchReviewView(txnId) {
 }
 
 /* ---------------- admin: users ---------------- */
-/* Role picker (admin only; backend 1.3.0+). Admin is a role on its own and only the owner can grant it. */
+/* Role picker (admin only; backend 1.3.0+). One role or a combination. Only the owner can grant Admin. */
 function rolePicker(sel, canAdmin) {
-  var opts = [['agent', 'Agent', 'Owns files and sees only their own'], ['tc', 'Transaction Coordinator', 'Sees only files they create or are assigned; can’t approve']];
-  if (canAdmin) opts.push(['admin', 'Admin', 'Sees and reviews every file (on its own)']);
-  return '<div class="f w3"><label>Roles *</label><div class="rpick">' + opts.map(function (o) { return '<label class="' + (sel.indexOf(o[0]) >= 0 ? 'on' : '') + '"><input type="checkbox" name="rl" value="' + o[0] + '"' + (sel.indexOf(o[0]) >= 0 ? ' checked' : '') + '><span><b>' + o[1] + '</b><small>' + o[2] + '</small></span></label>'; }).join('') + '</div></div>';
+  var opts = [['agent', 'Agent'], ['tc', 'Transaction Coordinator'], ['team_leader', 'Team Leader']];
+  if (canAdmin) opts.push(['admin', 'Admin']);
+  return '<div class="f w3"><label>Roles *</label><div class="rpick">' + opts.map(function (o) { return '<label class="' + (sel.indexOf(o[0]) >= 0 ? 'on' : '') + '"><input type="checkbox" name="rl" value="' + o[0] + '"' + (sel.indexOf(o[0]) >= 0 ? ' checked' : '') + '><span><b>' + o[1] + '</b></span></label>'; }).join('') + '</div></div>';
 }
 function wireRolePicker(m) {
   var boxes = qsa('input[name=rl]', m);
-  var sync = function () { var adm = boxes.filter(function (x) { return x.value === 'admin' && x.checked; }).length; boxes.forEach(function (x) { if (x.value !== 'admin') { x.disabled = !!adm; if (adm) x.checked = false; } x.closest('label').classList.toggle('on', x.checked); }); };
+  var sync = function () { boxes.forEach(function (x) { x.disabled = false; x.closest('label').classList.toggle('on', x.checked); }); };
   boxes.forEach(function (x) { x.onchange = sync; }); sync();
 }
 function pickedRoles(m) { return qsa('input[name=rl]:checked', m).map(function (x) { return x.value; }); }
@@ -2007,7 +2008,7 @@ function usersView() {
   loading('users');
   api('listUsers').then(function (users) {
     var row = function (u, sec) {
-      var rs = rolesOf(u), pills = rs[0] === 'admin' ? '<span class="pill p-ok">Admin</span>' : rs.map(function (r) { return '<span class="pill ' + (r === sec ? 'p-ok' : 'p-pend') + '">' + (r === 'tc' ? 'TC' : 'Agent') + '</span>'; }).join(' ');
+      var rs = rolesOf(u), pills = rs.map(function (r) { return '<span class="pill ' + (r === sec || (sec === 'agent' && r === 'team_leader') ? 'p-ok' : 'p-pend') + '">' + (r === 'tc' ? 'TC' : r === 'admin' ? 'Admin' : r === 'team_leader' ? 'Team Leader' : 'Agent') + '</span>'; }).join(' ');
       return '<tr><td class="unm"><b class="un">' + h(uName(u)) + '</b></td><td class="uem" data-l="Email">' + (hasName(u) ? h(u.email || u.username) : '') + '</td><td data-l="Phone">' + h(u.phone || '') + '</td><td data-l="Role">' + pills + (u.owner ? ' <small>Owner</small>' : '') + '</td>' +
         '<td data-l="Status">' + (u.active ? (u.locked ? '<span class="pill p-rej">Locked</span>' : u.mustChange ? '<span class="pill p-miss">Password Not Set</span>' : '<span class="pill p-ok">Active</span>') : '<span class="pill p-miss">Disabled</span>') + '</td><td data-l="Last Sign-In"><small>' + h(fmtTs(u.lastLogin)) + '</small></td>' +
         '<td class="uact">' + (u.owner && !S.user.owner ? '' : '<button class="link eu" data-id="' + h(u.id) + '">Edit</button> <button class="link rp" data-id="' + h(u.id) + '" data-n="' + h(uName(u)) + '">Reset Password</button> ') + (u.owner || u.id === S.user.id ? '' : '<button class="link act" data-id="' + h(u.id) + '" data-a="' + (u.active ? '' : '1') + '">' + (u.active ? 'Disable' : 'Enable') + '</button>') + '</td></tr>';
@@ -2017,7 +2018,7 @@ function usersView() {
         (list.length ? '<div class="gb tbl"><table class="utbl"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Status</th><th>Last Sign-In</th><th></th></tr></thead><tbody>' + list.map(function (u) { return row(u, key); }).join('') + '</tbody></table></div>'
           : '<div class="card gb uempty">' + empty + '</div>') + '</section>';
     };
-    var admins = users.filter(function (u) { return rolesOf(u)[0] === 'admin'; }), agents = users.filter(function (u) { return rolesOf(u).indexOf('agent') >= 0; }), tcs = users.filter(function (u) { return rolesOf(u).indexOf('tc') >= 0; });
+    var admins = users.filter(function (u) { return rolesOf(u).indexOf('admin') >= 0; }), agents = users.filter(function (u) { return rolesOf(u).indexOf('agent') >= 0 || rolesOf(u).indexOf('team_leader') >= 0; }), tcs = users.filter(function (u) { return rolesOf(u).indexOf('tc') >= 0; });
     var inner = '<div class="top"><div><h1>Users</h1></div><button class="btn" id="nu">' + (S.tcApi ? '+ Add User' : '+ Add Agent') + '</button></div>' +
       section('admin', 'Admins', admins, 'No admins.') + section('agent', 'Agents', agents, 'No agents yet.') +
       section('tc', 'Transaction Coordinators', tcs, S.tcApi ? 'No transaction coordinators yet. Use <b>+ Add user</b> and tick Transaction Coordinator.' : 'Transaction coordinators arrive with the next backend update.') +
@@ -2059,7 +2060,7 @@ function usersView() {
           : '<h2>Password Reset</h2><div class="ok">' + h(b.getAttribute('data-n')) + ' was signed out and emailed a code to set a new password.</div><p class="sub">The code expires in 30 minutes and works once. Nobody else ever sees their password.</p>'); usersView(); }).catch(function (e) { toast(e.message, 1); }); }; });
       qsa('.eu').forEach(function (b) { b.onclick = function () {
         var u = users.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0]; if (!u) return; var nm = splitNm(u);
-        var canRoles = S.tcApi && !u.owner && u.id !== S.user.id && (rolesOf(u)[0] !== 'admin' || S.user.owner);
+        var canRoles = S.tcApi && !u.owner && u.id !== S.user.id && (rolesOf(u).indexOf('admin') < 0 || S.user.owner);
         var m = modal('<h2>Edit User</h2><p class="sub">' + h(u.email || u.username) + '</p><div id="ee"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="ef" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="el" maxlength="50" required></div>' +
           '<div class="f"><label>Phone *</label><input type="tel" id="ep" inputmode="tel" placeholder="000-000-0000" required></div>' +
           '<div class="f"><label>DRE #</label><input id="eDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
@@ -2082,7 +2083,7 @@ function usersView() {
           if (!ne && dre0 !== null && !dre && needsDre(roles || rolesOf(u))) ne = 'Enter the DRE #.';
           if (ne) { qs('#ee', m).innerHTML = '<div class="err">' + h(ne) + '</div>'; return; }
           var body = { userId: u.id, firstName: fn, lastName: ln, phone: qs('#ep', m).value.trim() };
-          if (roles && roles.join() !== rolesOf(u).join()) body.roles = roles;
+          if (roles && roles.slice().sort().join() !== rolesOf(u).slice().sort().join()) body.roles = roles;
           api('updateUser', body).then(function (r) {
             return dre0 !== null && dre !== dre0 ? saveDre(u.id, dre).then(function () { return r; }) : r;
           }).then(function (r) {

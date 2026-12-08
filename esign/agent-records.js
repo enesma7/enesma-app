@@ -35,6 +35,10 @@
       if (label === 'admin' || key === 'admin') return 'admin';
       return 'agent';
     }
+    function sectionsOf(g) {
+      if (window.ENESMA_ROLES && ENESMA_ROLES.rosterSections) return ENESMA_ROLES.rosterSections(g);
+      return [roleOf(g)];
+    }
     function chevron() {
       var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'arec-chev'); s.setAttribute('aria-hidden', 'true');
@@ -64,7 +68,8 @@
       function draw() {
         clear(listEl); if (!data) return;
         var rows = data.agents.filter(function (g) {
-          if (roleOf(g) !== role) return false;
+          if (window.ENESMA_ROLES) { if (!ENESMA_ROLES.listedUnder(g, role)) return false; }
+          else if (sectionsOf(g).indexOf(role) < 0 && roleOf(g) !== role) return false;
           return !q || (shownName(g) + ' ' + (g.email || '')).toLowerCase().indexOf(q) >= 0;
         });
         rows.sort(function (a, b) { return shownName(a).localeCompare(shownName(b), 'en', { sensitivity: 'base' }); });
