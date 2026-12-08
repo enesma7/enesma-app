@@ -81,16 +81,17 @@
   }
   function rosterSections(person) {
     var raw = [];
+    var explicitEmpty = !!(person && Array.isArray(person.roles) && !person.roles.length);
     if (person && person.roles) parseRoles(person.roles).forEach(function (r) { raw.push(r); });
-    if (person && person.role) parseRoles(person.role).forEach(function (r) { raw.push(r); });
-    if (isOwner(person)) raw.push('admin');
+    if (!explicitEmpty && person && person.role) parseRoles(person.role).forEach(function (r) { raw.push(r); });
+    if (!explicitEmpty && isOwner(person)) raw.push('admin');
     if (parseRoles(raw).indexOf('team_leader') >= 0) raw.push('agent');
     var out = [];
     parseRoles(raw).forEach(function (r) {
       var k = r === 'team_leader' ? 'team' : r;
       if ((k === 'agent' || k === 'team' || k === 'tc' || k === 'admin') && out.indexOf(k) < 0) out.push(k);
     });
-    if (!out.length) out.push('agent');
+    if (!out.length && !explicitEmpty) out.push('agent');
     return out;
   }
   /* How obStart should attach roles. existing is a Users row or null. test never links or creates a login. */

@@ -106,7 +106,14 @@ const tc = fs.readFileSync(path.join(__dirname, 'transactions/onboarding-backend
 const start = tc.indexOf('/* ROLE_COMBINE_START */');
 const end = tc.indexOf('/* ROLE_COMBINE_END */');
 assert(start > 0 && end > start, 'role helpers are in the Transaction Center onboarding file');
-const gas = new Function(tc.slice(start, end) + '\nreturn { obParseRoles_: obParseRoles_, obPlanStart_: obPlanStart_, obRosterSections_: obRosterSections_, obReadUserRoles_: obReadUserRoles_, obPacketRole_: obPacketRole_, obPrimaryLogin_: obPrimaryLogin_ };')();
+const gas = new Function(tc.slice(start, end) + '\nreturn { obParseRoles_: obParseRoles_, obPlanStart_: obPlanStart_, obRosterSections_: obRosterSections_, obReadUserRoles_: obReadUserRoles_, obPacketRole_: obPacketRole_, obPrimaryLogin_: obPrimaryLogin_, obFileBlocksStart_: obFileBlocksStart_ };')();
+assert.strictEqual(gas.obFileBlocksStart_('invited'), true);
+assert.strictEqual(gas.obFileBlocksStart_('intake'), true);
+assert.strictEqual(gas.obFileBlocksStart_('packet_sent'), true);
+assert.strictEqual(gas.obFileBlocksStart_('active'), false);
+assert.strictEqual(gas.obFileBlocksStart_('signed'), false);
+assert.strictEqual(gas.obFileBlocksStart_('offboarding'), false);
+assert.deepStrictEqual(R.rosterSections({ roles: [], role: 'agent' }), []);
 assert.strictEqual(R.primaryLogin(['admin', 'tc']), 'admin');
 assert.strictEqual(R.primaryLogin(['team_leader', 'tc']), 'agent');
 assert.strictEqual(R.primaryLogin(['agent', 'tc']), 'agent');

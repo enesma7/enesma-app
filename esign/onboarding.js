@@ -185,17 +185,17 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       function staff() { var s = selectedRoles(); return s.length > 0 && s.indexOf('agent') < 0 && s.indexOf('team_leader') < 0; }
       function syncTerms() { termsWrap.classList.toggle('hidden', staff()); }
       roleBoxes.forEach(function (b) { b.input.onchange = syncTerms; });
+      var testBox = h('input', { type: 'checkbox' });
       var err = h('div'), go = h('button', { class: 'btn red', type: 'button', onclick: submit }, 'Start & Send Invite');
       function submit() {
         clear(err);
-        var roles = selectedRoles();
+        var roles = selectedRoles(), test = !!testBox.checked;
         if (!roles.length) { err.appendChild(errBox('Choose at least one role.')); return; }
-        if (!staff()) { var bad = T.check(false); if (bad) { err.appendChild(errBox(bad)); return; } }
-        if (!String(phone.value || '').trim()) { err.appendChild(errBox('Enter the mobile phone.')); return; }
-        if (roles.indexOf('admin') >= 0 && !confirm('Give ' + (first.value || 'this person') + ' admin access?')) return;
+        if (!staff()) { var bad = T.check(test); if (bad) { err.appendChild(errBox(bad)); return; } }
+        if (!test && !String(phone.value || '').trim()) { err.appendChild(errBox('Enter the mobile phone.')); return; }
+        if (roles.indexOf('admin') >= 0 && !test && !confirm('Give ' + (first.value || 'this person') + ' admin access?')) return;
         busy(go, true, 'Starting…');
-        // Optional. An older Transaction Center that does not read these keys still starts the onboarding.
-        var body = Object.assign({ role: packetRole(roles), roles: roles, firstName: first.value, middleName: middle.value, lastName: last.value, suffix: suffix.value, email: email.value, phone: phone.value, isTest: false }, staff() ? {} : T.values());
+        var body = Object.assign({ role: packetRole(roles), roles: roles, firstName: first.value, middleName: middle.value, lastName: last.value, suffix: suffix.value, email: email.value, phone: phone.value, isTest: test }, staff() ? {} : T.values());
         ob('obStart', body).then(function (r) {
           function done(msg) { A.closeModal(); toast(msg); A.go('#/'); }
           if (!r.file.staff) return done(r.file.isTest ? 'Test onboarding started. Email sent to you only.' : 'Invite sent to ' + r.file.email + '.');
@@ -209,6 +209,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         h('h3', { class: 'obh3' }, 'Person'),
         h('div', { class: 'obnames' }, fld('First name', first), fld('Middle name', middle), fld('Last name', last), fld('Suffix', suffix)),
         h('div', { class: 'row2' }, fld('Email', email), fld('Mobile phone', phone)),
+        h('label', { class: 'check' }, testBox, ' Test'),
         termsWrap,
         err, h('div', { class: 'actions' }, go, h('button', { class: 'btn plain', type: 'button', onclick: A.closeModal }, 'Cancel'))), { lg: true });
     }
@@ -233,7 +234,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     }
     function roleCard(f) {
       var have = (f.accountRoles && f.accountRoles.length) ? f.accountRoles : ((f.roles && f.roles.length) ? f.roles : [f.role || 'agent']);
-      var locked = f.status === 'canceled' || f.status === 'terminated';
+      var locked = f.status !== 'active' && f.status !== 'signed';
       var boxes = ROLES.map(function (r) {
         var input = h('input', { type: 'checkbox', checked: have.indexOf(r[0]) >= 0, disabled: locked });
         return { key: r[0], input: input, el: h('label', { class: 'check' }, input, ' ' + r[1]) };
