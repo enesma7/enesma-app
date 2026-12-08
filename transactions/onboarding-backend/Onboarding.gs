@@ -18,7 +18,8 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.8';   // official Exhibit B template is cached once; intake stamp does not copy a Doc
+TC.VERSION = '1.13.9';   // obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+// 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
   AGENTS_FOLDER_ID: '1s1hL7C4Ajr3UwSdGL4fDdf5JD5hmYjUO',            // ENESMA REALTY / Agent Roster & Profiles
@@ -85,7 +86,7 @@ var OB_SOCIAL_KEYS = ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtu
 
 /* ------------------------------ registration ------------------------------ */
 PUBLIC_ACTIONS.obSignedHook = true;
-PUBLIC_ACTIONS.obPacketSource = true; PUBLIC_ACTIONS.obPacketLinked = true; PUBLIC_ACTIONS.obAgentSigned = true;   // E-Sign server only (HMAC)
+PUBLIC_ACTIONS.obIntakeTokenHook = true; PUBLIC_ACTIONS.obPacketSource = true; PUBLIC_ACTIONS.obPacketLinked = true; PUBLIC_ACTIONS.obAgentSigned = true;   // E-Sign server only (HMAC)
 PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakePacketSource = true;   // invite-token intake, no login
 PUBLIC_ACTIONS.obIntakeExhibitKit = true; PUBLIC_ACTIONS.obIntakeSignMeta = true; PUBLIC_ACTIONS.obIntakeStamp = true;
 ['obList', 'obGet', 'obStart', 'obSaveAdmin', 'obExhibitB', 'obPacketData', 'obPacketSent', 'obVerifyLicense', 'obConfirmDre',
@@ -931,6 +932,15 @@ function obPacketSourceData_(f) {
   data.exhibitPdf = ex.pdf; data.exhibitDocId = ex.docId; data.previousEnvelopeId = f.packetEnvelopeId || '';
   return data;
 }
+/** 1.13.9 · E-Sign server only (HMAC 'OBTOK'): the file's intake token (same one as in the invite; a fresh one only if it
+ *  expired), so a Submit from the admin record link or a signed-in agent goes through the same async send. Caller = admin or the agent. */
+ACTIONS.obIntakeTokenHook = function (ctx) {
+  var b = ctx.body, f = obHookFile_(b, 'OBTOK');
+  var caller = get_('Users', String(b.callerId || ''));
+  if (!caller || caller.active !== '1' || (!hasRole_(caller, 'admin') && caller.id !== f.userId)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  if (obIsStaff_(f) || f.agentSignedAt || ['invited', 'intake', 'packet_sent'].indexOf(f.status) < 0) fail_('This onboarding can’t be sent.', 'FORBIDDEN');
+  return { intakeToken: obIssueIntakeToken_(f) };
+};
 ACTIONS.obIntakePacketSource = function (ctx) { return obPacketSourceData_(obFileByIntakeToken_(ctx.body.intakeToken)); };
 /** E-Sign created (or replaced) the envelope. */
 ACTIONS.obPacketLinked = function (ctx) {

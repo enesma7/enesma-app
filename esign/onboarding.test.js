@@ -4,8 +4,8 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.8'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=19') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
+assert(/TC\.VERSION = '1\.13\.9'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=20') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
 assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=30'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
@@ -36,7 +36,7 @@ assert(tc.includes("(admin || !f.dre)"), 'agent cannot change the broker DRE#');
 // Packet: the server builds the official PDF. Submit does not upload one. Admin rebuilds stay on prepare/queue/poll.
 assert(!/createEnvelope', \{ obFileId/.test(js), 'browser does not call createEnvelope');
 assert(js.includes('async function openIntake') && js.includes("'Opening your documents…'") && js.includes("A.api('obIntakeOpen', { intakeToken: intakeToken })"), 'submit still finalizes the packet');
-assert(js.includes("A.api('obIntakeSend', { intakeToken: intakeToken })") && js.includes('Your onboarding documents will be sent to your inbox to e-sign.'), 'async submit: thank-you screen, server sends both links');
+assert(js.includes("A.api('obIntakeSend', { intakeToken: intakeToken })") && js.includes("A.api('obPacketSend', { id: f.id })") && js.includes('Your onboarding documents will be sent to your inbox to e-sign.'), 'async submit: thank-you screen, server sends both links');
 assert(/if \(goToSignUrl\(st && st\.signUrl\)\) return;/.test(js), 'queued submit opens the agent signing link');
 assert(!js.includes('obIntakeStage') && !/obIntakeOpen[\s\S]{0,180}pdf:/.test(js), 'submit does not send a pdf');
 assert(!es.includes('ACTIONS.obIntakeStage') && !es.includes('ACTIONS.obIntakeExhibitPositions') && !/ctx\.body\.pdf/.test(es), 'server does not accept a client pdf or layout');
