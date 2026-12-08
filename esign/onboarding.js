@@ -482,15 +482,16 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       }
       function done() {
         clear($app);
-        var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Opening your documents…');
-        $app.appendChild(h('div', { class: 'done-hero obdone' }, h('div', { class: 'obspin' }), msg));
-        if (!(intakeToken && !f.staff)) return showQueued(msg);
+        if (f.staff) {   // staff packets keep the in-place flow
+          var msg = h('p', { class: 'sub', 'data-k': 'packet-msg' }, 'Opening your documents…');
+          $app.appendChild(h('div', { class: 'done-hero obdone' }, h('div', { class: 'obspin' }), msg));
+          return showQueued(msg);
+        }
         packetHold = true;
         if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
-        // Async: the server builds the packet and emails both signers. No wait here.
-        clear($app);
+        // Async (invite link, admin record link, signed-in agent): the server builds the packet and emails both signers. No wait here.
         $app.appendChild(h('div', { class: 'done-hero obdone', 'data-k': 'intake-thanks' }, h('h1', null, 'Thank you!'), h('p', { class: 'sub' }, 'Your onboarding documents will be sent to your inbox to e-sign.')));
-        var sendNow = function () { return A.api('obIntakeSend', { intakeToken: intakeToken }); };
+        var sendNow = function () { return intakeToken ? A.api('obIntakeSend', { intakeToken: intakeToken }) : A.api('obPacketSend', { id: f.id }); };
         (warmSave ? warmSave.then(sendNow, sendNow) : sendNow()).catch(function () { });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
