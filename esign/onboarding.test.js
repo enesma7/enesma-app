@@ -4,9 +4,10 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.9'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=22') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
-assert(R('esign/index.html').includes('agent-records.js?v=4'), 'user records cache bust');
+assert(/TC\.VERSION = '1\.14\.0'/.test(tc) && /ES\.VERSION = '1\.7\.7'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=23') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
+assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
+assert(R('esign/index.html').includes('roles.js?v=1'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
 new Function(rec);
 assert(rec.includes("h('h2', null, 'User Records')") && !rec.includes('Agent Records'), 'user records title');

@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.9';   // obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+TC.VERSION = '1.14.0';   // a user can hold agent with team leader, TC, and/or admin on the same login
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -71,13 +71,136 @@ JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
 var OB_STATUS = { invited: 'Invited', intake: 'Intake submitted', packet_sent: 'Out for signature', signed: 'Signed · DRE pending',
   active: 'Active', offboarding: 'Offboarding', terminated: 'Offboarded', canceled: 'Canceled' };
-/* 1.12.0 roles. Agent / Team Leader are licensees (terms + packet). TC / Admin are staff: no license, terms or packet.
- * Mapping to the existing Transaction Center roles (Users.roles): agent + team_leader -> 'agent' (a Team Leader leads a team via
- * Transaction Center -> Teams, which is what grants team read access), tc -> 'tc', admin -> 'admin' (owner only). */
+/* 1.14.0 roles. One person, one login. Agent can also be a team leader, a TC, and/or an admin.
+ * The packet follows the licensee role when agent or team leader is included. Admin and owner are never removed.
+ * A single onboardRole value (agent, team_leader, tc, admin) is unchanged. Combinations are comma-separated in that same cell. */
 var OB_ROLES = { agent: 'Agent', team_leader: 'Team Leader', tc: 'TC', admin: 'Admin' };
-function obRoleOf_(f) { var r = String((f && f.onboardRole) || ''); return OB_ROLES[r] ? r : 'agent'; }
+/* ROLE_COMBINE_START */
+function obParseRoles_(value) {
+  var raw = Array.isArray(value) ? value : String(value == null ? '' : value).split(',');
+  var out = [];
+  raw.forEach(function (r) {
+    r = String(r || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (r === 'team' || r === 'teamleader') r = 'team_leader';
+    if (r === 'transaction_coordinator' || r === 'coordinator') r = 'tc';
+    if ((r === 'agent' || r === 'team_leader' || r === 'tc' || r === 'admin') && out.indexOf(r) < 0) out.push(r);
+  });
+  return out;
+}
+function obSortOnboard_(roles) {
+  var have = obParseRoles_(roles), out = [];
+  ['agent', 'team_leader', 'tc', 'admin'].forEach(function (r) { if (have.indexOf(r) >= 0) out.push(r); });
+  return out;
+}
+function obIsOwnerUser_(u) { return !!(u && (u.owner === '1' || u.owner === true || u.owner === 1)); }
+function obReadUserRoles_(u) {
+  if (!u) return [];
+  var list = obParseRoles_(u.roles);
+  if (!list.length && u.role) list = obParseRoles_(u.role);
+  if ((u.role === 'admin' || obIsOwnerUser_(u)) && list.indexOf('admin') < 0) list.unshift('admin');
+  if (list.indexOf('team_leader') >= 0 && list.indexOf('agent') < 0) list.push('agent');
+  var out = [];
+  list.forEach(function (r) { if (out.indexOf(r) < 0) out.push(r); });
+  return out;
+}
+function obLoginRoles_(onboardRoles) {
+  var out = [];
+  obParseRoles_(onboardRoles).forEach(function (r) {
+    var l = (r === 'agent' || r === 'team_leader') ? 'agent' : ((r === 'tc' || r === 'admin') ? r : '');
+    if (l && out.indexOf(l) < 0) out.push(l);
+  });
+  return out;
+}
+function obOrderLogin_(roles) {
+  var have = obParseRoles_(roles), out = [];
+  ['admin', 'agent', 'tc'].forEach(function (r) { if (have.indexOf(r) >= 0) out.push(r); });
+  return out;
+}
+function obMergeLogin_(current, add) {
+  var out = obOrderLogin_(current);
+  obOrderLogin_(add).forEach(function (r) { if (out.indexOf(r) < 0) out.push(r); });
+  return obOrderLogin_(out);
+}
+function obPacketRole_(roles) {
+  var r = obParseRoles_(roles);
+  if (r.indexOf('team_leader') >= 0) return 'team_leader';
+  if (r.indexOf('agent') >= 0) return 'agent';
+  if (r.indexOf('tc') >= 0) return 'tc';
+  if (r.indexOf('admin') >= 0) return 'admin';
+  return 'agent';
+}
+function obRoleLabel_(roles) {
+  var names = { agent: 'Agent', team_leader: 'Team Leader', tc: 'TC', admin: 'Admin' };
+  var list = obSortOnboard_(roles);
+  if (!list.length) return 'Agent';
+  return list.map(function (r) { return names[r] || r; }).join(' · ');
+}
+function obRosterSections_(person) {
+  var raw = [];
+  if (person && person.roles) obParseRoles_(person.roles).forEach(function (r) { raw.push(r); });
+  if (person && person.role) obParseRoles_(person.role).forEach(function (r) { raw.push(r); });
+  if (obIsOwnerUser_(person)) raw.push('admin');
+  if (obParseRoles_(raw).indexOf('team_leader') >= 0) raw.push('agent');
+  var out = [];
+  obParseRoles_(raw).forEach(function (r) {
+    var k = r === 'team_leader' ? 'team' : r;
+    if ((k === 'agent' || k === 'team' || k === 'tc' || k === 'admin') && out.indexOf(k) < 0) out.push(k);
+  });
+  if (!out.length) out.push('agent');
+  return out;
+}
+function obPlanStart_(existing, requested, test) {
+  var want = obSortOnboard_(requested);
+  if (!want.length) want = ['agent'];
+  var packet = obPacketRole_(want);
+  var staff = packet === 'tc' || packet === 'admin';
+  var teamRole = want.indexOf('team_leader') >= 0 ? 'leader' : '';
+  if (test) {
+    return { test: true, createUser: false, linkUserId: '', roles: obOrderLogin_(obLoginRoles_(want)), packet: packet, staff: staff, teamRole: teamRole, onboardRoles: want.slice(), keptAdmin: false, keptOwner: false, disableUntilSign: false };
+  }
+  if (existing) {
+    var cur = obReadUserRoles_(existing);
+    var hadAdmin = cur.indexOf('admin') >= 0;
+    var owner = obIsOwnerUser_(existing);
+    if (owner && !hadAdmin) { cur = cur.slice(); cur.unshift('admin'); hadAdmin = true; }
+    var roles = obMergeLogin_(cur, obLoginRoles_(want));
+    if (hadAdmin && roles.indexOf('admin') < 0) roles.unshift('admin');
+    roles = obOrderLogin_(roles);
+    return { test: false, createUser: false, linkUserId: String(existing.id || ''), roles: roles, packet: packet, staff: staff, teamRole: teamRole, onboardRoles: want.slice(), keptAdmin: hadAdmin, keptOwner: owner, disableUntilSign: false };
+  }
+  return { test: false, createUser: true, linkUserId: '', roles: obOrderLogin_(obLoginRoles_(want)), packet: packet, staff: staff, teamRole: teamRole, onboardRoles: want.slice(), keptAdmin: false, keptOwner: false, disableUntilSign: staff };
+}
+/* ROLE_COMBINE_END */
+function obRoleOf_(f) {
+  var r = String((f && f.onboardRole) || '');
+  if (OB_ROLES[r]) return r;
+  var list = obParseRoles_(r);
+  if (list.length) return obPacketRole_(list);
+  return 'agent';
+}
 function obIsStaff_(f) { var r = obRoleOf_(f); return r === 'tc' || r === 'admin'; }
-function obUserRoles_(role) { return role === 'tc' ? ['tc'] : role === 'admin' ? ['admin'] : ['agent']; }
+function obUserRoles_(role) { return obOrderLogin_(obLoginRoles_(role)); }
+function obFileRoles_(f) {
+  var raw = String((f && f.onboardRole) || '');
+  var list = OB_ROLES[raw] ? [raw] : obParseRoles_(raw);
+  if (f && f.teamRole === 'leader' && list.indexOf('team_leader') < 0) list.push('team_leader');
+  return list.length ? obSortOnboard_(list) : ['agent'];
+}
+function obStoreRole_(roles) {
+  var list = obSortOnboard_(roles);
+  if (list.length <= 1) return list[0] || 'agent';
+  return list.join(',');
+}
+function obApplyUserRoles_(u, loginRoles, teamLeader) {
+  if (!u) return null;
+  var want = obOrderLogin_(loginRoles);
+  if (obIsOwnerUser_(u) && want.indexOf('admin') < 0) want.unshift('admin');
+  var primary = want.indexOf('admin') >= 0 ? 'admin' : (want.indexOf('agent') >= 0 ? 'agent' : (want[0] || 'agent'));
+  var stored = want.slice();
+  if (teamLeader && stored.indexOf('team_leader') < 0) stored.push('team_leader');
+  update_('Users', u, { role: primary, roles: stored.join(',') });
+  return { role: primary, roles: stored };
+}
 function obIsOwner_(ctx) { return !!(ctx && ctx.user && ctx.user.owner === '1'); }
 var OB_INTAKE_KEYS = ['middleName', 'suffix', 'phone', 'birthDate', 'shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip',
   'dre', 'licenseType', 'licenseExp', 'otherNames', 'mlsId', 'board', 'emergencyFirst', 'emergencyLast', 'emergencyRelation',
@@ -354,9 +477,34 @@ function obFolders_(f) {
 }
 
 /* ------------------------------ output ------------------------------ */
+function obAccountRoles_(f) {
+  var list = obFileRoles_(f);
+  if (f && !obIsTest_(f) && f.userId) {
+    try {
+      var u = get_('Users', f.userId);
+      if (u) {
+        obReadUserRoles_(u).forEach(function (r) { if (list.indexOf(r) < 0) list.push(r); });
+        if (obIsOwnerUser_(u) && list.indexOf('admin') < 0) list.unshift('admin');
+      }
+    } catch (e1) { }
+  }
+  return obSortOnboard_(list);
+}
+function obDirectory_() {
+  return all_('Users').filter(function (u) {
+    if (!u || (u.active !== '1' && !obIsOwnerUser_(u))) return false;
+    return obIsOwnerUser_(u) || obReadUserRoles_(u).indexOf('admin') >= 0;
+  }).map(function (u) {
+    var roles = obReadUserRoles_(u);
+    if (obIsOwnerUser_(u) && roles.indexOf('admin') < 0) roles.unshift('admin');
+    return { id: u.id, name: displayName_(u), email: String(u.email || '').toLowerCase(), roles: obSortOnboard_(roles), owner: obIsOwnerUser_(u) };
+  });
+}
 function obOut_(f, full) {
-  var o = { id: f.id, userId: f.userId, status: f.status, statusLabel: OB_STATUS[f.status] || f.status, isTest: obIsTest_(f),
-    role: obRoleOf_(f), roleLabel: OB_ROLES[obRoleOf_(f)], staff: obIsStaff_(f),
+  var fileRoles = obFileRoles_(f), accountRoles = obAccountRoles_(f), ownerAccount = false;
+  if (f && f.userId && !obIsTest_(f)) { try { ownerAccount = obIsOwnerUser_(get_('Users', f.userId)); } catch (eOwn) { ownerAccount = false; } }
+  var o = { id: f.id, userId: f.userId, status: f.status, statusLabel: OB_STATUS[f.status] || f.status, isTest: obIsTest_(f), owner: ownerAccount,
+    role: obRoleOf_(f), roles: fileRoles, accountRoles: accountRoles, roleLabel: obRoleLabel_(accountRoles), staff: obIsStaff_(f),
     agentType: f.agentType || 'individual', teamId: f.teamId || '', teamRole: f.teamRole || '',
     name: obName_(f), displayName: obShortName_(f), firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email,
     planMode: f.planMode || 'standard', splitPct: f.splitPct, capBase: f.capBase, capEffective: f.capEffective,
@@ -382,7 +530,7 @@ function obOut_(f, full) {
 /* ------------------------------ admin: list / start ------------------------------ */
 ACTIONS.obList = function () {
   var files = all_('AgentFile').slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); }).map(function (f) { return obOut_(f, false); });
-  return { files: files, agents: obAgentChoices_(), teams: obTeamList_(), standard: OB.STANDARD, tiers: Object.keys(OB.REF_TIERS), dreLookupUrl: OB.DRE_LOOKUP_URL };
+  return { files: files, directory: obDirectory_(), agents: obAgentChoices_(), teams: obTeamList_(), standard: OB.STANDARD, tiers: Object.keys(OB.REF_TIERS), dreLookupUrl: OB.DRE_LOOKUP_URL };
 };
 ACTIONS.obGet = function (ctx) { var f = obFile_(ctx.body.id); return { file: obOut_(f, true), agents: obAgentChoices_(), teams: obTeamList_(), referrals: obReferralSummary_() }; };
 /** Teams (the Transaction Center Teams list; ENESMA has none yet). */
@@ -396,29 +544,40 @@ function obAgentChoices_() {
 
 ACTIONS.obStart = function (ctx) {
   var b = ctx.body, test = !!b.isTest;
-  var role = String(b.role || 'agent'); if (!OB_ROLES[role]) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
-  var staff = role === 'tc' || role === 'admin';
+  var hasRoles = b.roles !== undefined && b.roles !== null && !(Array.isArray(b.roles) && !b.roles.length) && String(b.roles) !== '';
+  var requested = hasRoles ? b.roles : (b.role || 'agent');
+  var want = obParseRoles_(requested);
+  if (!want.length) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
   var first = cleanName_(b.firstName, 'First name'), last = cleanName_(b.lastName, 'Last name');
   var email = String(b.email || '').trim().toLowerCase(); if (!validEmail_(email)) fail_('Enter a valid email address.');
   var owner = obOwner_(), ownerEmail = String((owner || {}).email || TC.OWNER_EMAIL).toLowerCase();
   if (test && email !== ownerEmail) fail_('A test onboarding can only use ' + ownerEmail + '.', 'BAD_REQUEST');
-  if (role === 'admin' && !test && !obIsOwner_(ctx)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
-  if (!test) {
-    if (findUser_(email)) fail_('A Transaction Center user already has that email.', 'BAD_REQUEST');
-    if (all_('AgentFile').some(function (x) { return x.isTest !== '1' && String(x.email).toLowerCase() === email && x.status !== 'canceled' && x.status !== 'terminated'; })) fail_('That email already has an open onboarding.');
-  }
+  var existing = !test ? findUser_(email) : null;
+  var plan = obPlanStart_(existing, want, test);
+  var staff = plan.staff, role = plan.packet;
+  if (want.indexOf('admin') >= 0 && !test && !obIsOwner_(ctx) && !(existing && obReadUserRoles_(existing).indexOf('admin') >= 0)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
+  if (!test && all_('AgentFile').some(function (x) { return x.isTest !== '1' && String(x.email).toLowerCase() === email && x.status !== 'canceled' && x.status !== 'terminated'; })) fail_('That email already has an open onboarding.');
   var phone = b.phone ? cleanPhone_(b.phone) : '';
   var terms = staff ? { planMode: '', splitPct: '', capBase: '', dre: '', teamId: '', referredById: '', referralTier: '', effectiveDate: '', brokerNotes: '' } : obTermsFrom_(b, null, true);
   if (!staff && !test && !b.licenseVerified) fail_('Look up the DRE# on the DRE public license lookup and check “Verified” first.', 'VERIFY');
   var userId = '';
   if (!test) {
     if (!phone) fail_('Phone is required.');
-    var r = createUserRecord_({ firstName: first, lastName: last, email: email, phone: phone, roles: obUserRoles_(role), adminGrantedByOwner: role === 'admin', noPassword: true });
-    userId = r.user.id;
-    audit_('user_created', '', '', { newUser: r.user.username, role: r.user.role, via: 'onboarding', onboardRole: role });
+    if (existing) {
+      userId = existing.id;
+      obApplyUserRoles_(existing, plan.roles, plan.teamRole === 'leader');
+      audit_('ob_roles_merged', '', '', { user: existing.id, roles: plan.roles.join(','), keptAdmin: plan.keptAdmin, keptOwner: plan.keptOwner, onboardRole: role });
+    } else {
+      var seed = plan.roles.filter(function (r) { return r !== 'admin'; });
+      if (!seed.length) seed = plan.roles.slice();
+      var r = createUserRecord_({ firstName: first, lastName: last, email: email, phone: phone, roles: seed, adminGrantedByOwner: plan.roles.indexOf('admin') >= 0, noPassword: true });
+      userId = r.user.id;
+      obApplyUserRoles_(get_('Users', userId), plan.roles, plan.teamRole === 'leader');
+      audit_('user_created', '', '', { newUser: r.user.username, role: plan.roles.join(','), via: 'onboarding', onboardRole: role });
+    }
   }
   var f = insert_('AgentFile', { id: (test ? 'OBT' : 'OB') + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(), userId: userId,
-    agentType: 'individual', teamId: '', teamRole: role === 'team_leader' ? 'leader' : '', status: 'invited', isTest: test ? '1' : '', onboardRole: role,
+    agentType: 'individual', teamId: '', teamRole: plan.teamRole, status: 'invited', isTest: test ? '1' : '', onboardRole: obStoreRole_(plan.onboardRoles),
     firstName: first, middleName: obLine_(b.middleName, 50), lastName: last, suffix: obSuffix_(b.suffix), email: email, phone: phone,
     planMode: terms.planMode, splitPct: terms.splitPct, capBase: terms.capBase, capEffective: terms.capBase, dre: terms.dre,
     teamId: terms.teamId, referredById: terms.referredById, referralTier: terms.referralTier, effectiveDate: terms.effectiveDate, brokerNotes: terms.brokerNotes,
@@ -429,8 +588,8 @@ ACTIONS.obStart = function (ctx) {
   obWriteUserIdentity_(f);
   audit_('ob_started', '', '', { file: f.id, test: test, role: role, dre: f.dre, splitPct: f.splitPct, capBase: f.capBase, teamId: f.teamId, referredById: f.referredById, effectiveDate: f.effectiveDate });
   if (staff) {
-    // Staff get the e-sign packet (disclosure + P&P acknowledgment + W-9) built by E-Sign right after this call. The login stays OFF until they sign.
-    if (userId) { var su = get_('Users', userId); update_('Users', su, { active: '' }); }
+    // Staff get the e-sign packet (disclosure + P&P acknowledgment + W-9) built by E-Sign right after this call. A new login stays OFF until they sign. An existing login, including the owner, stays on.
+    if (plan.disableUntilSign && userId) { var su = get_('Users', userId); if (su && !obIsOwnerUser_(su)) update_('Users', su, { active: '' }); }
     return { file: obOut_(f, true) };
   }
   if (b.sendInvite !== false) obSendInvite_(f);
@@ -1050,10 +1209,15 @@ function obSendWelcome_(f) {
 /** Roster gate: an agent with an onboarding file shows publicly only while that file is active. Test files never have a user,
  *  and their email (the owner's) is never used for gating. Matches on user id or email (the feed may drop ids). */
 function obRosterHiddenSet_() {
-  var last = {};
+  var last = {}, owner = obOwner_(), ownerId = owner && owner.id, ownerEmail = String((owner && owner.email) || '').toLowerCase();
   all_('AgentFile').forEach(function (x) { if (x.userId && x.isTest !== '1') last[x.userId] = x; });
   var hide = {};
-  Object.keys(last).forEach(function (k) { var x = last[k]; if (x.status !== 'active' || obIsStaff_(x)) { hide['id:' + x.userId] = 1; if (x.email) hide['em:' + String(x.email).toLowerCase()] = 1; } });
+  Object.keys(last).forEach(function (k) {
+    var x = last[k];
+    if (ownerId && x.userId === ownerId) return;
+    if (ownerEmail && String(x.email || '').toLowerCase() === ownerEmail) return;
+    if (x.status !== 'active' || obIsStaff_(x)) { hide['id:' + x.userId] = 1; if (x.email) hide['em:' + String(x.email).toLowerCase()] = 1; }
+  });
   return hide;
 }
 (function () {
@@ -1163,7 +1327,14 @@ ACTIONS.obDeleteRecord = function (ctx) {
   if (!test && f.status !== 'canceled') fail_('Only a test or a canceled onboarding can be deleted.', 'FORBIDDEN');
   if (!test && (f.agentSignedAt || f.signedFileId || f.signedAt || f.status === 'active')) fail_('This record is kept: the agent signed.', 'RETENTION');
   var uid = f.userId || '', u = uid ? get_('Users', uid) : null;
-  if (u && u.owner === '1') fail_('The owner account cannot be deleted.', 'FORBIDDEN');
+  if (u && u.owner === '1') {
+    obTrashFolder_(f.folderId);
+    obClearIntakeToken_(f);
+    var ownerEnv = f.packetEnvelopeId || '';
+    sheet_('AgentFile').deleteRow(f._row); if (CTX) delete CTX.cache.AgentFile;
+    audit_('ob_record_deleted', '', '', { file: f.id, test: test, envelope: ownerEnv, user: uid, userDeleted: false });
+    return { deleted: true, esignEnvelopeId: ownerEnv, test: test, userId: '', userDeleted: false };
+  }
   obTrashFolder_(f.folderId);
   if (u && u.folderId && u.folderId !== f.folderId) obTrashFolder_(u.folderId);
   if (uid) {
@@ -1228,23 +1399,111 @@ ADMIN_ACTIONS.obDeleteRecord = true;
 })();
 ACTIONS.obSetRole = function (ctx) {
   if (!obIsOwner_(ctx)) { audit_('access_denied', '', '', { action: 'obSetRole' }); fail_('Only the broker can do that.', 'FORBIDDEN'); }
-  var f = obFile_(ctx.body.id), role = String(ctx.body.role || ''); if (!OB_ROLES[role]) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
-  var cur = obRoleOf_(f);
-  if (role === cur) return { file: obOut_(f, true), changed: false };
-  if (obIsStaff_(f) !== (role === 'tc' || role === 'admin')) fail_('Licensed agents and staff are onboarded differently. Offboard and onboard again to switch between them.');
+  var f = obFile_(ctx.body.id);
+  var raw = (ctx.body.roles !== undefined && ctx.body.roles !== null && String(ctx.body.roles) !== '') ? ctx.body.roles : ctx.body.role;
+  var desired = obSortOnboard_(raw);
+  if (!desired.length) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
+  var cur = obFileRoles_(f).join(',');
+  var nextPacketStaff = obPacketRole_(desired) === 'tc' || obPacketRole_(desired) === 'admin';
+  if (obIsStaff_(f) !== nextPacketStaff) fail_('Licensed agents and staff are onboarded differently. Offboard and onboard again to switch between them.');
   if (f.status !== 'active') fail_('Change the role once the person is active.');
   var u = f.userId ? get_('Users', f.userId) : null;
-  if (u && u.owner === '1') fail_('The owner account cannot change role.', 'FORBIDDEN');
-  update_('AgentFile', f, { onboardRole: role, teamRole: role === 'team_leader' ? 'leader' : '', updatedAt: obNow_() });
+  var ownerUser = obIsOwnerUser_(u);
+  if (ownerUser && obMergeLogin_(obReadUserRoles_(u), obLoginRoles_(desired)).indexOf('admin') < 0) fail_('The owner account cannot change role.', 'FORBIDDEN');
+  if (desired.indexOf('admin') >= 0 && u && obReadUserRoles_(u).indexOf('admin') < 0 && !obIsOwner_(ctx)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
+  var stored = obStoreRole_(desired);
+  if (stored === obStoreRole_(obFileRoles_(f)) && (!u || obReadUserRoles_(u).join(',') === obOrderLogin_(obMergeLogin_(obReadUserRoles_(u), obLoginRoles_(desired))).join(','))) return { file: obOut_(f, true), changed: false };
+  update_('AgentFile', f, { onboardRole: stored, teamRole: desired.indexOf('team_leader') >= 0 ? 'leader' : '', updatedAt: obNow_() });
   if (u && !obIsTest_(f)) {
-    var roles = obUserRoles_(role);
-    update_('Users', u, { role: primaryRole_(roles), roles: roles.join(',') });
-    revokeSessions_(u.id, null);   // new sessions pick up the new role
+    var roles = obMergeLogin_(ownerUser ? obReadUserRoles_(u) : [], obLoginRoles_(desired));
+    if (ownerUser && roles.indexOf('admin') < 0) roles.unshift('admin');
+    if (!ownerUser && obReadUserRoles_(u).indexOf('admin') >= 0 && desired.indexOf('admin') < 0) roles = obOrderLogin_(roles.filter(function (r) { return r !== 'admin'; }));
+    obApplyUserRoles_(u, roles, desired.indexOf('team_leader') >= 0);
+    if (!ownerUser) revokeSessions_(u.id, null);
   }
-  audit_('ob_role_changed', '', '', { file: f.id, from: cur, to: role });
+  audit_('ob_role_changed', '', '', { file: f.id, from: cur, to: desired.join(',') });
   return { file: obOut_(f, true), changed: true };
 };
 ADMIN_ACTIONS.obSetRole = true;
+(function () {
+  function decorate(pu, u) {
+    if (!pu || !u) return pu;
+    pu.roles = obReadUserRoles_(u);
+    if (obIsOwnerUser_(u) && pu.roles.indexOf('admin') < 0) pu.roles.unshift('admin');
+    if (obIsOwnerUser_(u)) pu.owner = true;
+    return pu;
+  }
+  ['me', 'login', 'loginWithToken'].forEach(function (name) {
+    var base = ACTIONS[name]; if (typeof base !== 'function') return;
+    ACTIONS[name] = function (ctx) {
+      var out = base(ctx);
+      var u = out && out.user ? get_('Users', out.user.id) : null;
+      if (u) decorate(out.user, u);
+      return out;
+    };
+  });
+  if (typeof ACTIONS.listUsers === 'function') {
+    var baseList = ACTIONS.listUsers;
+    ACTIONS.listUsers = function (ctx) {
+      var out = baseList(ctx);
+      var list = Array.isArray(out) ? out : (out && out.users) || [];
+      list.forEach(function (pu) { var u = pu && get_('Users', pu.id); if (u) decorate(pu, u); });
+      return out;
+    };
+  }
+  function writeRoles(ctx, u, incoming) {
+    var want = obParseRoles_(incoming);
+    if (!want.length) fail_('Choose at least one role.');
+    var cur = obReadUserRoles_(u);
+    if (want.indexOf('team_leader') >= 0 && want.indexOf('agent') < 0) want.push('agent');
+    if (want.indexOf('admin') >= 0 && cur.indexOf('admin') < 0 && !obIsOwner_(ctx)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
+    if (obIsOwnerUser_(u)) {
+      want = obParseRoles_(obMergeLogin_(cur, obLoginRoles_(want)).concat(want.indexOf('team_leader') >= 0 ? ['team_leader'] : []));
+      if (want.indexOf('admin') < 0) fail_('The owner account cannot change role.', 'FORBIDDEN');
+    }
+    return obApplyUserRoles_(u, obLoginRoles_(want), want.indexOf('team_leader') >= 0);
+  }
+  if (typeof ACTIONS.updateUser === 'function') {
+    var baseUpdate = ACTIONS.updateUser;
+    ACTIONS.updateUser = function (ctx) {
+      var b = ctx.body || {}, incoming = b.roles;
+      if (incoming) delete b.roles;
+      var out = baseUpdate(ctx);
+      if (!incoming) return out;
+      var u = get_('Users', b.userId);
+      if (!u) return out;
+      var applied = writeRoles(ctx, u, incoming);
+      if (out && out.user && applied) { out.user.role = applied.role; out.user.roles = applied.roles; if (obIsOwnerUser_(u)) out.user.owner = true; }
+      return out;
+    };
+  }
+  if (typeof hasRole_ === 'function') {
+    var baseHas = hasRole_;
+    hasRole_ = function (u, role) {
+      var mine = u ? obReadUserRoles_(u) : [];
+      if (mine.indexOf(role) >= 0) return true;
+      if (role === 'agent' && mine.indexOf('team_leader') >= 0) return true;
+      if (role === 'admin' && obIsOwnerUser_(u)) return true;
+      return baseHas(u, role);
+    };
+  }
+  if (typeof ACTIONS.createUser === 'function') {
+    var baseCreate = ACTIONS.createUser;
+    ACTIONS.createUser = function (ctx) {
+      var b = ctx.body || {}, incoming = b.roles;
+      if (incoming) delete b.roles;
+      var out = baseCreate(ctx);
+      if (incoming && out && out.user) {
+        var u = get_('Users', out.user.id);
+        if (u) {
+          var applied = writeRoles(ctx, u, incoming);
+          if (applied) { out.user.role = applied.role; out.user.roles = applied.roles; }
+        }
+      }
+      return out;
+    };
+  }
+})();
 
 /* ------------------------------ profile editor (Agent Hub, every signed-in agent) ------------------------------ */
 var OB_PROFILE_KEYS = ['title', 'bio', 'languages', 'website', 'websiteLabel', 'facebook', 'instagram', 'tiktok', 'x', 'linkedin', 'youtube', 'zillow', 'mlsId'];

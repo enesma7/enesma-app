@@ -35,6 +35,8 @@
  *                      to the Associate-Licensee.
  *  - obRevokeGmail     (admin) offboarding: deletes the agent's stored Gmail token and ends their E-Sign sessions.
  *
+ * 1.7.7 · Same E-Sign web app (deployment AKfycbz9yr9pL…, the deployment that published version 22).
+ *         User Records lists a person under every role. An admin who was not onboarded still appears under Admin.
  * 1.7.6 · Fast sign open. Publish this file as E-Sign deployment version 22.
  *         Rollback is deployment version 21 (this file at 1.7.5). Code.gs is not edited.
  *         Building a packet POSTs only the signer whose turn it is, with the signLoad payload
@@ -45,7 +47,7 @@
  *         downloads through signDownload) for at most 30 days. completedLink_ deletes the token it replaces.
  *         signSubmit, signConsent, signDecline, and signDownload stay here.
  */
-ES.VERSION = '1.7.6';   // signing packets open from the sign store; this web app is off the open path
+ES.VERSION = '1.7.7';   // user records list every role; an existing admin login can complete the agent packet
 ES.OB_RETAIN_YEARS = 3;   // agent records are kept at least this many years after the agent leaves
 ES.OB_AGENT_ROLE = 'Associate-Licensee';
 ES.OB_BROKER_ROLE = 'Broker';
@@ -67,16 +69,23 @@ WRITE_ACTIONS.obIntakeWarm = true; WRITE_ACTIONS.obIntakeOpen = true;
 ADMIN_ACTIONS.agentRecords = true; ADMIN_ACTIONS.obRevokeGmail = true; ADMIN_ACTIONS.obRetryHook = true; ADMIN_ACTIONS.obCanceledCount = true; ADMIN_ACTIONS.obPacketPreview = true;
 var OB_TERM_KEYS = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate'];
 
+function obStartNeedsLicensee_(payload) {
+  var raw = payload.roles != null && payload.roles !== '' ? payload.roles : (payload.role || 'agent');
+  var parts = (Array.isArray(raw) ? raw : String(raw).split(',')).map(function (s) { return String(s || '').trim().toLowerCase().replace(/[\s-]+/g, '_'); });
+  if (parts.indexOf('team') >= 0) parts.push('team_leader');
+  if (parts.indexOf('agent') >= 0 || parts.indexOf('team_leader') >= 0) return true;
+  if (parts.indexOf('tc') >= 0 || parts.indexOf('admin') >= 0) return false;
+  return true;
+}
 ACTIONS.ob = function (ctx) {
   var b = ctx.body || {}, op = String(b.op || '');
   if (!OB_PROXY_ALLOWED[op]) fail_('Unknown onboarding action.', 'BAD_REQUEST');
   var payload = {}; Object.keys(b.data || {}).forEach(function (k) { if (k !== 'action' && k !== 'token' && k !== 'asRole') payload[k] = b.data[k]; });
   payload.action = op; payload.token = CTX.tcToken;
   if (ctx.user.role === 'admin') payload.asRole = 'admin';
-  // No test checkbox in the UI: the broker's own email address makes the record a test (sends only to the broker, no user, never published).
-  if (op === 'obStart' && ctx.user.role === 'admin' && String(payload.email || '').trim().toLowerCase() === String(ctx.user.email || '').toLowerCase()) payload.isTest = true;
-  // A real onboarding sends the packet automatically after the intake, so the ICA template must exist before we invite.
-  if (op === 'obStart' && !payload.isTest && payload.role !== 'tc' && payload.role !== 'admin' && !obIcaTemplate_()) fail_('Add the C.A.R. Independent Contractor Agreement as an Onboarding template first (E-Sign → Templates → New Onboarding Template, name it “ICA …”, roles “Broker” and “Associate-Licensee”). Test onboardings work without it.', 'NO_ICA');
+  // The signed-in admin's own email is a real onboarding on that same login. isTest is honored only when the caller sends it.
+  // A real licensee onboarding sends the packet after the intake, so the ICA template must exist before we invite.
+  if (op === 'obStart' && !payload.isTest && obStartNeedsLicensee_(payload) && !obIcaTemplate_()) fail_('Add the C.A.R. Independent Contractor Agreement as an Onboarding template first (E-Sign → Templates → New Onboarding Template, name it “ICA …”, roles “Broker” and “Associate-Licensee”). Test onboardings work without it.', 'NO_ICA');
   // Belt and braces: once the agent's signature is on the packet, the terms are locked (the TC enforces it too).
   if (op === 'obSaveAdmin' && OB_TERM_KEYS.some(function (k) { return payload[k] !== undefined; })) {
     var live = prop_('OB_FILEENV_' + line_(payload.id, 40));
@@ -90,7 +99,7 @@ ACTIONS.ob = function (ctx) {
     if (!pf.isTest && pf.agentSignedAt) fail_('This record is kept: the agent signed.', 'RETENTION');
     if (pf.packetEnvelopeId) obDeletePacketForce_(pf.packetEnvelopeId, 'Onboarding record deleted', ctx.user);
     obClearPrep_(line_(payload.id, 40));
-    CTX._obDelUserId = (!pf.isTest && pf.userId) ? pf.userId : '';
+    CTX._obDelUserId = (!pf.isTest && pf.userId && !pf.owner) ? pf.userId : '';
   }
   var res = tcCall_(payload);
   if (!res.ok) { var e = new Error(res.error || 'Transaction Center error.'); e.code = res.code || 'TC'; if (res.fields) e.fields = res.fields; throw e; }
@@ -1222,13 +1231,48 @@ function obRetention_(file, env, todayYmd) {
 }
 function obTcFiles_() {   // admin only; one Transaction Center call per request. null when the TC can't be reached (guards then fail closed)
   if (CTX && CTX.obFiles !== undefined) return CTX.obFiles;
-  var files = null;
+  var files = null, directory = [];
   try {
     var res = tcCall_({ action: 'obList', token: CTX.tcToken, asRole: 'admin' });
-    if (res && res.ok && res.data && res.data.files) { files = {}; res.data.files.forEach(function (f) { files[f.id] = f; }); }
+    if (res && res.ok && res.data && res.data.files) {
+      files = {};
+      res.data.files.forEach(function (f) { files[f.id] = f; });
+      directory = res.data.directory || [];
+    }
   } catch (e) { files = null; }
-  if (CTX) CTX.obFiles = files;
+  if (CTX) { CTX.obFiles = files; CTX.obDirectory = directory; }
   return files;
+}
+function obJoinRoles_(roles) {
+  var names = { agent: 'Agent', team_leader: 'Team Leader', team: 'Team Leader', tc: 'TC', admin: 'Admin' };
+  var order = ['agent', 'team_leader', 'tc', 'admin'], have = {}, list = [];
+  (roles || []).forEach(function (r) {
+    r = String(r || '').trim().toLowerCase();
+    if (r === 'team') r = 'team_leader';
+    if (names[r]) have[r] = 1;
+  });
+  order.forEach(function (r) { if (have[r]) list.push(names[r]); });
+  return list.join(' · ') || 'Agent';
+}
+function obRecordRoles_(f) {
+  var roles = f && f.roles && f.roles.length ? f.roles.slice() : [f ? (f.role || 'agent') : 'agent'];
+  if (f && f.accountRoles && f.accountRoles.length) {
+    f.accountRoles.forEach(function (r) {
+      if (r === 'admin' && roles.indexOf('admin') < 0) return;
+      if (roles.indexOf(r) < 0) roles.push(r);
+    });
+  }
+  return roles;
+}
+function obPersonRoles_(fileRoles, dirHit) {
+  var out = [], src = (fileRoles && fileRoles.length) ? fileRoles : [];
+  src.forEach(function (r) {
+    r = String(r || '').trim().toLowerCase();
+    if (r === 'team') r = 'team_leader';
+    if (r && out.indexOf(r) < 0) out.push(r);
+  });
+  if (!out.length) out.push('agent');
+  return out;
 }
 function obRecordInfo_(envId, env) {
   var fid = prop_('OB_ENV_' + envId), files = obTcFiles_(), f = files && fid ? files[fid] : null;
@@ -1289,7 +1333,8 @@ ACTIONS.agentRecords = function (ctx) {
     var signed = obPacketSigned_(e);
     if (!groups[key]) {
       var rt = obRetention_(f, e, today);
-      groups[key] = { fileId: fid, role: f ? (f.role || 'agent') : 'agent', roleLabel: f ? (f.roleLabel || 'Agent') : 'Agent', name: f ? f.name : (who.name || 'Unknown agent'), email: f ? f.email : (who.email || ''), dre: f ? (f.dre || '') : '', isTest: !!(f && f.isTest),
+      var fileRoles = obRecordRoles_(f);
+      groups[key] = { fileId: fid, userId: f ? (f.userId || '') : '', role: f ? (f.role || 'agent') : 'agent', roles: obPersonRoles_(fileRoles), roleLabel: obJoinRoles_(fileRoles), name: f ? f.name : (who.name || 'Unknown agent'), email: f ? f.email : (who.email || ''), dre: f ? (f.dre || '') : '', isTest: !!(f && f.isTest),
         agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
       order.push(key);
     }
@@ -1304,8 +1349,30 @@ ACTIONS.agentRecords = function (ctx) {
   if (files) Object.keys(files).forEach(function (k) {
     var f = files[k]; if (!f.staff || groups[k]) return;
     var rt = obRetention_(f, null, today);
-    groups[k] = { fileId: k, role: f.role, roleLabel: f.roleLabel, name: f.name, email: f.email, dre: f.dre || '', isTest: !!f.isTest, agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
+    var fileRoles = obRecordRoles_(f);
+    groups[k] = { fileId: k, userId: f.userId || '', role: f.role, roles: obPersonRoles_(fileRoles), roleLabel: obJoinRoles_(fileRoles), name: f.name, email: f.email, dre: f.dre || '', isTest: !!f.isTest, agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
     order.push(k);
+  });
+  var directory = (CTX && CTX.obDirectory) || [];
+  var usedAdmin = {};
+  order.forEach(function (k) {
+    var g = groups[k];
+    if ((g.roles || []).indexOf('admin') < 0) return;
+    if (g.userId) usedAdmin['id:' + g.userId] = 1;
+    if (g.email) usedAdmin['em:' + String(g.email).toLowerCase()] = 1;
+  });
+  directory.forEach(function (d) {
+    var id = d.id || '', em = String(d.email || '').toLowerCase();
+    var roles = (d.roles && d.roles.length) ? d.roles.slice() : ['admin'];
+    if (d.owner && roles.indexOf('admin') < 0) roles.unshift('admin');
+    if (roles.indexOf('admin') < 0) return;
+    if ((id && usedAdmin['id:' + id]) || (em && usedAdmin['em:' + em])) return;
+    var key = 'user:' + (id || em);
+    if (groups[key]) return;
+    groups[key] = { fileId: '', userId: id, role: 'admin', roles: ['admin'], roleLabel: 'Admin', name: d.name || em, email: em, dre: '', isTest: false, agentStatus: 'Active', leftAt: '', keepUntil: '', locked: true, eligible: false, envelopes: [] };
+    order.push(key);
+    if (id) usedAdmin['id:' + id] = 1;
+    if (em) usedAdmin['em:' + em] = 1;
   });
   var rank = { Onboarding: 0, Active: 0, Offboarding: 1, Left: 2, Canceled: 3, Unknown: 4 };
   var list = order.map(function (k) { var g = groups[k]; g.envelopes.sort(function (a, b) { return String(b.createdAt) < String(a.createdAt) ? -1 : 1; }); return g; })
