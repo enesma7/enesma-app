@@ -810,8 +810,7 @@
     }
     function consentView() {
       clear($app);
-      var role = X.signer.roleLabel ? ' · ' + X.signer.roleLabel : '';
-      var disc = (X.disclosure && X.disclosure.text) || '';
+      var disc = ERSD_TEXT;
       var cb = h('input', { type: 'checkbox', id: 'cons' }), go2 = h('button', { class: 'btn red wide', type: 'button', disabled: true, onclick: docView }, 'Review & Sign');
       cb.addEventListener('change', function () {
         // Enabled as soon as the box is checked (no scroll or round-trip wait); consent is recorded in the background
@@ -828,12 +827,11 @@
           });
       });
       $app.appendChild(h('div', { class: 'consent card' }, h('img', { src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign', style: { width: '180px', display: 'block', marginBottom: '16px' } }),
-        h('h1', { class: 'dochead', style: { fontSize: '22px' } }, X.envelope.name), h('p', { class: 'sub' }, X.envelope.sender + ' (' + X.envelope.senderEmail + ') sent you documents to review and sign.'),
-        X.envelope.message ? h('div', { class: 'ok', style: { whiteSpace: 'pre-wrap' } }, X.envelope.message) : null,
-        h('p', { class: 'hint' }, 'Signing as ', h('b', null, X.signer.name + ' · ' + X.signer.email + role), '. ' + X.fields.filter(isToDo).length + ' required field' + (X.fields.filter(isToDo).length === 1 ? '' : 's') + ' to complete.'),
+        h('h1', { class: 'dochead', style: { fontSize: '22px' } }, signerPacketTitle(X.envelope.name)),
+        signerGoldBox(X.envelope.message),
         h('h2', { class: 'ersd-title' }, 'Electronic Record and Signature Disclosure'),
-        disc ? h('div', { class: 'disclosure', tabindex: '0' }, disc) : h('p', { class: 'hint' }, 'The disclosure could not be loaded. Refresh this page and try again.'),
-        h('label', { class: 'check', for: 'cons', style: { margin: '16px 0' } }, cb, h('span', null, 'I Agree to the Electronic Record and Signature Disclosure above. I agree to use electronic records and signatures for these documents, and that my electronic signature is the legal equivalent of my handwritten signature (ESIGN Act / UETA). I can download a copy, and I may ask the sender for a paper copy at no fee.')),
+        h('div', { class: 'disclosure', tabindex: '0' }, disc),
+        h('label', { class: 'check', for: 'cons', style: { margin: '16px 0' } }, cb, h('span', null, 'I Agree to the Electronic Record and Signature Disclosure above.')),
         go2, h('p', { style: { textAlign: 'center', marginTop: '14px' } }, h('button', { class: 'link', type: 'button', onclick: decline }, 'Decline to Sign'))));
     }
     function decline() {
@@ -845,7 +843,7 @@
     function docView() {
       clear($app); $app.className = 'wide';
       var pagesEl = h('div', { class: 'pages' }), prog = h('span', { class: 'p' }), nextB = h('button', { class: 'btn', type: 'button', onclick: nextField }, 'Next Field'), fin = h('button', { class: 'btn red', type: 'button', onclick: finish }, 'Finish');
-      add($app, [h('div', { class: 'sbar' }, h('div', { class: 't' }, h('b', { class: 'dochead' }, X.envelope.name), h('span', null, 'From ' + X.envelope.sender + (X.signer.roleLabel ? ' · Signing as ' + X.signer.roleLabel : ''))), h('button', { class: 'link', type: 'button', onclick: decline }, 'Decline')),
+      add($app, [h('div', { class: 'sbar' }, h('div', { class: 't' }, h('b', { class: 'dochead' }, signerPacketTitle(X.envelope.name)), h('span', null, 'From ' + signerSender(X) + (X.signer.roleLabel ? ' · Signing as ' + X.signer.roleLabel : ''))), h('button', { class: 'link', type: 'button', onclick: decline }, 'Decline')),
         h('div', { class: 'sdoc' }, pagesEl), h('div', { class: 'sfoot' }, prog, nextB, fin)]);
       var els = [];
       renderPdf(bytesFromB64(X.pdf), pagesEl).then(function (pages) {
@@ -889,6 +887,29 @@
       }
     }
   };
+  // Signer page only: "ENESMA Realty Onboarding Packet – <agent name>" is shown as "ENESMA Realty Onboarding Packet". The stored envelope name is unchanged.
+  function signerPacketTitle(name) {
+    var s = String(name || '').trim();
+    return /^ENESMA Realty Onboarding Packet\s*[\u2013\u2014-]\s*\S/.test(s) ? 'ENESMA Realty Onboarding Packet' : s;
+  }
+  // ERSD-1.1, shown in the disclosure box. Must stay byte-identical to disclosureText_() in the E-Sign Onboarding backend (1.7.19),
+  // because the consent record and the Certificate of Completion store the SHA-256 of that backend string.
+  var ERSD_TEXT = 'You consent to use electronic records and signatures for this envelope. Your electronic signature is the legal equivalent of your handwritten signature under the federal ESIGN Act and the California Uniform Electronic Transactions Act (UETA). You will receive copies of the documents you sign, and ENESMA Realty keeps the records. If you do not consent, use Decline to Sign below.';
+  // Onboarding packets on the signer page: the sender shown is "ENESMA Realty", never the owner's personal name.
+  function signerSender(X) {
+    return /^ENESMA Realty Onboarding Packet(\s|$)/.test(String(X.envelope.name || '').trim()) ? 'ENESMA Realty' : X.envelope.sender;
+  }
+  // Gold box on the consent screen: the agent packet's "One envelope, four documents: …" sentence is shown as a plain
+  // bulleted list of the five documents (same list as the invitation email). Other messages are shown as stored.
+  var OB_PACKET_DOCS = ['Independent Contractor Agreement', 'Exhibit B', 'Referral Addendum', 'Policies and Procedures Acknowledgment', 'IRS W-9'];
+  function signerGoldBox(message) {
+    var s = String(message || '');
+    if (!s) return null;
+    if (!/^\s*One envelope, four documents:/.test(s)) return h('div', { class: 'ok', style: { whiteSpace: 'pre-wrap' } }, s);
+    var i = s.indexOf('This UPDATED packet replaces'), upd = i >= 0 ? s.slice(i).trim() : '';
+    return h('div', { class: 'ok' }, h('ul', { class: 'ob-docs' }, OB_PACKET_DOCS.map(function (d) { return h('li', null, d); })),
+      upd ? h('p', { style: { whiteSpace: 'pre-wrap', margin: '10px 0 0' } }, upd) : null);
+  }
   function docFirst(name) {
     var lines = String(name || '').split(/\n/), i;
     for (i = 0; i < lines.length; i++) { var s = lines[i].replace(/\s+/g, ' ').trim(); if (s) return s; }

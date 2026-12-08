@@ -6,7 +6,7 @@ const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.9'/.test(tc) && /ES\.VERSION = '1\.7\.6'/.test(es), 'versions');
 assert(R('esign/index.html').includes('onboarding.js?v=21') && R('esign/index.html').includes('onboarding.css?v=7'), 'cache bust');
-assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=30'), 'sign open cache bust');
+assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=31'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
