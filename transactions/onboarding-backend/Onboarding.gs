@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.18';   // licensee offboard and eBooks payees on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+TC.VERSION = '1.13.19';   // staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -243,14 +243,29 @@ function obFlagLedTeams_(userId) {
     update_('Teams', t, { leaderId: '', memberIds: members.join(','), updatedAt: obNow_() });
   });
 }
-function obApplyLicenseeOffboard_(u) {
+function obApplyOffboard_(u, f) {
   if (!u) return { stayOn: false };
-  var staff = obReadUserRoles_(u).filter(function (r) { return r === 'tc' || r === 'admin'; });
-  if (obIsOwnerUser_(u) && staff.indexOf('admin') < 0) staff.unshift('admin');
-  var stayOn = obIsOwnerUser_(u) || staff.length > 0;
-  obApplyUserRoles_(u, stayOn ? staff : ['agent'], false);
-  obFlagLedTeams_(u.id);
-  if (!stayOn) {
+  var ending = [];
+  if (f && obIsStaff_(f)) {
+    obFileRoles_(f).forEach(function (r) {
+      if (r === 'tc' && ending.indexOf('tc') < 0) ending.push('tc');
+      if (r === 'admin' && !obIsOwnerUser_(u) && ending.indexOf('admin') < 0) ending.push('admin');
+    });
+  } else { ending = ['agent', 'team_leader']; }
+  var keep = obReadUserRoles_(u).filter(function (r) { return ending.indexOf(r) < 0; });
+  all_('AgentFile').forEach(function (x) {
+    if (!x || x.userId !== u.id || (f && x.id === f.id) || x.isTest === '1') return;
+    if (x.status === 'canceled' || x.status === 'terminated' || x.status === 'offboarding') return;
+    obFileRoles_(x).forEach(function (r) { if (ending.indexOf(r) < 0 && keep.indexOf(r) < 0) keep.push(r); });
+  });
+  if (obIsOwnerUser_(u) && keep.indexOf('admin') < 0) keep.unshift('admin');
+  keep = obSortOnboard_(keep);
+  var stayOn = !!(obIsOwnerUser_(u) || keep.length);
+  if (!(f && obIsStaff_(f))) obFlagLedTeams_(u.id);
+  if (stayOn) obApplyUserRoles_(u, obLoginRoles_(keep), keep.indexOf('team_leader') >= 0);
+  else if (!(f && obIsStaff_(f))) obApplyUserRoles_(u, ['agent'], false);
+  else obApplyUserRoles_(u, ending.indexOf('admin') >= 0 && ending.indexOf('tc') < 0 ? ['admin'] : ['tc'], false);
+  if (!stayOn && !obIsOwnerUser_(u)) {
     update_('Users', u, { active: '' });
     revokeSessions_(u.id, null);
     try { CacheService.getScriptCache().remove('pc_' + u.id); } catch (eOff) { }
@@ -1428,20 +1443,15 @@ ACTIONS.obOffboard = function (ctx) {
   var linked = obLinked_(f), keepOn = linked && obLoginWasActive_(f);
   if (u && u.owner === '1') fail_('The owner account cannot be offboarded.', 'FORBIDDEN');
   if (test) log.push({ step: 'user', dryRun: true, text: 'Would disable the TC user and sign out every session (Hub, Transaction Center, E-Sign).' });
-  else if (u && !obIsStaff_(f)) {
-    var end = obApplyLicenseeOffboard_(u);
+  else if (u) {
+    var end = obApplyOffboard_(u, f);
     keepOn = end.stayOn;
-    log.push({ step: 'user', text: end.stayOn ? 'Agent and Team Leader removed. The login stays on for the roles that remain.' : 'Transaction Center user disabled; all sessions signed out (Hub, TC, E-Sign lock out within 5 min).' });
+    log.push({ step: 'user', text: end.stayOn ? (obIsStaff_(f) ? 'Staff role removed. The login stays on for the roles that remain.' : 'Agent and Team Leader removed. The login stays on for the roles that remain.') : 'Transaction Center user disabled; all sessions signed out (Hub, TC, E-Sign lock out within 5 min).' });
   }
-  else if (u && keepOn) { obRestoreLinkedUser_(u, f); log.push({ step: 'user', text: 'Removed only the roles this file added. The existing login stays on.' }); }
-  else if (u && linked) { obRestoreLinkedUser_(u, f); obDisableRehire_(u, f); log.push({ step: 'user', text: 'This login was disabled before this onboarding. It is disabled again and its sessions are signed out.' }); }
-  else if (u) { obFlagLedTeams_(u.id); update_('Users', u, { active: '' }); revokeSessions_(u.id, null); try { CacheService.getScriptCache().remove('pc_' + u.id); } catch (e) { } log.push({ step: 'user', text: 'Transaction Center user disabled; all sessions signed out (Hub, TC, E-Sign lock out within 5 min).' }); }
-  // 2. Drive shares stay only when TC or admin (or the owner) still uses this login.
+  // 2. Drive shares stay when any role still uses this login.
   if (!keepOn) {
-    if (!(u && linked && !test && obIsStaff_(f))) {
-      log.push(obRemoveShares_(f, u, test));
-      log.push(obUnshareBotSetupDoc_([f.email, u && u.email], test));
-    } else log.push({ step: 'drive', text: 'Drive shares removed and sessions signed out. This login was not active before this onboarding.' });
+    log.push(obRemoveShares_(f, u, test));
+    log.push(obUnshareBotSetupDoc_([f.email, u && u.email], test));
   } else log.push({ step: 'drive', text: 'Login stays on: Drive shares were left in place.' });
   // 3. Roster: Users.active cleared + file not active => publicAgents drops them from www and Agent Hub.
   log.push({ step: 'roster', dryRun: test, text: test ? 'Would remove from www + Agent Hub rosters (test agent was never published).' : 'Removed from the public roster feed (www.enesmarealty.com/agents and Agent Hub).' });

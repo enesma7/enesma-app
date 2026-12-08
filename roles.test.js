@@ -139,7 +139,8 @@ assert(tc.includes('obDisableRehire_'), 'a disabled login is disabled again when
 assert(tc.includes('obFlagLedTeams_'), 'offboarding flags a team for reassignment');
 assert(/function obFlagLedTeams_\(userId\) \{[\s\S]*?memberIds: members\.join\(','\)/.test(tc), 'a former leader is removed from the team member list');
 assert(!tc.includes("u.active !== '1' && !obIsOwnerUser_(u) && (role === 'agent' || role === 'team_leader')) return false"), 'an inactive agent still counts as an agent for eBooks');
-assert(tc.includes('obApplyLicenseeOffboard_'), 'offboarding a licensee removes agent access even when the login was already active');
+assert(tc.includes('obApplyOffboard_'), 'offboarding removes only the role that file is ending');
+assert(!/else if \(u && linked\) \{ obRestoreLinkedUser_\(u, f\); obDisableRehire_\(u, f\);/.test(tc), 'staff offboard does not disable a login that still has another role');
 assert(!tc.includes('leaderId: members[0]'), 'offboarding does not promote another member');
 assert.deepStrictEqual(R.rosterSections({ roles: [], role: 'agent' }), []);
 assert.strictEqual(R.primaryLogin(['admin', 'tc']), 'admin');
