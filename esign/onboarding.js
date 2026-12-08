@@ -233,7 +233,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     }
     function roleCard(f) {
       var have = (f.accountRoles && f.accountRoles.length) ? f.accountRoles : ((f.roles && f.roles.length) ? f.roles : [f.role || 'agent']);
-      var locked = f.status !== 'active';
+      var locked = f.status === 'canceled' || f.status === 'terminated';
       var boxes = ROLES.map(function (r) {
         var input = h('input', { type: 'checkbox', checked: have.indexOf(r[0]) >= 0, disabled: locked });
         return { key: r[0], input: input, el: h('label', { class: 'check' }, input, ' ' + r[1]) };

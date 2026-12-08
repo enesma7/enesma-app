@@ -25,14 +25,15 @@ var NAME_MAX = 50;
 function nameErr(f, l) { if (!f) return 'First name is required.'; if (!l) return 'Last name is required.'; if (f.length > NAME_MAX || l.length > NAME_MAX) return 'Names must be ' + NAME_MAX + ' characters or fewer.'; return ''; }
 /* Activity labels. 'converted' from a listing (older backends) and 'accepted_contract' both read as Accepted Contract. */
 function actLabel(a, t) { var x = String(a.action || ''); if (x === 'accepted_contract' || (x === 'converted' && t && t.convertedFrom === 'listing')) return 'Accepted Contract'; return x.replace(/_/g, ' '); }
-function isAdmin() { return S.user && S.user.role === 'admin'; }
+function isAdmin() { return !!(S.user && (S.user.role === 'admin' || S.user.owner || holdsRole('admin'))); }
 /* 1.4.4: the backend can switch off transaction creation for TCs (user.canCreate false). Older backends don't send it. */
 function canCreate() { return !S.user || S.user.canCreate !== false; }
 /* Roles (backend 1.3.0+, detected from ping). Older backends: the single role field, and no TC features at all. */
-function myRoles() { if (!S.user) return []; if (window.ENESMA_ROLES) return ENESMA_ROLES.readUserRoles(S.user).filter(function (r) { return r === 'admin' || r === 'agent' || r === 'tc'; }); if (S.tcApi && S.user.roles && S.user.roles.length) return S.user.roles; return [S.user.role === 'tc' ? 'tc' : S.user.role === 'admin' ? 'admin' : 'agent']; }
-function isDual() { var r = myRoles(); return !!S.tcApi && r.indexOf('agent') >= 0 && r.indexOf('tc') >= 0; }
+function myRoles() { if (!S.user) return []; if (window.ENESMA_ROLES) return ENESMA_ROLES.readUserRoles(S.user); if (S.tcApi && S.user.roles && S.user.roles.length) return S.user.roles; return [S.user.role === 'tc' ? 'tc' : S.user.role === 'admin' ? 'admin' : 'agent']; }
+function holdsRole(name) { var r = myRoles(); if (name === 'agent') return r.indexOf('agent') >= 0 || r.indexOf('team_leader') >= 0; return r.indexOf(name) >= 0; }
+function isDual() { return !!S.tcApi && holdsRole('tc') && holdsRole('agent') && !holdsRole('admin') && !(S.user && S.user.owner); }
 function activeRole() { var r = myRoles().filter(function (x) { return x === 'agent' || x === 'tc'; }); if (!r.length) return myRoles()[0] || 'agent'; return r.indexOf(S.asRole) >= 0 ? S.asRole : r[0]; }
-function isTC() { return !!S.tcApi && activeRole() === 'tc'; }
+function isTC() { if (!S.tcApi || !holdsRole('tc') || holdsRole('admin') || (S.user && S.user.owner)) return false; if (holdsRole('agent')) return activeRole() === 'tc'; return true; }
 function dreDigits(v) { var d = String(v || '').replace(/\D/g, '').slice(0, 10); return d.length >= 5 && d.length < 8 ? ('00000000' + d).slice(-8) : d; }
 function needsDre(roles) { return !roles || roles.indexOf('agent') >= 0 || roles.indexOf('admin') >= 0; }
 /* DRE # is saved with its own call (setUserDre) after create/update; an older backend without it is skipped. */

@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.14.0';   // a user can hold agent with team leader, TC, and/or admin on the same login
+TC.VERSION = '1.13.14';   // multi-role on one login, on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -65,15 +65,16 @@ TABLES.AgentFile = ['id', 'userId', 'agentType', 'teamId', 'teamRole', 'status',
   'photosFolderId', 'signatureFolderId', 'intakeSubmittedAt', 'welcomeSentAt', 'offboardStartedAt', 'terminatedAt',
   'termReason', 'checklist', 'createdAt', 'createdBy', 'updatedAt',
   'agentReferral', 'agentSignedAt',
-  'onboardRole', 'intakeTokenHash', 'intakeTokenExpires'];   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
+  'onboardRole', 'intakeTokenHash', 'intakeTokenExpires', 'taxClass', 'businessName'];   // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
 NEW_TABLES_170_.AgentFile = true;            // sheet_ creates the tab on first use
 JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
 var OB_STATUS = { invited: 'Invited', intake: 'Intake submitted', packet_sent: 'Out for signature', signed: 'Signed · DRE pending',
   active: 'Active', offboarding: 'Offboarding', terminated: 'Offboarded', canceled: 'Canceled' };
-/* 1.14.0 roles. One person, one login. Agent can also be a team leader, a TC, and/or an admin.
- * The packet follows the licensee role when agent or team leader is included. Admin and owner are never removed.
- * A single onboardRole value (agent, team_leader, tc, admin) is unchanged. Combinations are comma-separated in that same cell. */
+/* 1.13.14 roles. One login can hold one role, or agent with team leader, TC, and/or admin.
+ * Rank when two roles conflict, highest first: admin, team leader, agent, TC.
+ * A lower role never removes a higher role's access. TC keeps its own access (assignable coordinator, TC view, create-and-assign-agent).
+ * A single onboardRole value is unchanged. Combinations are comma-separated in that same cell. Existing rows are not rewritten. */
 var OB_ROLES = { agent: 'Agent', team_leader: 'Team Leader', tc: 'TC', admin: 'Admin' };
 /* ROLE_COMBINE_START */
 function obParseRoles_(value) {
@@ -127,6 +128,13 @@ function obPacketRole_(roles) {
   if (r.indexOf('agent') >= 0) return 'agent';
   if (r.indexOf('tc') >= 0) return 'tc';
   if (r.indexOf('admin') >= 0) return 'admin';
+  return 'agent';
+}
+function obPrimaryLogin_(roles) {
+  var r = obParseRoles_(roles);
+  if (r.indexOf('admin') >= 0) return 'admin';
+  if (r.indexOf('team_leader') >= 0 || r.indexOf('agent') >= 0) return 'agent';
+  if (r.indexOf('tc') >= 0) return 'tc';
   return 'agent';
 }
 function obRoleLabel_(roles) {
@@ -195,16 +203,26 @@ function obApplyUserRoles_(u, loginRoles, teamLeader) {
   if (!u) return null;
   var want = obOrderLogin_(loginRoles);
   if (obIsOwnerUser_(u) && want.indexOf('admin') < 0) want.unshift('admin');
-  var primary = want.indexOf('admin') >= 0 ? 'admin' : (want.indexOf('agent') >= 0 ? 'agent' : (want[0] || 'agent'));
   var stored = want.slice();
   if (teamLeader && stored.indexOf('team_leader') < 0) stored.push('team_leader');
+  var primary = obIsOwnerUser_(u) ? 'admin' : obPrimaryLogin_(stored);
   update_('Users', u, { role: primary, roles: stored.join(',') });
   return { role: primary, roles: stored };
+}
+function obApplyAccessRank_(ctx) {
+  if (!ctx || !ctx.user) return;
+  var held = obReadUserRoles_(ctx.user);
+  if (obIsOwnerUser_(ctx.user) && held.indexOf('admin') < 0) held = ['admin'].concat(held);
+  if (held.indexOf('admin') >= 0 || obIsOwnerUser_(ctx.user)) { ctx.role = 'admin'; return; }
+  if (ctx.role === 'tc' && held.indexOf('tc') >= 0) return;
+  if (held.indexOf('team_leader') >= 0 || held.indexOf('agent') >= 0) ctx.role = 'agent';
+  else if (held.indexOf('tc') >= 0) ctx.role = 'tc';
 }
 function obIsOwner_(ctx) { return !!(ctx && ctx.user && ctx.user.owner === '1'); }
 var OB_INTAKE_KEYS = ['middleName', 'suffix', 'phone', 'birthDate', 'shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip',
   'dre', 'licenseType', 'licenseExp', 'otherNames', 'mlsId', 'board', 'emergencyFirst', 'emergencyLast', 'emergencyRelation',
-  'emergencyPhone', 'emergencyEmail', 'drivesClients', 'insCarrier', 'insPolicy', 'insExpires'];
+  'emergencyPhone', 'emergencyEmail', 'drivesClients', 'insCarrier', 'insPolicy', 'insExpires', 'taxClass', 'businessName'];
+var OB_TAX_CLASSES = ['individual', 'llc_c', 'llc_s', 'llc_p', 's_corp', 'c_corp'];
 var OB_SOCIAL_KEYS = ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtube', 'zillow', 'website'];
 
 /* ------------------------------ registration ------------------------------ */
@@ -271,6 +289,7 @@ function obFile_(id) { var f = get_('AgentFile', String(id || '')); if (!f) fail
 function obIsAdmin_(ctx) { return ctx.role === 'admin'; }
 function obOwner_() { return all_('Users').filter(function (u) { return u.owner === '1'; })[0] || null; }
 function obIsTest_(f) { return f.isTest === '1'; }
+function obIsQa_(f) { return obIsTest_(f) || /@mail\.grokbot\.com$/i.test(String(f.email || '')); }   // 1.13.10: automated QA inboxes are always deletable
 function obDre_(v) { var d = String(v || '').replace(/[\s-]/g, ''); if (d && !/^\d{8}$/.test(d)) fail_('The DRE license # is 8 digits (leading zeros included), e.g. 02123456.'); return d; }
 function obDreUrl_(dre) { return dre ? OB.DRE_LOOKUP_URL + encodeURIComponent(dre) : ''; }
 function obTeamName_(id) { if (!id) return ''; try { var t = activeTeams_().filter(function (x) { return x.id === String(id); })[0]; return t ? t.name : ''; } catch (e) { return ''; } }
@@ -503,7 +522,7 @@ function obDirectory_() {
 function obOut_(f, full) {
   var fileRoles = obFileRoles_(f), accountRoles = obAccountRoles_(f), ownerAccount = false;
   if (f && f.userId && !obIsTest_(f)) { try { ownerAccount = obIsOwnerUser_(get_('Users', f.userId)); } catch (eOwn) { ownerAccount = false; } }
-  var o = { id: f.id, userId: f.userId, status: f.status, statusLabel: OB_STATUS[f.status] || f.status, isTest: obIsTest_(f), owner: ownerAccount,
+  var o = { id: f.id, userId: f.userId, status: f.status, statusLabel: OB_STATUS[f.status] || f.status, isTest: obIsTest_(f), qa: obIsQa_(f), owner: ownerAccount,
     role: obRoleOf_(f), roles: fileRoles, accountRoles: accountRoles, roleLabel: obRoleLabel_(accountRoles), staff: obIsStaff_(f),
     agentType: f.agentType || 'individual', teamId: f.teamId || '', teamRole: f.teamRole || '',
     name: obName_(f), displayName: obShortName_(f), firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email,
@@ -583,12 +602,12 @@ ACTIONS.obStart = function (ctx) {
     teamId: terms.teamId, referredById: terms.referredById, referralTier: terms.referralTier, effectiveDate: terms.effectiveDate, brokerNotes: terms.brokerNotes,
     licenseVerifiedAt: b.licenseVerified && !staff ? obNow_() : '', socials: {}, checklist: {}, createdAt: obNow_(), createdBy: ctx.user.id, updatedAt: obNow_() });
   if (userId && terms.referredById === userId) fail_('An agent cannot refer themselves.');
-  if (!staff) update_('AgentFile', f, { capEffective: String(obEffectiveCap_(f.userId || f.id, Number(f.capBase) || 0).cap) });
+  if (!staff) update_('AgentFile', f, { capEffective: String(Number(f.capBase) || 0) });
   obFolders_(f);
   obWriteUserIdentity_(f);
   audit_('ob_started', '', '', { file: f.id, test: test, role: role, dre: f.dre, splitPct: f.splitPct, capBase: f.capBase, teamId: f.teamId, referredById: f.referredById, effectiveDate: f.effectiveDate });
   if (staff) {
-    // Staff get the e-sign packet (disclosure + P&P acknowledgment + W-9) built by E-Sign right after this call. A new login stays OFF until they sign. An existing login, including the owner, stays on.
+    // Staff get the e-sign packet built by E-Sign right after this call. A new login stays off until they sign. An existing login, including the owner, stays on.
     if (plan.disableUntilSign && userId) { var su = get_('Users', userId); if (su && !obIsOwnerUser_(su)) update_('Users', su, { active: '' }); }
     return { file: obOut_(f, true) };
   }
@@ -703,7 +722,8 @@ function obApplyIntake_(f, b, admin) {
   if (!admin && ['invited', 'intake'].indexOf(f.status) < 0) fail_('Your intake is locked while your packet is out for signature.', 'LOCKED');
   var v = b.values || {}, p = { updatedAt: obNow_() };
   ['shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip', 'licenseType', 'otherNames', 'mlsId', 'board',
-    'emergencyFirst', 'emergencyLast', 'emergencyRelation', 'insCarrier', 'insPolicy'].forEach(function (k) { if (v[k] !== undefined) p[k] = obLine_(v[k], 150); });
+    'emergencyFirst', 'emergencyLast', 'emergencyRelation', 'insCarrier', 'insPolicy', 'businessName'].forEach(function (k) { if (v[k] !== undefined) p[k] = obLine_(v[k], 150); });
+  if (v.taxClass !== undefined) { p.taxClass = String(v.taxClass || ''); if (p.taxClass && OB_TAX_CLASSES.indexOf(p.taxClass) < 0) fail_('Choose a tax classification.'); }
   if (v.middleName !== undefined) p.middleName = obLine_(v.middleName, 50);
   if (v.suffix !== undefined) p.suffix = obSuffix_(v.suffix);
   if (v.phone !== undefined) p.phone = v.phone ? cleanPhone_(v.phone) : '';
@@ -745,6 +765,8 @@ function obMissing_(f) {
     licenseType: 'license type', licenseExp: 'license expiration', mlsId: 'MLS ID', emergencyFirst: 'emergency contact first name',
     emergencyLast: 'emergency contact last name', emergencyPhone: 'emergency contact phone' };
   var miss = Object.keys(need).filter(function (k) { return !String(f[k] || '').trim(); }).map(function (k) { return need[k]; });
+  if (!f.taxClass) miss.push('tax classification');
+  else if (f.taxClass !== 'individual' && !String(f.businessName || '').trim()) miss.push('business name');
   if (f.drivesClients === '1') {
     if (!f.insCarrier) miss.push('insurance carrier');
     if (!f.insExpires) miss.push('insurance renewal date');
@@ -785,7 +807,7 @@ ACTIONS.obSaveAdmin = function (ctx) {
   if (p.dre !== undefined && p.dre !== f.dre) p.licenseVerifiedAt = b.licenseVerified ? obNow_() : '';   // a new DRE# needs a fresh lookup
   var before = obPacketTerms_(f);
   update_('AgentFile', f, p);
-  update_('AgentFile', f, { capEffective: String(obEffectiveCap_(f.userId || f.id, Number(f.capBase) || 0).cap) });
+  update_('AgentFile', f, { capEffective: String(Number(f.capBase) || 0) });
   var changed = obPacketTerms_(f) !== before;
   audit_('ob_admin_saved', '', '', { file: f.id, planMode: f.planMode, splitPct: f.splitPct, capBase: f.capBase, referredById: f.referredById, referralTier: f.referralTier, teamId: f.teamId, effectiveDate: f.effectiveDate, termsChanged: changed });
   return { file: obOut_(f, true), referrals: obReferralSummary_(), termsChanged: changed, regenerate: changed && f.status === 'packet_sent' && !f.agentSignedAt && !!f.packetEnvelopeId };
@@ -814,9 +836,9 @@ function obApplyReferrerCap_(userId) {
   }
   var e = obEffectiveCap_(userId, base);
   var c750 = e.credits.filter(function (x) { return x.referralTier === '750'; }).length, c1500 = e.credits.filter(function (x) { return x.referralTier === '1500'; }).length;
-  var note = e.reduction ? ('Cap ' + obFmtMoney_(base) + ' − ' + obFmtMoney_(e.reduction) + ' referral credit (' + c750 + '×$750, ' + c1500 + '×$1,500)') : '';
-  saveAgentSplit_(userId, undefined, String(e.cap), note);
-  if (own) update_('AgentFile', own, { capEffective: String(e.cap), updatedAt: obNow_() });
+  var note = e.reduction ? ('Referral credit ' + obFmtMoney_(e.reduction) + ' (' + c750 + '×$750, ' + c1500 + '×$1,500)') : '';
+  saveAgentSplit_(userId, undefined, String(base), note);   // 1.13.10: cap stays as entered; referral credit goes in the notes only
+  if (own) update_('AgentFile', own, { capEffective: String(base), updatedAt: obNow_() });
   return e;
 }
 function obReferralSummary_() {
@@ -850,6 +872,17 @@ ACTIONS.obExhibitB = function (ctx) {
   if (ctx.body.pdf) out.pdf = Utilities.base64Encode(doc.getAs('application/pdf').getBytes());
   return out;
 };
+/** 1.13.10: Exhibit B Other Terms = admin notes, Referred by, and any referral cap reduction (the cap itself never changes). */
+function obOtherTerms_(f) {
+  var out = [], notes = String(f.brokerNotes || '').trim();
+  if (notes) out.push(notes);
+  return out.join('\n');
+}
+function obReferredBy_(f) {
+  var ref = '';
+  if (f.referredById) { try { ref = String(obUserName_(f.referredById) || '').trim(); } catch (e) { } }
+  return ref || String(f.agentReferral || '').trim();
+}
 function obPlanText_(f) {
   var s = Number(f.splitPct) || OB.STANDARD.splitPct;
   return { split: s + '% Agent / ' + Math.round((100 - s) * 100) / 100 + '% Brokerage', cap: obFmtMoney_(Number(f.capBase) || 0) };
@@ -861,6 +894,7 @@ function obFillExhibitB_(docId, f) {
     fail_('Exhibit B could not be filled: the Transaction Center is not authorized to edit Google Docs. Add the https://www.googleapis.com/auth/documents scope to the TC project, re-authorize it, and deploy a new version.', 'SETUP');
   }
   var body = d.getBody(), tables = body.getTables(), plan = obPlanText_(f), so = f.socials || {};
+  var rb = obReferredBy_(f); if (rb) body.replaceText('Referred by: *_{3,}', 'Referred by: ' + rb.replace(/\$/g, ''));
   var addr = [f.mailingAddress, [f.mailingCity, [f.mailingState, f.mailingZip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
   var bd = f.birthDate ? f.birthDate.slice(5, 7) + '/' + f.birthDate.slice(8, 10) + '/' + f.birthDate.slice(0, 4) : '';
   var maps = {
@@ -872,14 +906,14 @@ function obFillExhibitB_(docId, f) {
   };
   tables.forEach(function (t) {
     var head = String(t.getCell(0, 0).getText() || '').trim().toLowerCase();
-    if (/^agent name/i.test(head)) { t.getCell(0, 0).setText('Agent Name: ' + obName_(f)); return; }
+    if (/^agent name/i.test(head)) { t.getCell(0, 0).setText(obName_(f)); return; }
     if (head === 'team name' && t.getNumRows() > 1) { t.getCell(1, 0).setText(obTeamName_(f.teamId)); return; }
     if (head === 'other terms' && t.getNumRows() > 1) {
-      var extra = String(f.brokerNotes || '').trim();
+      var extra = obOtherTerms_(f);
       if (extra) {
         var cell = t.getCell(1, 0);
         var base = String(cell.getText() || '').replace(/\s+$/, '');
-        cell.setText(base + '\n\n' + extra);
+        cell.setText(base ? base + '\n\n' + extra : extra);
       }
       return;
     }
@@ -900,7 +934,7 @@ function obFillExhibitB_(docId, f) {
 
 /* One-time Exhibit B measurement. The clean PDF is the untouched template. The marker PDF writes a
  * token into each value cell so the browser can learn where to draw. Both are cached; submit does not copy a Doc. */
-var OB_EXHIBIT_MARK = { AN: 'ZQAN', TM: 'ZQTM', NT: 'ZQNT', FN: 'ZQFN', MN: 'ZQMN', LN: 'ZQLN', SX: 'ZQXS', PH: 'ZQPH', EM: 'ZQEM', BD: 'ZQBD', SH: 'ZQSH', AD: 'ZQAD', IG: 'ZQIG', TT: 'ZQTT', FB: 'ZQFB', XH: 'ZQXH', DRE: 'ZQDRE', MLS: 'ZQMLS', BRD: 'ZQBRD', EFN: 'ZQEFN', ELN: 'ZQELN', EPH: 'ZQEPH', EEM: 'ZQEEM', SP: 'ZQSP', CAP: 'ZQCAP' };
+var OB_EXHIBIT_MARK = { AN: 'ZQAN', TM: 'ZQTM', NT: 'ZQNT', FN: 'ZQFN', MN: 'ZQMN', LN: 'ZQLN', SX: 'ZQXS', PH: 'ZQPH', EM: 'ZQEM', BD: 'ZQBD', SH: 'ZQSH', AD: 'ZQAD', IG: 'ZQIG', TT: 'ZQTT', FB: 'ZQFB', XH: 'ZQXH', DRE: 'ZQDRE', MLS: 'ZQMLS', BRD: 'ZQBRD', EFN: 'ZQEFN', ELN: 'ZQELN', EPH: 'ZQEPH', EEM: 'ZQEEM', SP: 'ZQSP', CAP: 'ZQCAP', RB: 'ZQRB' };
 function obExhibitMarkMap_() {
   var M = OB_EXHIBIT_MARK;
   return {
@@ -912,13 +946,21 @@ function obExhibitMarkMap_() {
 }
 function obFillExhibitMarkers_(docId) {
   var d = DocumentApp.openById(docId), body = d.getBody(), tables = body.getTables(), maps = obExhibitMarkMap_();
+  body.replaceText('Referred by: *_{3,}', 'Referred by: ' + OB_EXHIBIT_MARK.RB);
   tables.forEach(function (t) {
     var head = String(t.getCell(0, 0).getText() || '').trim().toLowerCase();
     if (/^agent name/i.test(head)) { t.getCell(0, 0).setText(OB_EXHIBIT_MARK.AN); return; }
     if (head === 'team name' && t.getNumRows() > 1) { t.getCell(1, 0).setText(OB_EXHIBIT_MARK.TM); return; }
     if (head === 'other terms' && t.getNumRows() > 1) {
-      var cell = t.getCell(1, 0), base = String(cell.getText() || '').replace(/\s+$/, '');
-      cell.setText(base + '\n\n' + OB_EXHIBIT_MARK.NT);
+      // 1.13.11: write the token into an empty paragraph that is already in the cell (setText collapsed the cell's
+      // empty lines, so the marker copy's later pages started ~44 pt higher than the clean PDF).
+      var cell = t.getCell(1, 0), paras = [], k, lastText = -1;
+      for (k = 0; k < cell.getNumChildren(); k++) { var ch = cell.getChild(k); if (ch.getType() === DocumentApp.ElementType.PARAGRAPH) paras.push(ch.asParagraph()); }
+      for (k = 0; k < paras.length; k++) if (String(paras[k].getText() || '').trim()) lastText = k;
+      var slot = lastText < 0 ? 0 : lastText + 2;
+      if (slot < paras.length && !String(paras[slot].getText() || '').trim()) { paras[slot].setText(OB_EXHIBIT_MARK.NT); return; }
+      var base = String(cell.getText() || '').replace(/\s+$/, '');
+      cell.setText(base ? base + '\n\n' + OB_EXHIBIT_MARK.NT : OB_EXHIBIT_MARK.NT);
       return;
     }
     var m = maps[head]; if (!m) return;
@@ -939,6 +981,13 @@ function obDriveFile_(id) {
 function obEnsureExhibitKit_() {
   var p = props_(), clean = obDriveFile_(p.getProperty('OB_EXHIBIT_CLEAN_ID')), marker = obDriveFile_(p.getProperty('OB_EXHIBIT_MARKER_ID'));
   var folder = DriveApp.getFolderById(OB.AGENTS_FOLDER_ID);
+  // 1.13.10: rebuild the cached template PDFs whenever the Exhibit B Doc is edited in Drive
+  var srcTs = String(DriveApp.getFileById(OB.EXHIBIT_B_DOC_ID).getLastUpdated().getTime()) + '.m2';   // 1.13.11: '.m2' rebuilds the marker PDF once
+  if (p.getProperty('OB_EXHIBIT_SRC_TS') !== srcTs) {
+    if (clean) clean.setTrashed(true); if (marker) marker.setTrashed(true);
+    clean = null; marker = null; p.deleteProperty('OB_EXHIBIT_POS');
+    p.setProperty('OB_EXHIBIT_SRC_TS', srcTs);
+  }
   if (!clean) {
     clean = folder.createFile(DriveApp.getFileById(OB.EXHIBIT_B_DOC_ID).getAs('application/pdf').setName('Exhibit B template.pdf'));
     p.setProperty('OB_EXHIBIT_CLEAN_ID', clean.getId());
@@ -954,12 +1003,12 @@ function obEnsureExhibitKit_() {
   }
   var pos = null;
   try { pos = JSON.parse(p.getProperty('OB_EXHIBIT_POS') || 'null'); } catch (e) { pos = null; }
-  return { clean: clean, marker: marker, positions: pos };
+  return { clean: clean, marker: marker, positions: pos, srcTs: srcTs };
 }
 ACTIONS.obIntakeExhibitKit = function (ctx) {
   obFileByIntakeToken_(ctx.body.intakeToken);
   var k = obEnsureExhibitKit_();
-  var out = { positions: k.positions || null, cleanPdf: Utilities.base64Encode(k.clean.getBlob().getBytes()) };
+  var out = { positions: k.positions || null, srcTs: k.srcTs, cleanPdf: Utilities.base64Encode(k.clean.getBlob().getBytes()) };
   if (!k.positions) out.markerPdf = Utilities.base64Encode(k.marker.getBlob().getBytes());
   return out;
 };
@@ -991,13 +1040,13 @@ function obStampPayload_(f) {
   var stamp = {
     'agent.fullName': obName_(f), 'agent.firstName': f.firstName || '', 'agent.lastName': f.lastName || '', 'agent.email': f.email || '', 'agent.phone': f.phone || '',
     'agent.address': f.mailingAddress || '', 'agent.cityStateZip': addr2, 'agent.addressFull': [f.mailingAddress, addr2].filter(Boolean).join(', '),
-    'agent.dre': f.dre || '', 'agent.licenseType': f.licenseType || '', 'agent.isSalesperson': f.licenseType === 'Salesperson' ? 'X' : '', 'agent.isBroker': f.licenseType === 'Broker' ? 'X' : '',
+    'agent.dre': f.dre || '', 'agent.licenseType': f.licenseType || '', 'agent.isSalesperson': f.licenseType === 'Salesperson' ? 'X' : '', 'agent.isBroker': f.licenseType === 'Broker' ? 'X' : '', 'w9.taxClass': f.taxClass || '', 'w9.businessName': f.businessName || '',
     'agent.otherNames': f.otherNames || 'None', 'agent.mlsId': f.mlsId || '',
-    'plan.split': plan.split, 'plan.cap': plan.cap, 'agreement.date': effUs, 'broker.notes': f.brokerNotes || '',
+    'plan.split': plan.split, 'plan.cap': plan.cap, 'agreement.date': effUs, 'broker.notes': obOtherTerms_(f),
     'broker.name': OB.BROKER.name, 'broker.address': OB.BROKER.address, 'broker.cityStateZip': OB.BROKER.cityStateZip, 'broker.phone': OB.BROKER.phone,
     'broker.email': OB.BROKER.email, 'broker.dre': OB.BROKER.corpDre, 'broker.signer': OB.BROKER.signer, 'broker.signerDre': OB.BROKER.signerDre,
     'broker.association': f.board || OB.BROKER.association, 'team.name': obTeamName_(f.teamId), 'ins.baseline': OB.AUTO_INS.baseline, 'ins.propertyDamage': OB.AUTO_INS.propertyDamage,
-    'exhibit.middle': f.middleName || '', 'exhibit.suffix': f.suffix || '', 'exhibit.birth': bd, 'exhibit.shirt': f.shirtSize || '',
+    'exhibit.middle': f.middleName || '', 'exhibit.suffix': f.suffix || '', 'exhibit.birth': bd, 'exhibit.shirt': f.shirtSize || '', 'exhibit.referredBy': obReferredBy_(f),
     'exhibit.emFirst': f.emergencyFirst || '', 'exhibit.emLast': f.emergencyLast || '', 'exhibit.emPhone': f.emergencyPhone || '', 'exhibit.emEmail': f.emergencyEmail || '',
     'exhibit.ig': so.instagram || '', 'exhibit.tt': so.tiktok || '', 'exhibit.fb': so.facebook || '', 'exhibit.x': so.x || ''
   };
@@ -1025,9 +1074,9 @@ function obPacketData_(f) {
   return { file: obOut_(f, true), stamp: {
     'agent.fullName': obName_(f), 'agent.firstName': f.firstName, 'agent.lastName': f.lastName, 'agent.email': f.email, 'agent.phone': f.phone,
     'agent.address': f.mailingAddress, 'agent.cityStateZip': addr2, 'agent.addressFull': [f.mailingAddress, addr2].filter(Boolean).join(', '),
-    'agent.dre': f.dre, 'agent.licenseType': f.licenseType, 'agent.isSalesperson': f.licenseType === 'Salesperson' ? 'X' : '', 'agent.isBroker': f.licenseType === 'Broker' ? 'X' : '',
+    'agent.dre': f.dre, 'agent.licenseType': f.licenseType, 'agent.isSalesperson': f.licenseType === 'Salesperson' ? 'X' : '', 'agent.isBroker': f.licenseType === 'Broker' ? 'X' : '', 'w9.taxClass': f.taxClass || '', 'w9.businessName': f.businessName || '',
     'agent.otherNames': f.otherNames || 'None', 'agent.mlsId': f.mlsId,
-    'plan.split': plan.split, 'plan.cap': plan.cap, 'agreement.date': effUs, 'broker.notes': f.brokerNotes || '',
+    'plan.split': plan.split, 'plan.cap': plan.cap, 'agreement.date': effUs, 'broker.notes': obOtherTerms_(f),
     'broker.name': OB.BROKER.name, 'broker.address': OB.BROKER.address, 'broker.cityStateZip': OB.BROKER.cityStateZip, 'broker.phone': OB.BROKER.phone,
     'broker.email': OB.BROKER.email, 'broker.dre': OB.BROKER.corpDre, 'broker.signer': OB.BROKER.signer, 'broker.signerDre': OB.BROKER.signerDre,
     'broker.association': OB.BROKER.association, 'team.name': obTeamName_(f.teamId), 'ins.baseline': OB.AUTO_INS.baseline, 'ins.propertyDamage': OB.AUTO_INS.propertyDamage },
@@ -1142,7 +1191,7 @@ ACTIONS.obSignedHook = function (ctx) {
   }
   var cap = null;
   if (!obIsTest_(f)) {
-    if (f.userId) saveAgentSplit_(f.userId, String(f.splitPct), String(obEffectiveCap_(f.userId, f.capBase).cap), '');
+    if (f.userId) saveAgentSplit_(f.userId, String(f.splitPct), String(Number(f.capBase) || 0), '');
     if (patch.referralActive) cap = obApplyReferrerCap_(f.referredById);
   }
   audit_('ob_signed', '', '', { file: f.id, envelope: b.envelopeId, referralCredit: !!patch.referralActive, test: obIsTest_(f) });
@@ -1150,7 +1199,7 @@ ACTIONS.obSignedHook = function (ctx) {
   obSendWelcome_(fw);
   var due = Utilities.formatDate(new Date(Date.now() + OB.DRE_DUE_DAYS * 864e5), 'America/Los_Angeles', 'EEE MMM d');
   obMail_(f, (obOwner_() || {}).email || TC.OWNER_EMAIL, (obIsTest_(f) ? '[TEST] ' : '') + 'Action needed: add ' + obShortName_(f) + ' in DRE eLicensing (due ' + due + ')',
-    obMailHtml_('Packet signed – confirm the DRE affiliation', '<p>The onboarding packet for ' + obEsc_(obName_(f)) + ' (DRE# ' + obEsc_(f.dre) + ') is fully executed.</p>' +
+    obMailHtml_('Packet signed – Confirm the DRE affiliation', '<p>The onboarding packet for ' + obEsc_(obName_(f)) + ' (DRE# ' + obEsc_(f.dre) + ') is fully executed.</p>' +
       '<p>Within 5 days (10 CCR §2752): in <a href="https://secure.dre.ca.gov/elicensing/">DRE eLicensing</a>, complete the salesperson/broker-associate affiliation with ENESMA, corp DRE# ' + OB.BROKER.corpDre + '. Then mark it confirmed so the agent goes live on the website and Agent Hub.</p>' +
       obBtn_(OB.ESIGN_URL + '#/onboarding/' + f.id, 'Confirm DRE affiliation')));
   return { ok: true, referrer: cap ? { reduction: cap.reduction, cap: cap.cap } : null };
@@ -1323,7 +1372,7 @@ function obTrashFolder_(id) { if (!id) return; var fo = folderById_(id); if (fo)
  *  Drive folders (Agent Roster & Profiles/<name> or _Test, and the user's Agents home). E-Sign voids the packet first.
  *  A real agent who has signed or is active is never deleted here. The owner account is never deleted. */
 ACTIONS.obDeleteRecord = function (ctx) {
-  var f = obFile_(ctx.body.id), test = obIsTest_(f);
+  var f = obFile_(ctx.body.id), test = obIsQa_(f);
   if (!test && f.status !== 'canceled') fail_('Only a test or a canceled onboarding can be deleted.', 'FORBIDDEN');
   if (!test && (f.agentSignedAt || f.signedFileId || f.signedAt || f.status === 'active')) fail_('This record is kept: the agent signed.', 'RETENTION');
   var uid = f.userId || '', u = uid ? get_('Users', uid) : null;
@@ -1400,24 +1449,19 @@ ADMIN_ACTIONS.obDeleteRecord = true;
 ACTIONS.obSetRole = function (ctx) {
   if (!obIsOwner_(ctx)) { audit_('access_denied', '', '', { action: 'obSetRole' }); fail_('Only the broker can do that.', 'FORBIDDEN'); }
   var f = obFile_(ctx.body.id);
+  if (f.status === 'canceled' || f.status === 'terminated') fail_('This onboarding is closed.');
   var raw = (ctx.body.roles !== undefined && ctx.body.roles !== null && String(ctx.body.roles) !== '') ? ctx.body.roles : ctx.body.role;
   var desired = obSortOnboard_(raw);
   if (!desired.length) fail_('Choose a role: Agent, Team Leader, TC or Admin.');
-  var cur = obFileRoles_(f).join(',');
-  var nextPacketStaff = obPacketRole_(desired) === 'tc' || obPacketRole_(desired) === 'admin';
-  if (obIsStaff_(f) !== nextPacketStaff) fail_('Licensed agents and staff are onboarded differently. Offboard and onboard again to switch between them.');
-  if (f.status !== 'active') fail_('Change the role once the person is active.');
   var u = f.userId ? get_('Users', f.userId) : null;
   var ownerUser = obIsOwnerUser_(u);
-  if (ownerUser && obMergeLogin_(obReadUserRoles_(u), obLoginRoles_(desired)).indexOf('admin') < 0) fail_('The owner account cannot change role.', 'FORBIDDEN');
   if (desired.indexOf('admin') >= 0 && u && obReadUserRoles_(u).indexOf('admin') < 0 && !obIsOwner_(ctx)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
-  var stored = obStoreRole_(desired);
-  if (stored === obStoreRole_(obFileRoles_(f)) && (!u || obReadUserRoles_(u).join(',') === obOrderLogin_(obMergeLogin_(obReadUserRoles_(u), obLoginRoles_(desired))).join(','))) return { file: obOut_(f, true), changed: false };
-  update_('AgentFile', f, { onboardRole: stored, teamRole: desired.indexOf('team_leader') >= 0 ? 'leader' : '', updatedAt: obNow_() });
+  var cur = obFileRoles_(f).join(',');
+  update_('AgentFile', f, { onboardRole: obStoreRole_(desired), teamRole: desired.indexOf('team_leader') >= 0 ? 'leader' : '', updatedAt: obNow_() });
   if (u && !obIsTest_(f)) {
-    var roles = obMergeLogin_(ownerUser ? obReadUserRoles_(u) : [], obLoginRoles_(desired));
+    var roles = obOrderLogin_(obLoginRoles_(desired));
     if (ownerUser && roles.indexOf('admin') < 0) roles.unshift('admin');
-    if (!ownerUser && obReadUserRoles_(u).indexOf('admin') >= 0 && desired.indexOf('admin') < 0) roles = obOrderLogin_(roles.filter(function (r) { return r !== 'admin'; }));
+    if (ownerUser && obPrimaryLogin_(roles) !== 'admin') fail_('The owner account cannot change role.', 'FORBIDDEN');
     obApplyUserRoles_(u, roles, desired.indexOf('team_leader') >= 0);
     if (!ownerUser) revokeSessions_(u.id, null);
   }
@@ -1436,6 +1480,7 @@ ADMIN_ACTIONS.obSetRole = true;
   ['me', 'login', 'loginWithToken'].forEach(function (name) {
     var base = ACTIONS[name]; if (typeof base !== 'function') return;
     ACTIONS[name] = function (ctx) {
+      obApplyAccessRank_(ctx);
       var out = base(ctx);
       var u = out && out.user ? get_('Users', out.user.id) : null;
       if (u) decorate(out.user, u);
@@ -1445,9 +1490,26 @@ ADMIN_ACTIONS.obSetRole = true;
   if (typeof ACTIONS.listUsers === 'function') {
     var baseList = ACTIONS.listUsers;
     ACTIONS.listUsers = function (ctx) {
+      obApplyAccessRank_(ctx);
       var out = baseList(ctx);
       var list = Array.isArray(out) ? out : (out && out.users) || [];
       list.forEach(function (pu) { var u = pu && get_('Users', pu.id); if (u) decorate(pu, u); });
+      return out;
+    };
+  }
+  if (typeof ACTIONS.listPeople === 'function') {
+    var basePeople = ACTIONS.listPeople;
+    ACTIONS.listPeople = function (ctx) {
+      obApplyAccessRank_(ctx);
+      var out = basePeople(ctx);
+      if (!out || !out.tcs) return out;
+      var have = {};
+      out.tcs.forEach(function (t) { if (t && t.id) have[t.id] = 1; });
+      all_('Users').forEach(function (u) {
+        if (!u || u.active !== '1' || have[u.id] || obReadUserRoles_(u).indexOf('tc') < 0) return;
+        out.tcs.push({ id: u.id, name: displayName_(u), firstName: u.firstName || '', lastName: u.lastName || '', email: u.email || '' });
+        have[u.id] = 1;
+      });
       return out;
     };
   }
@@ -1457,15 +1519,14 @@ ADMIN_ACTIONS.obSetRole = true;
     var cur = obReadUserRoles_(u);
     if (want.indexOf('team_leader') >= 0 && want.indexOf('agent') < 0) want.push('agent');
     if (want.indexOf('admin') >= 0 && cur.indexOf('admin') < 0 && !obIsOwner_(ctx)) fail_('Only Enrique can make someone an admin.', 'FORBIDDEN');
-    if (obIsOwnerUser_(u)) {
-      want = obParseRoles_(obMergeLogin_(cur, obLoginRoles_(want)).concat(want.indexOf('team_leader') >= 0 ? ['team_leader'] : []));
-      if (want.indexOf('admin') < 0) fail_('The owner account cannot change role.', 'FORBIDDEN');
-    }
+    if (obIsOwnerUser_(u) && want.indexOf('admin') < 0) want.unshift('admin');
+    if (obIsOwnerUser_(u) && obPrimaryLogin_(want) !== 'admin') fail_('The owner account cannot change role.', 'FORBIDDEN');
     return obApplyUserRoles_(u, obLoginRoles_(want), want.indexOf('team_leader') >= 0);
   }
   if (typeof ACTIONS.updateUser === 'function') {
     var baseUpdate = ACTIONS.updateUser;
     ACTIONS.updateUser = function (ctx) {
+      obApplyAccessRank_(ctx);
       var b = ctx.body || {}, incoming = b.roles;
       if (incoming) delete b.roles;
       var out = baseUpdate(ctx);
@@ -1477,19 +1538,10 @@ ADMIN_ACTIONS.obSetRole = true;
       return out;
     };
   }
-  if (typeof hasRole_ === 'function') {
-    var baseHas = hasRole_;
-    hasRole_ = function (u, role) {
-      var mine = u ? obReadUserRoles_(u) : [];
-      if (mine.indexOf(role) >= 0) return true;
-      if (role === 'agent' && mine.indexOf('team_leader') >= 0) return true;
-      if (role === 'admin' && obIsOwnerUser_(u)) return true;
-      return baseHas(u, role);
-    };
-  }
   if (typeof ACTIONS.createUser === 'function') {
     var baseCreate = ACTIONS.createUser;
     ACTIONS.createUser = function (ctx) {
+      obApplyAccessRank_(ctx);
       var b = ctx.body || {}, incoming = b.roles;
       if (incoming) delete b.roles;
       var out = baseCreate(ctx);
@@ -1503,6 +1555,24 @@ ADMIN_ACTIONS.obSetRole = true;
       return out;
     };
   }
+  if (typeof hasRole_ === 'function') {
+    var baseHas = hasRole_;
+    hasRole_ = function (u, role) {
+      var mine = u ? obReadUserRoles_(u) : [];
+      if (role === 'agent' && (mine.indexOf('agent') >= 0 || mine.indexOf('team_leader') >= 0)) return true;
+      if (role === 'tc' && mine.indexOf('tc') >= 0) return true;
+      if (role === 'admin' && (mine.indexOf('admin') >= 0 || obIsOwnerUser_(u))) return true;
+      if (role === 'team_leader' && mine.indexOf('team_leader') >= 0) return true;
+      return baseHas(u, role);
+    };
+  }
+  Object.keys(ACTIONS).forEach(function (name) {
+    var base = ACTIONS[name];
+    if (typeof base !== 'function' || base.__obRank) return;
+    var wrapped = function (ctx) { obApplyAccessRank_(ctx); return base(ctx); };
+    wrapped.__obRank = true;
+    ACTIONS[name] = wrapped;
+  });
 })();
 
 /* ------------------------------ profile editor (Agent Hub, every signed-in agent) ------------------------------ */

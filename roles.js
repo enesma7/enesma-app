@@ -66,6 +66,14 @@
     var p = packetRole(roles);
     return p === 'tc' || p === 'admin';
   }
+  /* Highest login role when two roles conflict: admin, then team leader, then agent, then TC. */
+  function primaryLogin(roles) {
+    var r = parseRoles(roles);
+    if (r.indexOf('admin') >= 0) return 'admin';
+    if (r.indexOf('team_leader') >= 0 || r.indexOf('agent') >= 0) return 'agent';
+    if (r.indexOf('tc') >= 0) return 'tc';
+    return 'agent';
+  }
   function roleLabel(roles) {
     var list = sortOnboard(roles);
     if (!list.length) return 'Agent';
@@ -111,7 +119,7 @@
 
   var api = {
     parseRoles: parseRoles, sortOnboard: sortOnboard, readUserRoles: readUserRoles, loginRoles: loginRoles,
-    orderLogin: orderLogin, mergeLogin: mergeLogin, packetRole: packetRole, packetStaff: packetStaff,
+    orderLogin: orderLogin, mergeLogin: mergeLogin, packetRole: packetRole, packetStaff: packetStaff, primaryLogin: primaryLogin,
     roleLabel: roleLabel, rosterSections: rosterSections, planStart: planStart, listedUnder: listedUnder, isOwner: isOwner
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

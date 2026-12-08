@@ -106,7 +106,14 @@ const tc = fs.readFileSync(path.join(__dirname, 'transactions/onboarding-backend
 const start = tc.indexOf('/* ROLE_COMBINE_START */');
 const end = tc.indexOf('/* ROLE_COMBINE_END */');
 assert(start > 0 && end > start, 'role helpers are in the Transaction Center onboarding file');
-const gas = new Function(tc.slice(start, end) + '\nreturn { obParseRoles_: obParseRoles_, obPlanStart_: obPlanStart_, obRosterSections_: obRosterSections_, obReadUserRoles_: obReadUserRoles_, obPacketRole_: obPacketRole_ };')();
+const gas = new Function(tc.slice(start, end) + '\nreturn { obParseRoles_: obParseRoles_, obPlanStart_: obPlanStart_, obRosterSections_: obRosterSections_, obReadUserRoles_: obReadUserRoles_, obPacketRole_: obPacketRole_, obPrimaryLogin_: obPrimaryLogin_ };')();
+assert.strictEqual(R.primaryLogin(['admin', 'tc']), 'admin');
+assert.strictEqual(R.primaryLogin(['team_leader', 'tc']), 'agent');
+assert.strictEqual(R.primaryLogin(['agent', 'tc']), 'agent');
+assert.strictEqual(R.primaryLogin(['tc']), 'tc');
+assert.ok(R.readUserRoles({ role: 'admin', roles: 'admin,agent,tc', owner: '1' }).indexOf('tc') >= 0);
+assert.strictEqual(gas.obPrimaryLogin_(['admin', 'team_leader', 'agent', 'tc']), 'admin');
+assert.strictEqual(gas.obPrimaryLogin_(['agent', 'tc']), 'agent');
 same(gas.obPlanStart_(owner, ['agent'], false), self);
 same(gas.obPlanStart_(null, ['agent', 'tc'], false).roles, ['agent', 'tc']);
 same(gas.obPlanStart_(null, ['agent', 'admin'], false).roles, ['admin', 'agent']);
