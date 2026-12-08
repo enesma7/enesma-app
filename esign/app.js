@@ -789,7 +789,7 @@
     return fetch('https://api.ipify.org?format=json', { signal: ctl && ctl.signal, credentials: 'omit', cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { clearTimeout(t); return String(j.ip || ''); }).catch(function () { return ''; });
   }
   ROUTES.sign = function (r) {
-    var token = r.arg, ip = '', X = null, vals = {}, adopted = { signature: '', initials: '' };
+    var token = r.arg, ip = '', X = null, vals = {}, appliedAt = {}, adopted = { signature: '', initials: '' };
     loading('Opening your documents…');
     var ipPromise = clientIp().then(function (v) { ip = v || ''; return ip; });
     function noteView() {
@@ -852,7 +852,7 @@
       }).catch(function (e) { pagesEl.appendChild(errBox('Could not open the document: ' + e.message)); });
       function need(f) { return isReq(f); }
       function fieldHint(f) { if (f.w && f.w < 0.12) return ''; var l = String(f.label || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim(); return l || (f.type !== 'text' ? FT[f.type][0] : ''); }
-      function filled(f) { if (f.type === 'signature' || f.type === 'initials') return !!adopted[f.type] && (need(f) || !!vals[f.id]); if (f.type === 'date' || f.type === 'name' || f.type === 'email') return true; if (f.type === 'checkbox') return !!vals[f.id]; return !!String(vals[f.id] || '').trim(); }
+      function filled(f) { if (f.type === 'signature' || f.type === 'initials') return !!adopted[f.type] && !!vals[f.id]; if (f.type === 'date' || f.type === 'name' || f.type === 'email') return true; if (f.type === 'checkbox') return !!vals[f.id]; return !!String(vals[f.id] || '').trim(); }
       function paint(el) {
         var f = el._f; clear(el); el.className = 'sfld ' + (filled(f) ? 'done' : need(f) ? 'need' : 'opt');
         if (f.type === 'signature' || f.type === 'initials') {
@@ -869,17 +869,28 @@
       // Mouse / tap anywhere on a field acts on it (not only keyboard).
       function tapField(el, e) {
         var f = el._f; els.forEach(function (x) { x.classList.remove('cur'); });
-        if (f.type === 'signature' || f.type === 'initials') { e.preventDefault(); if (adopted[f.type] && !need(f) && !vals[f.id]) { vals[f.id] = '1'; paint(el); update(); } else adopt(f.type, f); }
+        if (f.type === 'signature' || f.type === 'initials') { e.preventDefault(); if (adopted[f.type] && !vals[f.id]) applyMark(f, el); else adopt(f.type, f); }
         else if (f.type === 'checkbox') { if (e.target.tagName === 'INPUT') return; vals[f.id] = !vals[f.id]; paint(el); update(); }
         else { var i = el.querySelector('input'); if (i && e.target !== i) i.focus(); }
       }
+      // A signature or initials field is applied only when the signer taps that field. Adopting a mark (once per kind)
+      // applies it to the tapped field only; every other field of that kind stays empty until it is tapped.
+      function applyMark(f, el) {
+        vals[f.id] = '1'; if (!appliedAt[f.id]) appliedAt[f.id] = new Date().toISOString();
+        els.forEach(function (x) { x.classList.remove('cur'); });
+        paint(el); update();
+      }
       function adopt(kind, f0) {
-        signaturePad(kind, X.signer.name, function (png) { adopted[kind] = png; if (f0 && !need(f0)) vals[f0.id] = '1'; els.forEach(function (el) { if (el._f.type === kind) paint(el); }); update(); });
+        signaturePad(kind, X.signer.name, function (png) {
+          adopted[kind] = png;
+          els.forEach(function (el) { if (el._f.type === kind) { if (f0 && el._f === f0) applyMark(f0, el); else paint(el); } });
+          update();
+        });
       }
       function finish() {
         if (todo().length) return nextField();
         busy(fin, true, 'Signing…');
-        api('signSubmit', { token: token, values: vals, signature: adopted.signature, initials: adopted.initials, consent: true, after: true, ip: ip, userAgent: navigator.userAgent.slice(0, 250) })
+        api('signSubmit', { token: token, values: vals, applied: appliedAt, signature: adopted.signature, initials: adopted.initials, consent: true, after: true, ip: ip, userAgent: navigator.userAgent.slice(0, 250) })
           .then(function (d) {
             if (d && d.after) api('obSignAfter', { token: token }).catch(function () { });   // next signer's invite etc.; the server also sweeps it
             $app.className = ''; doneView(true, d.allSigned);
