@@ -50,7 +50,7 @@
  *         downloads through signDownload) for at most 30 days. completedLink_ deletes the token it replaces.
  *         signSubmit, signConsent, signDecline, and signDownload stay here.
  */
-ES.VERSION = '1.7.27';   // user-record role listing on top of 1.7.24 (deployment version 41). invite-link Submit arms the server send through E-Sign (obIntakeArm, sent with keepalive at the Submit tap; the save itself goes straight to the TC) and one capped every-minute worker (obTick) turns it into the queued send; finalize of a fully signed packet runs only in a trigger (re-armed at the last signature), never inside a web request. 1.7.23: packet send queued on the server at intake Submit (a closed tab no longer loses it; 1 s + 2 min triggers, 15-min safety); obSignAfter finalizes a fully signed onboarding packet at once (the one-off trigger stays as fallback). 1.7.22: certificate Sender row / signer-page sender / void email say ENESMA Realty for onboarding packets; every required signature/initials field must carry its own tap time (not only a value). 1.7.21: packet emails: recognize the packet before OB_ENV_ is written; completion heading set before the email body is built;   // ICA ¶16F initials required; completion email heading "Completed"; signatures/initials only where the signer tapped (server checks every required one; per-field apply times audited); completion emails sent as ENESMA Realty. 1.7.19: Signer-page ERSD simplified to four sentences (ERSD-1.1; no phone/email, no paper-copy/withdrawal/hardware sections). Code.gs is not edited: this file reassigns disclosureText_ and ES.DISCLOSURE_VERSION.
+ES.VERSION = '1.7.28';   // one user-record card per person on top of 1.7.24 (deployment version 41). invite-link Submit arms the server send through E-Sign (obIntakeArm, sent with keepalive at the Submit tap; the save itself goes straight to the TC) and one capped every-minute worker (obTick) turns it into the queued send; finalize of a fully signed packet runs only in a trigger (re-armed at the last signature), never inside a web request. 1.7.23: packet send queued on the server at intake Submit (a closed tab no longer loses it; 1 s + 2 min triggers, 15-min safety); obSignAfter finalizes a fully signed onboarding packet at once (the one-off trigger stays as fallback). 1.7.22: certificate Sender row / signer-page sender / void email say ENESMA Realty for onboarding packets; every required signature/initials field must carry its own tap time (not only a value). 1.7.21: packet emails: recognize the packet before OB_ENV_ is written; completion heading set before the email body is built;   // ICA ¶16F initials required; completion email heading "Completed"; signatures/initials only where the signer tapped (server checks every required one; per-field apply times audited); completion emails sent as ENESMA Realty. 1.7.19: Signer-page ERSD simplified to four sentences (ERSD-1.1; no phone/email, no paper-copy/withdrawal/hardware sections). Code.gs is not edited: this file reassigns disclosureText_ and ES.DISCLOSURE_VERSION.
 // 1.7.18: W-9 SSN = three fields on the printed box groups; Exhibit B Sign here/date end 1 pt above the signature line. 1.7.17: Referral Addendum stamps anchored to the clean PDF; W-9 EIN fields fit the printed boxes. 1.7.16: agent signUrl is the order-1 recipient token, stored in the Worker before it is returned
 // 1.7.13 · Warm race fix: an edit made while an older warm build is running starts its own build (it used to get
 //          'building' and nothing ever built the final intake, so Submit rebuilt everything: ~58 s on t5).
@@ -133,7 +133,8 @@ ACTIONS.ob = function (ctx) {
     if (pf.packetEnvelopeId) obDeletePacketForce_(pf.packetEnvelopeId, 'Onboarding record deleted', ctx.user);
     obClearPrep_(line_(payload.id, 40));
     obForgetFile_(line_(payload.id, 40));
-    CTX._obDelUserId = (!pf.isTest && pf.userId && !pf.owner && !pf.linkedExisting) ? pf.userId : '';
+    var keepLogin = !!pf.linkedExisting && (pf.loginWasActive === true || pf.loginWasActive === '1');
+    CTX._obDelUserId = (!pf.isTest && pf.userId && !pf.owner && !keepLogin) ? pf.userId : '';
   }
   if (op === 'obResend') return obResend_(ctx, line_(payload.id, 40));   // 1.7.13
   var res = tcCall_(payload);
@@ -2478,7 +2479,8 @@ ACTIONS.agentRecords = function (ctx) {
   var ids = obRecordIds_(), files = obTcFiles_(), today = obYmd_(new Date()), groups = {}, order = [];
   all_('Envelopes').forEach(function (e) {
     if (e.deletedAt || !Object.prototype.hasOwnProperty.call(ids, e.id)) return;
-    var fid = ids[e.id] || '', f = files && files[fid] ? files[fid] : null, key = fid || e.id;
+    var fid = ids[e.id] || '', f = files && files[fid] ? files[fid] : null;
+    var key = (f && f.userId) ? ('user:' + f.userId) : ((f && f.email) ? ('em:' + String(f.email).toLowerCase()) : (fid || e.id));
     var recs = recipientsOf_(e.id), who = recs.filter(function (r) { return r.roleLabel === ES.OB_AGENT_ROLE; })[0] || recs[0] || {};
     var signed = obPacketSigned_(e);
     if (!groups[key]) {
@@ -2487,6 +2489,14 @@ ACTIONS.agentRecords = function (ctx) {
       groups[key] = { fileId: fid, userId: f ? (f.userId || '') : '', role: fileRoles[0] || '', roles: fileRoles, roleLabel: obJoinRoles_(fileRoles), name: f ? f.name : (who.name || 'Unknown agent'), email: f ? f.email : (who.email || ''), dre: f ? (f.dre || '') : '', isTest: !!(f && f.isTest),
         agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
       order.push(key);
+    } else {
+      var rt2 = obRetention_(f, e, today), better = { Active: 0, Onboarding: 1, Offboarding: 2, Left: 3, Canceled: 4, Unknown: 5 };
+      var curRank = better[groups[key].agentStatus] == null ? 5 : better[groups[key].agentStatus];
+      var nxtRank = better[rt2.agentStatus] == null ? 5 : better[rt2.agentStatus];
+      if (nxtRank < curRank) {
+        groups[key].agentStatus = rt2.agentStatus; groups[key].leftAt = rt2.leftAt; groups[key].keepUntil = rt2.keepUntil;
+        groups[key].locked = rt2.locked; groups[key].eligible = rt2.eligible; if (fid) groups[key].fileId = fid;
+      }
     }
     var g = groups[key];
     var kind = /offboard/i.test(e.name) ? 'Offboarding' : 'Onboarding';
@@ -2497,11 +2507,13 @@ ACTIONS.agentRecords = function (ctx) {
   });
   // TC / Admin have no packet but are still agent records (kept 3 years after they leave)
   if (files) Object.keys(files).forEach(function (k) {
-    var f = files[k]; if (!f.staff || groups[k]) return;
+    var f = files[k]; if (!f.staff) return;
+    var key = f.userId ? ('user:' + f.userId) : ((f.email) ? ('em:' + String(f.email).toLowerCase()) : k);
+    if (groups[key] || groups[k]) return;
     var rt = obRetention_(f, null, today);
     var staffRoles = obRecordRoles_(f);
-    groups[k] = { fileId: k, userId: f.userId || '', role: f.role, roles: staffRoles, roleLabel: obJoinRoles_(staffRoles), name: f.name, email: f.email, dre: f.dre || '', isTest: !!f.isTest, agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
-    order.push(k);
+    groups[key] = { fileId: k, userId: f.userId || '', role: f.role, roles: staffRoles, roleLabel: obJoinRoles_(staffRoles), name: f.name, email: f.email, dre: f.dre || '', isTest: !!f.isTest, agentStatus: rt.agentStatus, leftAt: rt.leftAt, keepUntil: rt.keepUntil, locked: rt.locked, eligible: rt.eligible, envelopes: [] };
+    order.push(key);
   });
   var directory = (CTX && CTX.obDirectory) || [], usedAdmin = {};
   order.forEach(function (id) {

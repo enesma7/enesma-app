@@ -92,6 +92,16 @@ assert.strictEqual(again.createUser, false);
 assert.strictEqual(again.keptAdmin, true);
 same(again.onboardRoles, ['agent', 'team_leader']);
 
+const former = { id: 'U-OLD', role: 'agent', roles: 'agent,team_leader', active: '' };
+const rehire = R.planStart(former, ['agent'], false);
+same(rehire.roles, ['agent']);
+assert.strictEqual(rehire.teamRole, '');
+assert.strictEqual(rehire.createUser, false);
+const rehireLead = R.planStart(former, ['team_leader'], false);
+assert.strictEqual(rehireLead.teamRole, 'leader');
+same(rehireLead.roles, ['agent']);
+same(R.planStart({ id: 'U2', role: 'agent', roles: 'agent', active: '1' }, ['tc'], false).roles, ['agent', 'tc']);
+
 const testPlan = R.planStart(owner, ['agent'], true);
 assert.strictEqual(testPlan.test, true);
 assert.strictEqual(testPlan.createUser, false);
@@ -121,7 +131,13 @@ assert(!tc.includes('leaderId: members[0]'), 'removing Team Leader does not hand
 assert(!tc.includes('obSyncTeamLeader_'), 'team changes are not tied to every role write');
 assert(tc.includes('Reassign their team in Teams before removing Team Leader.'), 'a live team stays with its leader');
 assert(tc.includes('user: who'), 'team writes record the person who made the change');
-assert(/if \(su && su\.active !== '1'\) update_\('Users', su, \{ active: '1' \}\);/.test(tc), 'a completed licensee onboarding turns the login back on');
+assert(/if \(su && su\.active !== '1'\) \{ update_\('Users', su, \{ active: '1' \}\); su\.active = '1'; turnedOn = true; \}/.test(tc), 'a completed licensee onboarding turns the login back on before the team is created');
+var confirmAt = tc.indexOf('ACTIONS.obConfirmDre'), ensureAt = tc.indexOf('obEnsureTeamLeader_(f.userId', confirmAt);
+assert(confirmAt > 0 && ensureAt > confirmAt && tc.indexOf("active: '1'", confirmAt) < ensureAt, 'the login is active before Team Leader confirm creates a team');
+assert(tc.includes('loginWasActive'), 'a rehire records whether the login was already active');
+assert(tc.includes('obDisableRehire_'), 'a disabled login is disabled again when that onboarding ends');
+assert(tc.includes('obFlagLedTeams_'), 'offboarding flags a team for reassignment');
+assert(!tc.includes('leaderId: members[0]'), 'offboarding does not promote another member');
 assert.deepStrictEqual(R.rosterSections({ roles: [], role: 'agent' }), []);
 assert.strictEqual(R.primaryLogin(['admin', 'tc']), 'admin');
 assert.strictEqual(R.primaryLogin(['team_leader', 'tc']), 'agent');
@@ -131,6 +147,8 @@ assert.ok(R.readUserRoles({ role: 'admin', roles: 'admin,agent,tc', owner: '1' }
 assert.strictEqual(gas.obPrimaryLogin_(['admin', 'team_leader', 'agent', 'tc']), 'admin');
 assert.strictEqual(gas.obPrimaryLogin_(['agent', 'tc']), 'agent');
 same(gas.obPlanStart_(owner, ['agent'], false), self);
+same(gas.obPlanStart_(former, ['agent'], false).roles, ['agent']);
+assert.strictEqual(gas.obPlanStart_(former, ['team_leader'], false).teamRole, 'leader');
 same(gas.obPlanStart_(null, ['agent', 'tc'], false).roles, ['agent', 'tc']);
 same(gas.obPlanStart_(null, ['agent', 'admin'], false).roles, ['admin', 'agent']);
 same(gas.obRosterSections_({ roles: ['agent', 'team_leader'] }), ['agent', 'team']);

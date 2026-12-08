@@ -105,9 +105,10 @@
       return { test: true, createUser: false, linkUserId: '', roles: orderLogin(loginRoles(want)), packet: packet, staff: staff, teamRole: teamRole, onboardRoles: want.slice(), keptAdmin: false, keptOwner: false, disableUntilSign: false };
     }
     if (existing) {
-      var cur = readUserRoles(existing);
-      var hadAdmin = cur.indexOf('admin') >= 0;
       var owner = isOwner(existing);
+      var rehire = existing.active !== '1' && !owner;
+      var cur = rehire ? [] : readUserRoles(existing);
+      var hadAdmin = cur.indexOf('admin') >= 0;
       if (owner && !hadAdmin) { cur = cur.slice(); cur.unshift('admin'); hadAdmin = true; }
       var roles = mergeLogin(cur, loginRoles(want));
       if (hadAdmin && roles.indexOf('admin') < 0) roles.unshift('admin');
