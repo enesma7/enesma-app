@@ -98,6 +98,12 @@
         return j.data;
       });
   }
+  /** Fire-and-forget POST that survives the tab closing (keepalive). The response is not read. */
+  function beacon(action, params) {
+    var body = Object.assign({ action: action }, params || {});
+    try { return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), keepalive: true, mode: 'no-cors', credentials: 'omit', cache: 'no-store', redirect: 'follow' }).then(function () { }, function () { }); }
+    catch (e) { return Promise.resolve(); }
+  }
   /** One GET to the sign store. Apps Script is not on this path. Consent and submit still use api(). */
   function signOpen(token) {
     if (!SIGN) return Promise.reject(Object.assign(new Error('E-Sign is coming soon.'), { code: 'SETUP' }));
@@ -892,7 +898,7 @@
         busy(fin, true, 'Signing…');
         api('signSubmit', { token: token, values: vals, applied: appliedAt, signature: adopted.signature, initials: adopted.initials, consent: true, after: true, ip: ip, userAgent: navigator.userAgent.slice(0, 250) })
           .then(function (d) {
-            if (d && d.after) api('obSignAfter', { token: token }).catch(function () { });   // next signer's invite etc.; the server also sweeps it
+            if (d && d.after) beacon('obSignAfter', { token: token });   // next signer's invite etc.; the server also sweeps it
             $app.className = ''; doneView(true, d.allSigned);
           }).catch(function (e) { busy(fin, false); toast(e.message); });
       }
@@ -1192,7 +1198,7 @@
     }).catch(function () { next(); });
   }
   /* ---------- onboarding module hook (onboarding.js loads first and defines window.ES_ONB) ---------- */
-  window.ESAPP = { h: h, add: add, clear: clear, api: api, S: S, toast: toast, loading: loading, fatal: fatal, busy: busy, errBox: errBox, openModal: openModal, closeModal: closeModal,
+  window.ESAPP = { h: h, add: add, clear: clear, api: api, beacon: beacon, S: S, toast: toast, loading: loading, fatal: fatal, busy: busy, errBox: errBox, openModal: openModal, closeModal: closeModal,
     ROUTES: ROUTES, go: go, fmt: fmt, badge: badge, downloadPdf: downloadPdf, isAdmin: isAdmin, isIntakeTok: isIntakeTok, testBar: testBar, b64FromBytes: b64FromBytes, bytesFromB64: bytesFromB64, readFile: readFile, $app: $app };
   if (typeof window.ES_ONB === 'function') { try { window.ES_ONB(window.ESAPP); } catch (e) { console.error(e); } }
   if (typeof window.ES_REC === 'function') { try { window.ES_REC(window.ESAPP); } catch (e) { console.error(e); } }

@@ -476,6 +476,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         if (submit && !I.taxClass.value) { err.appendChild(errBox('Choose your tax classification.')); return; }
         if (submit && I.taxClass.value !== 'individual' && !I.businessName.value.trim()) { err.appendChild(errBox('Enter your business name.')); return; }
         busy(b, true, submit ? 'Submitting…' : 'Saving…');
+        if (submit && intakeToken && A.beacon) A.beacon('obIntakeArm', { intakeToken: intakeToken });
         var saveP = intakeToken ? intakeApi('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
         saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
       }
@@ -497,7 +498,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         if (packetWatch) { $app.removeEventListener('input', packetWatch); $app.removeEventListener('change', packetWatch); packetWatch = null; }
         // Async (invite link, admin record link, signed-in agent): the server builds the packet and emails both signers. No wait here.
         $app.appendChild(h('div', { class: 'done-hero obdone', 'data-k': 'intake-thanks' }, h('h1', null, 'Thank you!'), h('p', { class: 'sub' }, 'Your onboarding documents will be sent to your inbox to e-sign.')));
-        var sendNow = function () { return intakeToken ? A.api('obIntakeSend', { intakeToken: intakeToken }) : A.api('obPacketSend', { id: f.id }); };
+        var sendNow = function () { return intakeToken ? (A.beacon ? A.beacon('obIntakeSend', { intakeToken: intakeToken }) : A.api('obIntakeSend', { intakeToken: intakeToken })) : A.api('obPacketSend', { id: f.id }); };
         (warmSave ? warmSave.then(sendNow, sendNow) : sendNow()).catch(function () { });
       }
       var sv = h('button', { class: 'btn plain', type: 'button', disabled: locked, onclick: function () { save(false, sv); } }, 'Save draft');
