@@ -558,3 +558,40 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     }
   };
 })();
+
+/* W-9 SSN / EIN comb on the signing page: digit i centered in printed box i. Digits only, maxlength = digit count. */
+(function () {
+  'use strict';
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+  var COMB = { '(SSN first 3 digits)': 3, '(SSN middle 2 digits)': 2, '(SSN last 4 digits)': 4, '(EIN first 2 digits)': 2, '(EIN last 7 digits)': 7 };
+  var MONO = '"Courier New",Courier,monospace';
+  var cv = null;
+  function digitWidth(font) { if (!cv) cv = document.createElement('canvas'); var g = cv.getContext('2d'); g.font = font; return g.measureText('0').width; }
+  function layout(inp) {
+    var n = inp._obComb, w = inp.clientWidth; if (!w) return;
+    var slot = w / n, fs = inp.clientHeight * 0.62;
+    inp.style.fontSize = fs + 'px';
+    var dw = digitWidth(fs + 'px ' + MONO);
+    if (dw > slot * 0.9) { fs = fs * slot * 0.9 / dw; inp.style.fontSize = fs + 'px'; dw = digitWidth(fs + 'px ' + MONO); }
+    inp.style.paddingLeft = Math.max(0, (slot - dw) / 2) + 'px';
+    inp.style.letterSpacing = Math.max(0, slot - dw) + 'px';
+  }
+  function clean(inp) {
+    var n = inp._obComb, v = String(inp.value || '').replace(/\D/g, '').slice(0, n);
+    if (v !== inp.value) { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  function setup(inp) {
+    var n = COMB[inp.getAttribute('aria-label') || '']; if (!n || inp._obComb) return;
+    inp._obComb = n;
+    inp.setAttribute('maxlength', String(n)); inp.setAttribute('inputmode', 'numeric'); inp.setAttribute('pattern', '[0-9]*');
+    inp.style.fontFamily = MONO; inp.style.padding = '0'; inp.style.textAlign = 'left'; inp.style.boxSizing = 'border-box';
+    inp.addEventListener('input', function () { clean(inp); });
+    if (typeof ResizeObserver !== 'undefined') { var ro = new ResizeObserver(function () { layout(inp); }); ro.observe(inp); }
+    layout(inp); clean(inp);
+  }
+  function scan(root) { (root || document).querySelectorAll('.sfld input[type=text]').forEach(setup); }
+  new MutationObserver(function (muts) {
+    muts.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (nd) { if (nd.nodeType !== 1) return; if (nd.matches && nd.matches('.sfld input[type=text]')) setup(nd); if (nd.querySelectorAll) scan(nd); }); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  scan(document);
+})();
