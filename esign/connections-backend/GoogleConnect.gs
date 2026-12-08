@@ -184,7 +184,8 @@ function gcUpsert_(userId, raw) {
   var url = 'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(ev.id) + '?sendUpdates=none';
   var patch = gcFetch_(url, 'patch', token, gcEventBody_(ev, false));
   if (patch.code === 404 || patch.code === 410) {
-    var created = gcEventBody_(ev, true); created.id = ev.id;
+    // events.insert rejects a body that sets both id and iCalUID. Keep the custom id so later patch and delete find this event.
+    var created = gcEventBody_(ev, false); created.id = ev.id;
     var ins = gcFetch_('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', 'post', token, created);
     if (ins.code === 409) patch = gcFetch_(url, 'patch', token, gcEventBody_(ev, false));
     else return { ok: ins.code >= 200 && ins.code < 300, email: rec.email || '', id: ev.id };
