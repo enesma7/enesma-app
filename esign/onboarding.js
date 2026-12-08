@@ -340,10 +340,10 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         if (!confirm('Cancel this onboarding? ' + (f.isTest ? '' : 'Their new login is disabled and any packet out for signature is voided.'))) return;
         busy(e.target, true); ob('obCancel', { id: f.id }).then(function () { reload(f.id); }).catch(function (er) { busy(e.target, false); toast(er.message); });
       } }, 'Cancel onboarding'));
-      if (f.isTest || (f.status === 'canceled' && !f.agentSignedAt)) b.push(h('button', { class: 'btn red', type: 'button', onclick: function (e) {
-        if (!confirm('Delete this ' + (f.isTest ? 'TEST ' : '') + 'onboarding, its packet and its files?')) return;
+      if (f.isTest || f.qa || (f.status === 'canceled' && !f.agentSignedAt)) b.push(h('button', { class: 'btn red', type: 'button', onclick: function (e) {
+        if (!confirm('Delete this ' + ((f.isTest || f.qa) ? 'TEST ' : '') + 'onboarding, its packet and its files?')) return;
         busy(e.target, true); ob('obDeleteRecord', { id: f.id }).then(function () { toast('Deleted.'); A.go('#/onboarding'); }).catch(function (er) { busy(e.target, false); toast(er.message); });
-      } }, f.isTest ? 'Delete test record' : 'Delete record'));
+      } }, (f.isTest || f.qa) ? 'Delete test record' : 'Delete record'));
       return b.length ? h('div', { class: 'toolbar obdanger' }, b) : null;
     }
 
@@ -447,6 +447,10 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       I.suffix = suffixSelect(f.suffix, locked);
       I.licenseType = h('select', { disabled: locked }, ['', 'Salesperson', 'Broker'].map(function (v) { return h('option', { value: v, selected: f.licenseType === v }, v || 'Choose…'); }));
       I.shirtSize = h('select', { disabled: locked }, ['', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'].map(function (v) { return h('option', { value: v, selected: f.shirtSize === v }, v || 'Choose…'); }));
+      I.taxClass = h('select', { disabled: locked }, [['', 'Choose…'], ['individual', 'Individual / sole proprietor'], ['llc_c', 'LLC – taxed as C corporation'], ['llc_s', 'LLC – taxed as S corporation'], ['llc_p', 'LLC – taxed as partnership'], ['s_corp', 'S corporation'], ['c_corp', 'C corporation']].map(function (o) { return h('option', { value: o[0], selected: f.taxClass === o[0] }, o[1]); }));
+      I.businessName = inp(f.businessName, { disabled: locked, maxlength: 150 });
+      var bizBox = h('div', { class: (f.taxClass && f.taxClass !== 'individual') ? '' : 'hidden' }, fld('Business name (as shown on your tax return)', I.businessName));
+      I.taxClass.onchange = function () { bizBox.classList.toggle('hidden', !I.taxClass.value || I.taxClass.value === 'individual'); };
       var S2 = {}; ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtube', 'zillow', 'website'].forEach(function (k) { S2[k] = inp(so[k] || '', { disabled: locked, maxlength: 300, placeholder: k === 'website' ? 'https://' : '@handle or link' }); });
       var drive = { v: !!f.drivesClients };
       var yes = h('input', { type: 'radio', name: 'drv', checked: drive.v, disabled: locked }), no = h('input', { type: 'radio', name: 'drv', checked: !drive.v && !!f.intakeSubmittedAt, disabled: locked });
@@ -469,6 +473,8 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       }
       function save(submit, b) {
         clear(err); if (submit && !yes.checked && !no.checked) { err.appendChild(errBox('Answer the vehicle question.')); return; }
+        if (submit && !I.taxClass.value) { err.appendChild(errBox('Choose your tax classification.')); return; }
+        if (submit && I.taxClass.value !== 'individual' && !I.businessName.value.trim()) { err.appendChild(errBox('Enter your business name.')); return; }
         busy(b, true, submit ? 'Submitting…' : 'Saving…');
         var saveP = intakeToken ? intakeApi('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
         saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
@@ -506,6 +512,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         section('License & MLS', null, h('div', null, h('div', { class: 'row2' }, f.dre ? fld('DRE license #', inp(f.dre, { disabled: true, 'data-k': 'dre-ro' }), 'Entered by your broker. Wrong number? Tell the broker.') : t('dre', 'DRE license #', { inputmode: 'numeric', maxlength: 10 }), fld('License type', I.licenseType)),
           h('div', { class: 'row2' }, t('licenseExp', 'License expiration', { type: 'date' }), t('mlsId', 'MLS ID')),
           h('div', { class: 'row2' }, t('board', 'Board / Association of REALTORS®'), t('otherNames', 'Other names used (ICA ¶2)')))),
+        section('Tax information (IRS W-9)', null, h('div', null, h('div', { class: 'row2' }, fld('Tax classification', I.taxClass), h('div')), bizBox)),
         !f.referredById ? section('Who referred you? (optional)', null, h('div', { class: 'obrefq' }, t('agentReferral', 'Referred by', { maxlength: 120, placeholder: 'Name (optional)' }))) : null,
         section('Emergency contact', null, h('div', null, h('div', { class: 'row2' }, t('emergencyFirst', 'First name'), t('emergencyLast', 'Last name')), h('div', { class: 'row3' }, t('emergencyRelation', 'Relationship'), t('emergencyPhone', 'Phone', { type: 'tel' }), t('emergencyEmail', 'Email', { type: 'email' })))),
         section('Vehicle & auto insurance', null, h('div', null, h('p', null, h('b', null, 'Will you drive clients or display branded material on your vehicle?')),
