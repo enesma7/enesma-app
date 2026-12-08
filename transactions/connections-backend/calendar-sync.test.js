@@ -1,6 +1,7 @@
 /* CRM follow-ups sync to the connected Google account's primary calendar.
  * Run: node transactions/connections-backend/calendar-sync.test.js
  * Covers create, update, done, reopen, delete, existing follow-ups, no duplicates, and no client phone numbers.
+ * A create after a missing event fails when the insert body has both id and iCalUID, and succeeds with the custom id and no iCalUID.
  */
 'use strict';
 var assert = require('assert');
@@ -68,7 +69,7 @@ function makeCache() {
 
 var bridge = { tc: null };
 var E = {
-  console: console, bridge: bridge, calendars: {}, bearers: [], urls: [], failPatch: 0, revoked: [],
+  console: console, bridge: bridge, calendars: {}, bearers: [], urls: [], inserts: [], failPatch: 0, revoked: [],
   ACTIONS: {}, PUBLIC_ACTIONS: {}, READ_ACTIONS: {},
   Utilities: makeUtilities(),
   CacheService: { getScriptCache: function () { return E.cache; } }
@@ -123,6 +124,9 @@ vm.runInContext([
   '  }',
   '  if (method === "post" && /\\/events\\?/.test(url)) {',
   '    var created = JSON.parse(opt.payload);',
+  '    inserts.push(created);',
+  '    var hasUid = Object.prototype.hasOwnProperty.call(created, "iCalUID");',
+  '    if (!created.id || hasUid) return { getResponseCode: function () { return 400; }, getContentText: function () { return "{\\"error\\":{\\"message\\":\\"Invalid resource id value.\\"}}"; } };',
   '    if (bucket[created.id]) return { getResponseCode: function () { return 409; }, getContentText: function () { return "{\\"error\\":\\"duplicate\\"}"; } };',
   '    bucket[created.id] = created;',
   '    return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify(created); } };',
@@ -197,6 +201,9 @@ T.calSyncTick_();
 var enrique = bucket('at-rt-enrique');
 var ralphId = T.calEventId_('RLLAGAS');
 assert.ok(enrique[ralphId], 'existing follow-up is created on the connected primary calendar');
+assert.strictEqual(enrique[ralphId].id, ralphId);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(enrique[ralphId], 'iCalUID'), false, 'create after a missing event sends the custom id and no iCalUID');
+assert.ok(E.inserts.some(function (body) { return body.id === ralphId && !Object.prototype.hasOwnProperty.call(body, 'iCalUID'); }), 'insert body has the custom id and no iCalUID');
 assert.strictEqual(Object.keys(enrique).length, 1);
 assert.strictEqual(enrique[ralphId].summary, 'Follow up: Ralph Llagas');
 assert.strictEqual(enrique[ralphId].start.dateTime, '2027-01-15T10:00:00-08:00');
@@ -316,5 +323,30 @@ assert.ok(front.remCalText('Call Ralph Llagas\nPhone: 951-555-0142', { phone: '9
 assert.ok(extractFn(app, 'remDetails').indexOf('Phone:') < 0);
 assert.ok(app.indexOf('googleCalendar') >= 0);
 assert.ok(app.indexOf('Adds to your calendar automatically') >= 0);
+
+/* Create after a missing event: both id and iCalUID is rejected; the custom id alone is accepted. */
+function calendarFetch(token, method, url, body) {
+  return E.UrlFetchApp.fetch(url, {
+    method: method,
+    headers: { Authorization: 'Bearer ' + token },
+    payload: body ? JSON.stringify(body) : undefined
+  });
+}
+var probeTok = 'at-probe-missing';
+var probeId = 'crmabcdef0123456789';
+var missing = calendarFetch(probeTok, 'patch', 'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + probeId + '?sendUpdates=none', { summary: 'Follow up: probe' });
+assert.strictEqual(missing.getResponseCode(), 404, 'probe event is missing before create');
+var rejected = calendarFetch(probeTok, 'post', 'https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', {
+  id: probeId, iCalUID: 'probe@app.enesmarealty.com', summary: 'Follow up: probe'
+});
+assert.strictEqual(rejected.getResponseCode(), 400);
+assert.ok(rejected.getContentText().indexOf('Invalid resource id value') >= 0);
+assert.ok(!bucket(probeTok)[probeId], 'create after a missing event fails when the insert body contains both id and iCalUID');
+var accepted = calendarFetch(probeTok, 'post', 'https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', {
+  id: probeId, summary: 'Follow up: probe'
+});
+assert.strictEqual(accepted.getResponseCode(), 200);
+assert.strictEqual(bucket(probeTok)[probeId].id, probeId);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(bucket(probeTok)[probeId], 'iCalUID'), false, 'create after a missing event succeeds with the custom id and no iCalUID');
 
 console.log('calendar sync tests passed');
