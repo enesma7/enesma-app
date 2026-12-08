@@ -15,7 +15,9 @@
 ## Order (each is a new version of the existing deployment; roll back by deploying the previous version)
 
 1. **Transaction Center project**: new files `Connections` then `GrokBotConnector`, after `Onboarding`, before `Perf`. `CONN_ENC_KEY` is generated on first use. Run `connPurgeMessageCopies` once from the Apps Script editor to clear message bodies stored before this change (tables are otherwise created on first use). Deploy → Manage deployments → new version of the existing web app.
+   * Calendar sync: add `CalendarSync.gs` as a new file **after** `GrokBotConnector` and **before** `Perf`, then deploy a new version of the same web app. Do not run `setup()`. Optional Script Property `ESIGN_API_URL` (defaults to the E-Sign `/exec` URL already in `transactions/config.js`). `CDA_HOOK_SECRET` must already match E-Sign.
 2. **E-Sign project**: new file `GoogleConnect` after `Onboarding`. New version of the existing deployment. `GoogleConnect` wraps `finishFiledEnvelope_` itself (uses the existing `TC_API_URL` and `CDA_HOOK_SECRET` properties, which E-Sign already has for CDA); nothing to edit by hand. Check that a `document.signed` event arrives after the first real completed envelope.
+   * Calendar sync: paste the updated `GoogleConnect.gs` over the existing file (it now writes follow-ups to the connected account's primary calendar) and deploy a new version. No new OAuth scope. The Calendar API must be enabled on the same Google Cloud project (step 1 above).
 3. **Hub** (`enesma-agent-hub` PR): merge → GitHub Pages. Needs steps 1–2 first, or the tab shows "not installed yet" rows.
 4. **enesma-app** frontends (this PR: `transactions/`, `esign/`): merge after the Hub so the "Managed in Agent Hub" links land on a working tab.
 5. Smoke test: sign in as a test agent → Connections → Connect Google (Gmail + Calendar boxes ticked) → Generate Grok Bot key → add the connector in Grok Bot → ask "list my newest leads".

@@ -15,7 +15,7 @@ One place per agent — **Agent Hub → My Profile → Connections** — for eve
 | Tool / account | Before | Now |
 |---|---|---|
 | Google email (E-Sign sends from the agent's Gmail) | Button on the E-Sign connect + profile pages (`gmailStart`, return to `/esign/`) | Hub → Connections → **Connect Google**. E-Sign page is read-only. Same OAuth client and refresh token store (E-Sign Script Properties `GMAIL_<userId>`). |
-| Google Calendar | not connected anywhere | Same Google consent adds `calendar.events`. Row shows "Reconnect" for agents who connected before. **No tool reads/writes the calendar yet** (CRM follow-ups still use the ICS feed). |
+| Google Calendar | not connected anywhere | Same Google consent adds `calendar.events`. CRM follow-ups sync to the **primary** calendar of that Google account (create, update, done, delete, and existing open follow-ups). The account must match the agent's ENESMA login. The private ICS feed stays a separate subscription. |
 | CRM mailbox (app password through the ENESMA relay) | Form on the Transaction Center Connections page | Form in the Hub row, same `msgSaveConnector` code path; TC page is read-only. |
 | CRM calendar feed (ICS link) | Modal on the CRM Calendar card | Hub row (`Turn on / New link / Turn off`, link shown once). TC card is read-only. |
 | Texting (Twilio) | Each agent pasted their **own** Twilio SID / token / number into the CRM | Still their **own** account, now entered in Hub → Connections: Account SID + Auth Token (validated against Twilio, token masked afterwards) → pick a number from *their* account → **Connect**. **Send test text** goes to the agent's own phone only. No brokerage Twilio, no request, no assignment. The CRM form is closed (`msgSaveConnector` for Twilio → `FORBIDDEN`). |

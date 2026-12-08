@@ -2144,7 +2144,20 @@ function crmDownload(name, text, mime) {
 function icsStamp(d) { return new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
 function icsEsc(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 function remText(r, c) { return 'Follow up: ' + cName(c); }
-function remDetails(r, c) { return [r.note, c.phone ? 'Phone: ' + c.phone : '', 'Open in CRM: ' + location.origin + location.pathname + '#/crm/c/' + c.id].filter(Boolean).join('\n'); }
+/* Calendar text never includes a client phone number or a "Phone:" line. */
+function remCalText(s, c) {
+  var phones = [];
+  if (c) ['phone', 'spousePhone'].forEach(function (k) {
+    var d = String(c[k] || '').replace(/\D/g, '');
+    if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
+    if (d.length === 10) phones.push(d);
+  });
+  var out = String(s || '').split('\n').filter(function (line) { return !/^\s*phone\s*:/i.test(line); }).join('\n');
+  out = out.replace(/(?:\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]\d{3}[\s.\-]\d{4}/g, '');
+  phones.forEach(function (d) { out = out.split(d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6)).join('').split(d).join(''); });
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+function remDetails(r, c) { return [remCalText(r.note, c), 'Open in CRM: ' + location.origin + location.pathname + '#/crm/c/' + c.id].filter(Boolean).join('\n'); }
 function gcalUrl(r, c) {
   var s = new Date(r.dueAt), e = new Date(s.getTime() + 30 * 60000);
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(remText(r, c)) + '&dates=' + icsStamp(s) + '/' + icsStamp(e) + '&details=' + encodeURIComponent(remDetails(r, c));
@@ -2171,10 +2184,16 @@ function remNotes(c) {
   if (location.hash === '#/crm/c/' + c.id && qs('#nt')) return focus();
   S.crmFocus = 'notes'; location.hash = '#/crm/c/' + c.id;
 }
-/* Calendar: the Connections page's private calendar feed (free). When it is on, every open follow-up is an event
-   ("Follow up: <client>", note + CRM link); Mark Done or Delete takes it off. Calendars refresh the feed on their own schedule. */
-function calOn(d) { d = d || S.crm; return !!(d && d.feed && d.feed.active); }
-function calHint(d) { return calOn(d) ? '<small class="calh">Adds to your calendar automatically.</small>' : '<small class="calh"><a class="cn-lock" href="https://agent.enesmarealty.com/?open=connections" target="_blank" rel="noopener">' + CN_LOCK_SVG + 'Calendar is off. Managed in Agent Hub, then Connections</a></small>'; }
+/* Google Calendar (Agent Hub → Connections) writes follow-ups onto the primary calendar of the connected account.
+   The private feed is a separate subscription and refreshes on that calendar app's own schedule. */
+function calOn(d) { d = d || S.crm; return !!(d && d.googleCalendar && d.googleCalendar.connected); }
+function calHint(d) {
+  d = d || S.crm;
+  var g = d && d.googleCalendar;
+  if (g && g.connected) return '<small class="calh">Adds to your calendar automatically' + (g.email ? ' (' + h(g.email) + ')' : '') + '.</small>';
+  if (d && d.feed && d.feed.active) return '<small class="calh">Your calendar feed is on. Subscribed calendars refresh on their own. Connect Google Calendar in Agent Hub to add follow-ups to that account.</small>';
+  return '<small class="calh"><a class="cn-lock" href="https://agent.enesmarealty.com/?open=connections" target="_blank" rel="noopener">' + CN_LOCK_SVG + 'Calendar is off. Managed in Agent Hub, then Connections</a></small>';
+}
 var CN_LOCK_SVG = '<svg class="cn-lock-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function remAdded(d) { toast(calOn(d) ? 'Follow-up added. It will appear on your calendar.' : 'Follow-up added.'); }
 /* New Follow Up: on the client's page use its form; elsewhere a small pop-up for that client. */
