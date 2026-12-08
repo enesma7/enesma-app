@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.15'/.test(tc) && /ES\.VERSION = '1\.7\.26'/.test(es), 'versions');
+assert(/TC\.VERSION = '1\.13\.16'/.test(tc) && /ES\.VERSION = '1\.7\.27'/.test(es), 'versions');
 assert(R('esign/index.html').includes('onboarding.js?v=25') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
 assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
 assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');

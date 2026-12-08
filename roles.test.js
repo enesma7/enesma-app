@@ -106,13 +106,22 @@ const tc = fs.readFileSync(path.join(__dirname, 'transactions/onboarding-backend
 const start = tc.indexOf('/* ROLE_COMBINE_START */');
 const end = tc.indexOf('/* ROLE_COMBINE_END */');
 assert(start > 0 && end > start, 'role helpers are in the Transaction Center onboarding file');
-const gas = new Function(tc.slice(start, end) + '\nreturn { obParseRoles_: obParseRoles_, obPlanStart_: obPlanStart_, obRosterSections_: obRosterSections_, obReadUserRoles_: obReadUserRoles_, obPacketRole_: obPacketRole_, obPrimaryLogin_: obPrimaryLogin_, obFileBlocksStart_: obFileBlocksStart_ };')();
+const gas = new Function(tc.slice(start, end) + '\nreturn { obParseRoles_: obParseRoles_, obPlanStart_: obPlanStart_, obRosterSections_: obRosterSections_, obReadUserRoles_: obReadUserRoles_, obPacketRole_: obPacketRole_, obPrimaryLogin_: obPrimaryLogin_, obFileBlocksStart_: obFileBlocksStart_, obRolesAfterCancel_: obRolesAfterCancel_ };')();
 assert.strictEqual(gas.obFileBlocksStart_('invited'), true);
 assert.strictEqual(gas.obFileBlocksStart_('intake'), true);
 assert.strictEqual(gas.obFileBlocksStart_('packet_sent'), true);
 assert.strictEqual(gas.obFileBlocksStart_('active'), false);
 assert.strictEqual(gas.obFileBlocksStart_('signed'), false);
 assert.strictEqual(gas.obFileBlocksStart_('offboarding'), false);
+assert.deepStrictEqual(gas.obRolesAfterCancel_('agent', ['agent', 'tc', 'admin'], ['agent']), ['agent', 'tc', 'admin']);
+assert.deepStrictEqual(gas.obRolesAfterCancel_('', ['agent', 'tc'], ['agent']), ['tc']);
+assert.deepStrictEqual(gas.obRolesAfterCancel_('agent', ['agent', 'team_leader', 'tc'], ['team_leader']), ['agent', 'tc']);
+assert.deepStrictEqual(gas.obRolesAfterCancel_('tc', ['agent', 'tc', 'admin'], ['agent']), ['tc', 'admin']);
+assert(!tc.includes('leaderId: members[0]'), 'removing Team Leader does not hand the team to someone else');
+assert(!tc.includes('obSyncTeamLeader_'), 'team changes are not tied to every role write');
+assert(tc.includes('Reassign their team in Teams before removing Team Leader.'), 'a live team stays with its leader');
+assert(tc.includes('user: who'), 'team writes record the person who made the change');
+assert(/if \(su && su\.active !== '1'\) update_\('Users', su, \{ active: '1' \}\);/.test(tc), 'a completed licensee onboarding turns the login back on');
 assert.deepStrictEqual(R.rosterSections({ roles: [], role: 'agent' }), []);
 assert.strictEqual(R.primaryLogin(['admin', 'tc']), 'admin');
 assert.strictEqual(R.primaryLogin(['team_leader', 'tc']), 'agent');
@@ -133,6 +142,7 @@ assert(tc.includes('createUser: false'), 'linking an existing login does not cre
 assert(!/if \(!test\) \{\s*if \(findUser_\(email\)\) fail_\('A Transaction Center user already has that email\./.test(tc), 'an existing email is linked instead of rejected');
 
 const es = fs.readFileSync(path.join(__dirname, 'esign/onboarding-backend/Onboarding.gs'), 'utf8');
+assert(es.includes('if (f && f.accountRoles && f.accountRoles.length) return f.accountRoles.slice();'), 'user records list every current role');
 assert(!es.includes('payload.isTest = true'), 'the owner email is not forced into a test onboarding');
 assert(es.includes('directory'), 'user records can include an admin who was not onboarded');
 
