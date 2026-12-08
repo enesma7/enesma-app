@@ -33,7 +33,7 @@ function build(opt) {
   D.files['19qnQwOY504PD5qZ7jR0-Z2Ie8FYBzVIZjpOIBkIX_Eo'] = { name: 'ENESMA Agent Bot Setup Script', bytes: [], mime: 'application/vnd.google-apps.document', parent: 'ROOT' };
   const W = { D, fetches: [], twilio: { sent: [], accounts: { AC11111111111111111111111111111111: { token: 'demo_auth_token_ana_000000000000', numbers: ['+19095550100', '+19095550101'] }, AC22222222222222222222222222222222: { token: 'demo_auth_token_ben_000000000000', numbers: ['+19095550199'] } } }, webhook: { status: 200 }, google: { scope: 'openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.events', email: 'enrique@enesmabroker.com', revoked: [], codes: {} } };
   const tcFiles = [patchedCode(), TCB + 'Cda.gs', TCB + 'Checklists.gs', TCB + 'Crm.gs', TCB + 'EBooks.gs', path.join(REPO, 'transactions/messaging-backend/Messaging.gs'), TCB + 'MyBooks.gs', ROSTER, OB,
-    here('Connections.gs'), here('GrokBotConnector.gs'), TCB + 'Perf.gs'];
+    here('Connections.gs'), here('GrokBotConnector.gs'), here('CalendarSync.gs'), TCB + 'Perf.gs'];
   W.tc = makeEnv({ name: 'TC', drive: D, sheets, files: tcFiles, fetch: (url, o) => {
     W.fetches.push({ url, o });
     if (/^https:\/\/api\.twilio\.com\/2010-04-01\/Accounts\//.test(url)) {
