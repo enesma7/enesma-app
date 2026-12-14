@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.19';   // staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+TC.VERSION = '1.13.20';   // 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -49,7 +49,10 @@ var OB = {
   DISCLOSURE_DOCS: { tc: '1dU99lNkGkdOMQJQpncS_UvZ_4XDUCwQLGXKUzc1ilwc', admin: '1r7F1bBqraN5DMr2p6WG9JP-BeGvcC9rfZPAwM7N3DCM' },
   ELICENSING_URL: 'https://secure.dre.ca.gov/elicensing/',
   // DRE public license lookup (verified Dec 4, 2026). License_id = the 8-digit license number.
-  DRE_LOOKUP_URL: 'https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='
+  DRE_LOOKUP_URL: 'https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=',
+  // One agent-facing transfer reminder, on calendar day 5 after the welcome. Not day 3.
+  DRE_AGENT_REMIND_DAYS: [5],
+  DRE_REMIND_SUBJECT: 'Reminder: Transfer your license to ENESMA Realty'
 };
 (function () { try { var o = PropertiesService.getScriptProperties().getProperty('OB_AUTO_INS'); if (o) OB.AUTO_INS = JSON.parse(o); } catch (e) { } })();
 
@@ -66,7 +69,7 @@ TABLES.AgentFile = ['id', 'userId', 'agentType', 'teamId', 'teamRole', 'status',
   'termReason', 'checklist', 'createdAt', 'createdBy', 'updatedAt',
   'agentReferral', 'agentSignedAt',
   'onboardRole', 'intakeTokenHash', 'intakeTokenExpires', 'taxClass', 'businessName',
-  'linkedExisting', 'rolesBefore', 'loginWasActive'];   // 1.13.17: whether the linked login was active at start. 1.13.15: link metadata, appended  // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
+  'linkedExisting', 'rolesBefore', 'loginWasActive', 'dreTransferRemind'];   // 1.13.20: open, then open 5. Blank = welcome predates the agent reminder. 1.13.17: whether the linked login was active at start. 1.13.15: link metadata, appended  // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
 NEW_TABLES_170_.AgentFile = true;            // sheet_ creates the tab on first use
 JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
@@ -351,12 +354,12 @@ PUBLIC_ACTIONS.obIntakeTokenHook = true; PUBLIC_ACTIONS.obPacketSource = true; P
 PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakePacketSource = true;   // invite-token intake, no login
 PUBLIC_ACTIONS.obIntakeExhibitKit = true; PUBLIC_ACTIONS.obIntakeSignMeta = true; PUBLIC_ACTIONS.obIntakeStamp = true;
 ['obList', 'obGet', 'obStart', 'obSaveAdmin', 'obExhibitB', 'obPacketData', 'obPacketSent', 'obVerifyLicense', 'obConfirmDre',
-  'obOffboard', 'obChecklist', 'obCancel', 'obReferrals', 'obPurgeTest', 'obResendInvite', 'obTeams', 'obTeamAdd'].forEach(function (a) { ADMIN_ACTIONS[a] = true; });
+  'obOffboard', 'obChecklist', 'obCancel', 'obReferrals', 'obPurgeTest', 'obResendInvite', 'obTeams', 'obTeamAdd', 'obSendDreReminder'].forEach(function (a) { ADMIN_ACTIONS[a] = true; });
 READ_ACTIONS.obTeams = true; READ_ACTIONS.obList = true; READ_ACTIONS.obGet = true; READ_ACTIONS.obReferrals = true; READ_ACTIONS.obMine = true; READ_ACTIONS.profileGet = true;
 
 (function () {
   var basePing = ACTIONS.ping;
-  ACTIONS.ping = function (ctx) { var r = basePing(ctx); r.version = TC.VERSION; r.features = (r.features || []).concat(['onboarding', 'profile_editor', 'email_change']); return r; };
+  ACTIONS.ping = function (ctx) { var r = basePing(ctx); r.version = TC.VERSION; r.features = (r.features || []).concat(['onboarding', 'profile_editor', 'email_change', 'dre_transfer_reminder']); return r; };
 })();
 
 /* ------------------------------ helpers ------------------------------ */
@@ -420,14 +423,26 @@ function obTermsLocked_(f) { return !!f.agentSignedAt || ['signed', 'active', 'o
 function obDate_(v) { var s = String(v || '').trim(); if (!s) return ''; if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) fail_('Use a date like 2026-12-31.'); return s; }
 function obCanSeeFile_(ctx, f) { return obIsAdmin_(ctx) || (f.userId && f.userId === ctx.user.id); }
 
+/** True when this recipient may receive an onboarding email. A test file only ever mails the owner address.
+ *  allowCsv is Script Property OB_MAIL_ALLOWLIST (comma or whitespace list); an empty list does not restrict. */
+function obMailAllowed_(f, to, ownerEmail, allowCsv) {
+  to = String(to || '').trim().toLowerCase();
+  if (!to) return false;
+  var owner = String(ownerEmail || '').trim().toLowerCase();
+  var allow = String(allowCsv || '').toLowerCase().split(/[,\s]+/).filter(String);
+  if (f && f.isTest === '1' && to !== owner) return false;
+  if (allow.length && allow.indexOf(to) < 0) return false;
+  return true;
+}
 /** Every onboarding email goes through here. Script Property OB_MAIL_ALLOWLIST (comma list) limits recipients while testing;
- *  a test file only ever mails the owner address. Returns true when sent. */
+ *  a test file only ever mails the owner address. Returns true when sent. Display name is always ENESMA Realty. */
 function obMail_(f, to, subject, html, text) {
-  to = String(to || '').trim().toLowerCase(); if (!to) return false;
+  to = String(to || '').trim().toLowerCase();
   var owner = (obOwner_() || {}).email || TC.OWNER_EMAIL;
-  var allow = String(props_().getProperty('OB_MAIL_ALLOWLIST') || '').toLowerCase().split(/[,\s]+/).filter(String);
-  if ((f && obIsTest_(f) && to !== String(owner).toLowerCase()) || (allow.length && allow.indexOf(to) < 0)) {
-    audit_('ob_mail_skipped', '', '', { to: to, subject: subject, file: f ? f.id : '' }); return false;
+  var allowCsv = String(props_().getProperty('OB_MAIL_ALLOWLIST') || '');
+  if (!obMailAllowed_(f, to, owner, allowCsv)) {
+    if (to) audit_('ob_mail_skipped', '', '', { to: to, subject: subject, file: f ? f.id : '' });
+    return false;
   }
   MailApp.sendEmail({ to: to, subject: subject, htmlBody: html, body: text || subject, name: 'ENESMA Realty' });
   audit_('ob_mail_sent', '', '', { to: to, subject: subject, file: f ? f.id : '' });
@@ -435,10 +450,11 @@ function obMail_(f, to, subject, html, text) {
 }
 function obMailHtml_(heading, inner, logoSrc, noFooter) {
   logoSrc = logoSrc || 'https://app.enesmarealty.com/hub/assets/logo-red.png';
+  var headHtml = heading ? '<h2 style="font-size:19px;margin:10px 0 12px">' + heading + '</h2>' : '';
   return '<div style="background:#000007;padding:28px 12px;font-family:Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;background:#FBFBFB;border-radius:14px;overflow:hidden">' +
     '<div style="height:4px;background:#D5BE87;background-image:linear-gradient(90deg, #EAD59E, #D5BE87)"></div>' +
     '<div style="padding:26px 28px 6px;text-align:center"><img src="' + logoSrc + '" width="200" alt="ENESMA Realty" style="width:200px;max-width:70%;height:auto;border:0"></div>' +
-    '<div style="padding:6px 28px 28px;color:#000007;font-size:15px;line-height:1.55"><h2 style="font-size:19px;margin:10px 0 12px">' + heading + '</h2>' + inner +
+    '<div style="padding:6px 28px 28px;color:#000007;font-size:15px;line-height:1.55">' + headHtml + inner +
     (noFooter ? '' : '<p style="font-size:12px;color:#5a5a60;margin-top:24px">ENESMA Realty · DRE# ' + OB.BROKER.corpDre + '</p>') + '</div></div></div>';
 }
 function obBtn_(href, label) { return '<p style="margin:18px 0">' + obBrandBtn_(href, label, 'red') + '</p>'; }
@@ -467,6 +483,33 @@ function obSectionHead_(title) {
   return '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 8px"><tr><td style="padding:0 0 10px">' +
     '<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:0.02em;color:#000007">' + title + '</p></td></tr>' +
     '<tr><td style="height:2px;line-height:2px;font-size:0;background-color:#D5BE87;background-image:linear-gradient(90deg, #EAD59E, #D5BE87)">&nbsp;</td></tr></table>';
+}
+/** The DRE eLicensing steps shared by the welcome email and the agent transfer reminder. */
+function obDreLicenseInner_() {
+  return '<p style="margin:0 0 16px">Update your responsible broker to ENESMA in DRE eLicensing:</p>' +
+    '<div style="margin:0 0 22px">' + obBrandBtn_(OB.ELICENSING_URL, 'Open DRE eLicensing', 'red') + '</div>' +
+    '<ol style="margin:0 0 20px;padding-left:22px;line-height:1.6">' +
+    '<li style="margin:0 0 8px">Sign in to <a href="' + OB.ELICENSING_URL + '" style="color:#B5121B">eLicensing</a>.</li>' +
+    '<li style="margin:0 0 8px">Choose <b>Change Responsible Broker</b>.</li>' +
+    '<li style="margin:0 0 8px">Choose <b>Yes</b> to change your broker.</li>' +
+    '<li style="margin:0 0 8px">Enter license number <b>02452262</b> and choose <b>Display Broker Information</b>. Select the ENESMA corporation license.</li>' +
+    '<li style="margin:0 0 8px">Choose <b>Save Broker Information</b>.</li>' +
+    '</ol>' +
+    '<p style="margin:0">Once you submit, your responsible broker will certify your transfer request.</p>';
+}
+function obDreLicenseBlock_(heading) {
+  return obSectionHead_(heading) + '<div style="padding:18px 0 0">' + obDreLicenseInner_() + '</div>';
+}
+function obDreLicenseText_(heading) {
+  return [heading,
+    'Update your responsible broker to ENESMA in DRE eLicensing:',
+    OB.ELICENSING_URL,
+    '1. Sign in to eLicensing.',
+    '2. Choose Change Responsible Broker.',
+    '3. Choose Yes to change your broker.',
+    '4. Enter license number 02452262 and choose Display Broker Information. Select the ENESMA corporation license.',
+    '5. Choose Save Broker Information.',
+    'Once you submit, your responsible broker will certify your transfer request.'].join('\n');
 }
 
 /** Share the Agent Bot Setup Script as Viewer with the new agent's email, with no Google notification.
@@ -550,19 +593,7 @@ function obWelcomeHtml_(f) {
     '<li><a href="' + OB.APPS_URL + '" style="color:#B5121B;font-weight:700">Phone apps</a></li>' +
     '<li><a href="' + OB.MANUAL_DOC_URL + '" style="color:#B5121B;font-weight:700">Policies &amp; Procedures Manual</a></li></ul>' +
     '<p style="margin:0 0 28px">Next: update your profile (photo, bio, social links) from your name at the top right of the Agent Hub, and book your orientation with the broker within 30 days of your effective date.</p>' +
-    obSectionHead_('Update your DRE license') +
-    '<div style="padding:18px 0 0">' +
-    '<p style="margin:0 0 16px">Update your responsible broker to ENESMA in DRE eLicensing:</p>' +
-    '<div style="margin:0 0 22px">' + obBrandBtn_(OB.ELICENSING_URL, 'Open DRE eLicensing', 'red') + '</div>' +
-    '<ol style="margin:0 0 20px;padding-left:22px;line-height:1.6">' +
-    '<li style="margin:0 0 8px">Sign in to <a href="' + OB.ELICENSING_URL + '" style="color:#B5121B">eLicensing</a>.</li>' +
-    '<li style="margin:0 0 8px">Choose <b>Change Responsible Broker</b>.</li>' +
-    '<li style="margin:0 0 8px">Choose <b>Yes</b> to change your broker.</li>' +
-    '<li style="margin:0 0 8px">Enter license number <b>02452262</b> and choose <b>Display Broker Information</b>. Select the ENESMA corporation license.</li>' +
-    '<li style="margin:0 0 8px">Choose <b>Save Broker Information</b>.</li>' +
-    '</ol>' +
-    '<p style="margin:0">Once you submit, your responsible broker will certify your transfer request.</p>' +
-    '</div>';
+    obDreLicenseBlock_('Update your DRE license');
   return obMailHtml_('Congratulations &amp; welcome to ENESMA Realty, ' + first + '!', inner, 'https://app.enesmarealty.com/hub/assets/logo-black.png');
 }
 function obWelcomeText_(f) {
@@ -589,16 +620,96 @@ function obWelcomeText_(f) {
     'Phone apps: ' + OB.APPS_URL,
     'Policies & Procedures Manual: ' + OB.MANUAL_DOC_URL,
     '',
-    'Update your DRE license',
-    'Update your responsible broker to ENESMA in DRE eLicensing:',
-    OB.ELICENSING_URL,
-    '1. Sign in to eLicensing.',
-    '2. Choose Change Responsible Broker.',
-    '3. Choose Yes to change your broker.',
-    '4. Enter license number 02452262 and choose Display Broker Information. Select the ENESMA corporation license.',
-    '5. Choose Save Broker Information.',
-    'Once you submit, your responsible broker will certify your transfer request.'
+    obDreLicenseText_('Update your DRE license')
   ].join('\n');
+}
+var OB_DRE_REMIND_DISREGARD_ = 'If you\'ve already transferred your license, please disregard this email.';
+function obDreRemindGreeting_(f, esc) {
+  var first = String((f && f.firstName) || '').trim() || 'there';
+  return 'Hi ' + (esc ? obEsc_(first) : first) + ', this is a friendly reminder to transfer your license in the DRE via eLicensing.';
+}
+function obDreTransferReminderHtml_(f) {
+  var inner = '<p style="margin:0 0 14px">' + obDreRemindGreeting_(f, true) + '</p>' +
+    '<p style="margin:0 0 22px">' + OB_DRE_REMIND_DISREGARD_ + '</p>' +
+    obDreLicenseBlock_('Instructions');
+  return obMailHtml_('', inner);
+}
+function obDreTransferReminderText_(f) {
+  return [obDreRemindGreeting_(f, false), '', OB_DRE_REMIND_DISREGARD_, '', obDreLicenseText_('Instructions'), '', 'ENESMA Realty · DRE# ' + OB.BROKER.corpDre].join('\n');
+}
+/** Pacific hour is inside the daytime window. 7:00 AM sends; 7:00 PM does not. Never 7:00 PM through 6:59 AM. */
+function obDreRemindHourOk_(hour) {
+  hour = Number(hour);
+  return hour >= 7 && hour < 19;
+}
+function obDreDaySpan_(fromDay, toDay) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fromDay || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(toDay || ''))) return null;
+  return Math.round((new Date(toDay + 'T12:00:00Z') - new Date(fromDay + 'T12:00:00Z')) / 864e5);
+}
+function obDreSlotSent_(mark, slot) {
+  return new RegExp('(^| )' + slot + '( |$)').test(String(mark || ''));
+}
+/** Whether today's 7 AM run should mail this agent. One send, on day 5 only. Blank dreTransferRemind means the welcome predates this version. */
+function obDreAgentReminderDecision_(f, today, hour, welcomeDay) {
+  f = f || {};
+  var status = String(f.status || '');
+  if (f.dreConfirmedAt || status === 'active') return { send: false, reason: 'affiliated' };
+  if (['offboarding', 'terminated', 'canceled', 'cancelled'].indexOf(status) >= 0) return { send: false, reason: 'closed' };
+  if (status !== 'signed') return { send: false, reason: 'status' };
+  var mark = String(f.dreTransferRemind || '');
+  if (mark.indexOf('open') !== 0) return { send: false, reason: 'ineligible' };
+  if (!obDreRemindHourOk_(hour)) return { send: false, reason: 'quiet' };
+  var span = obDreDaySpan_(welcomeDay, today);
+  if (span === null) return { send: false, reason: 'date' };
+  var days = OB.DRE_AGENT_REMIND_DAYS || [5];
+  if (days.length !== 1 || days[0] !== 5 || span !== 5) return { send: false, reason: 'not-due', span: span };
+  if (obDreSlotSent_(mark, '5')) return { send: false, reason: 'duplicate', span: span };
+  var next = mark.replace(/\s+/g, ' ').trim();
+  if (!obDreSlotSent_(next, '5')) next = (next + ' 5').trim();
+  return { send: true, slot: '5', next: next, span: span };
+}
+function obDreRemindHourNow_() {
+  return Number(Utilities.formatDate(new Date(), 'America/Los_Angeles', 'H'));
+}
+/** Sends the agent reminder through obMail_ (test files only reach the owner; sender name is ENESMA Realty). */
+function obSendDreTransferReminder_(f) {
+  if (!f || !obDreRemindHourOk_(obDreRemindHourNow_())) return false;
+  return obMail_(f, f.email, OB.DRE_REMIND_SUBJECT, obDreTransferReminderHtml_(f), obDreTransferReminderText_(f));
+}
+function obEnsureDreRemindCol_() {
+  try {
+    var sh = sheet_('AgentFile');
+    if (!sh) return;
+    var last = Math.max(1, sh.getLastColumn()), head = sh.getRange(1, 1, 1, last).getValues()[0], i;
+    for (i = 0; i < head.length; i++) if (String(head[i] || '') === 'dreTransferRemind') return;
+    var c = last + 1;
+    if (sh.getMaxColumns() < c) sh.insertColumnsAfter(sh.getMaxColumns(), c - sh.getMaxColumns());
+    sh.getRange(1, c).setValue('dreTransferRemind');
+  } catch (e) { console.error('obEnsureDreRemindCol_ ' + (e && e.message || e)); }
+}
+/** Admin-only. Immediate reminder for a test onboarding, so the copy can be checked without waiting for day 5. */
+ACTIONS.obSendDreReminder = function (ctx) {
+  var f = obFile_(ctx.body.id);
+  if (!obIsTest_(f)) fail_('Only a test onboarding can send this reminder immediately.', 'FORBIDDEN');
+  var owner = String((obOwner_() || {}).email || TC.OWNER_EMAIL || '').toLowerCase();
+  if (String(f.email || '').toLowerCase() !== owner) fail_('A test onboarding can only email the owner.', 'FORBIDDEN');
+  if (f.dreConfirmedAt || ['active', 'offboarding', 'terminated', 'canceled', 'cancelled'].indexOf(f.status) >= 0) fail_('This onboarding is no longer waiting on a DRE transfer.', 'FORBIDDEN');
+  if (!obDreRemindHourOk_(obDreRemindHourNow_())) fail_('DRE transfer reminders go out only between 7:00 AM and 7:00 PM Pacific.', 'QUIET');
+  var ok = obSendDreTransferReminder_(f);
+  return { sent: !!ok, to: owner, subject: OB.DRE_REMIND_SUBJECT };
+};
+/** Editor helper. No id: one sample to the owner only. With an id: that test row only, and only if its email is the owner. */
+function obSendDreReminderTest(id) {
+  var owner = String((obOwner_() || {}).email || TC.OWNER_EMAIL || '').toLowerCase();
+  if (id) {
+    var f = get_('AgentFile', String(id));
+    if (!f || f.isTest !== '1') return { sent: false, reason: 'not-test' };
+    if (String(f.email || '').toLowerCase() !== owner) return { sent: false, reason: 'test-email' };
+    if (f.dreConfirmedAt || ['active', 'offboarding', 'terminated', 'canceled', 'cancelled'].indexOf(f.status) >= 0) return { sent: false, reason: 'done' };
+    return { sent: !!obSendDreTransferReminder_(f), to: owner, subject: OB.DRE_REMIND_SUBJECT };
+  }
+  var sample = { id: 'OBDRETEST', isTest: '1', firstName: 'Enrique', email: owner, status: 'signed', dreTransferRemind: 'open' };
+  return { sent: !!obSendDreTransferReminder_(sample), to: owner, subject: OB.DRE_REMIND_SUBJECT };
 }
 
 /* ------------------------------ folders (owner-only) ------------------------------ */
@@ -656,7 +767,7 @@ function obOut_(f, full) {
     agentReferral: f.agentReferral || '', teamName: obTeamName_(f.teamId), dre: f.dre, dreLookupUrl: obDreUrl_(f.dre), licenseVerifiedAt: f.licenseVerifiedAt,
     agentSignedAt: f.agentSignedAt || '', termsLocked: obTermsLocked_(f), brokerNotes: f.brokerNotes || '', intakeSubmittedAt: f.intakeSubmittedAt,
     effectiveDate: f.effectiveDate, createdAt: f.createdAt, updatedAt: f.updatedAt, packetEnvelopeId: f.packetEnvelopeId,
-    signedAt: f.signedAt, dreConfirmedAt: f.dreConfirmedAt, terminatedAt: f.terminatedAt, insExpires: f.insExpires, drivesClients: f.drivesClients === '1', welcomeSentAt: f.welcomeSentAt || '' };
+    signedAt: f.signedAt, dreConfirmedAt: f.dreConfirmedAt, terminatedAt: f.terminatedAt, insExpires: f.insExpires, drivesClients: f.drivesClients === '1', welcomeSentAt: f.welcomeSentAt || '', dreTransferRemind: f.dreTransferRemind || '' };
   if (full) {
     OB_INTAKE_KEYS.forEach(function (k) { o[k] = f[k] || ''; });
     o.drivesClients = f.drivesClients === '1';
@@ -1398,7 +1509,7 @@ function obSendWelcome_(f) {
   if (f.welcomeSentAt) return { sent: false, already: true, botSetupShared: false };
   var share = obShareBotSetupDoc_(f);
   var ok = obMail_(f, f.email, (obIsTest_(f) ? '[TEST] ' : '') + 'Welcome to ENESMA Realty – your tools and logins', obWelcomeHtml_(f), obWelcomeText_(f));
-  if (ok) update_('AgentFile', f, { welcomeSentAt: obNow_() });
+  if (ok) { obEnsureDreRemindCol_(); update_('AgentFile', f, { welcomeSentAt: obNow_(), dreTransferRemind: 'open' }); }
   return { sent: !!ok, botSetupShared: !!share.shared, botSetupShare: share };
 }
 
@@ -1844,7 +1955,9 @@ function obInstallTrigger() {
 }
 function obDaily() {
   CTX = { body: {}, user: null, cache: {} };
-  var today = Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd'), owner = (obOwner_() || {}).email || TC.OWNER_EMAIL;
+  var now = new Date(), today = Utilities.formatDate(now, 'America/Los_Angeles', 'yyyy-MM-dd'), owner = (obOwner_() || {}).email || TC.OWNER_EMAIL;
+  var remindHour = Number(Utilities.formatDate(now, 'America/Los_Angeles', 'H'));
+  obEnsureDreRemindCol_();
   all_('AgentFile').forEach(function (f) {
     if (['active', 'signed'].indexOf(f.status) >= 0 && f.drivesClients === '1' && f.insExpires) {
       var days = Math.round((new Date(f.insExpires + 'T12:00:00') - new Date(today + 'T12:00:00')) / 864e5);
@@ -1862,5 +1975,8 @@ function obDaily() {
       obMail_(f, owner, (obIsTest_(f) ? '[TEST] ' : '') + 'Reminder: DRE affiliation for ' + obShortName_(f) + ' is due', obMailHtml_('DRE affiliation due', '<p>' + obEsc_(obName_(f)) + ' signed ' + f.signedAt.slice(0, 10) + '. File the affiliation in DRE eLicensing (5-day rule) and confirm it.</p>' + obBtn_(OB.ESIGN_URL + '#/onboarding/' + f.id, 'Confirm DRE affiliation')));
       update_('AgentFile', f, { dreRemindedAt: obNow_() });
     }
+    var welcomeDay = f.welcomeSentAt ? Utilities.formatDate(new Date(f.welcomeSentAt), 'America/Los_Angeles', 'yyyy-MM-dd') : '';
+    var agentPlan = obDreAgentReminderDecision_(f, today, remindHour, welcomeDay);
+    if (agentPlan.send && obSendDreTransferReminder_(f)) update_('AgentFile', f, { dreTransferRemind: agentPlan.next });
   });
 }
