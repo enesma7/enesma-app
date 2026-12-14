@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.20';   // 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+TC.VERSION = '1.13.21';   // 1.13.21: public profile links, id/email match, and intake headshot, bio, languages, and title. 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -69,7 +69,8 @@ TABLES.AgentFile = ['id', 'userId', 'agentType', 'teamId', 'teamRole', 'status',
   'termReason', 'checklist', 'createdAt', 'createdBy', 'updatedAt',
   'agentReferral', 'agentSignedAt',
   'onboardRole', 'intakeTokenHash', 'intakeTokenExpires', 'taxClass', 'businessName',
-  'linkedExisting', 'rolesBefore', 'loginWasActive', 'dreTransferRemind'];   // 1.13.20: open, then open 5. Blank = welcome predates the agent reminder. 1.13.17: whether the linked login was active at start. 1.13.15: link metadata, appended  // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
+  'linkedExisting', 'rolesBefore', 'loginWasActive', 'dreTransferRemind',
+  'title', 'bio', 'languages', 'photoUrl', 'photoFileId'];   // 1.13.21: intake profile fields, appended. 1.13.20: open, then open 5. Blank = welcome predates the agent reminder. 1.13.17: whether the linked login was active at start. 1.13.15: link metadata, appended  // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
 NEW_TABLES_170_.AgentFile = true;            // sheet_ creates the tab on first use
 JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
@@ -344,7 +345,8 @@ function obApplyAccessRank_(ctx) {
 function obIsOwner_(ctx) { return !!(ctx && ctx.user && ctx.user.owner === '1'); }
 var OB_INTAKE_KEYS = ['middleName', 'suffix', 'phone', 'birthDate', 'shirtSize', 'mailingAddress', 'mailingCity', 'mailingState', 'mailingZip',
   'dre', 'licenseType', 'licenseExp', 'otherNames', 'mlsId', 'board', 'emergencyFirst', 'emergencyLast', 'emergencyRelation',
-  'emergencyPhone', 'emergencyEmail', 'drivesClients', 'insCarrier', 'insPolicy', 'insExpires', 'taxClass', 'businessName'];
+  'emergencyPhone', 'emergencyEmail', 'drivesClients', 'insCarrier', 'insPolicy', 'insExpires', 'taxClass', 'businessName',
+  'title', 'bio', 'languages', 'photoUrl', 'photoFileId'];
 var OB_TAX_CLASSES = ['individual', 'llc_c', 'llc_s', 'llc_p', 's_corp', 'c_corp'];
 var OB_SOCIAL_KEYS = ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtube', 'zillow', 'website'];
 
@@ -366,6 +368,117 @@ READ_ACTIONS.obTeams = true; READ_ACTIONS.obList = true; READ_ACTIONS.obGet = tr
 function obNow_() { return new Date().toISOString(); }
 function obLine_(v, max) { return String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 200); }
 function obText_(v, max) { return String(v === null || v === undefined ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f<>]/g, ' ').trim().slice(0, max || 3000); }
+function obBlank_(v) { return String(v == null ? '' : v).replace(/\s/g, '') === ''; }
+/* PROFILE_SOCIAL_START */
+var OB_SOCIAL_RESERVED_ = {
+  instagram: { p: 1, reel: 1, reels: 1, stories: 1, explore: 1, accounts: 1, direct: 1 },
+  facebook: { watch: 1, share: 1, sharer: 1, groups: 1, pages: 1, photo: 1, photos: 1, dialog: 1, login: 1, help: 1, privacy: 1, marketplace: 1, gaming: 1, stories: 1, reel: 1, reels: 1, profile: 1 },
+  x: { home: 1, share: 1, intent: 1, search: 1, i: 1, hashtag: 1, explore: 1, settings: 1, messages: 1, compose: 1 },
+  tiktok: { t: 1, share: 1, login: 1, explore: 1, following: 1, live: 1 },
+  youtube: { watch: 1, playlist: 1, shorts: 1, embed: 1, feed: 1, results: 1, premium: 1, account: 1, redirect: 1 },
+  linkedin: { feed: 1, login: 1, signup: 1, jobs: 1, school: 1, messaging: 1, search: 1 },
+  zillow: { homes: 1, professionals: 1, mortgage: 1, rentals: 1, homedetails: 1 }
+};
+function obHttpsPass_(raw) {
+  var s = String(raw == null ? '' : raw).trim();
+  if (!/^https:\/\/[^\s<>"']+$/i.test(s)) return '';
+  var host = s.replace(/^https:\/\//i, '').split(/[/?#]/)[0].split(':')[0];
+  if (!host || host.indexOf('@') >= 0 || host.indexOf('.') < 0 || !/^[a-z0-9.-]+$/i.test(host)) return '';
+  return s;
+}
+function obSocialHandleOk_(key, handle) {
+  if (!handle || /\s/.test(handle) || handle.length > 100) return false;
+  if (key === 'instagram') return /^[A-Za-z0-9._]{1,30}$/.test(handle) && !/^\.+$/.test(handle);
+  if (key === 'x') return /^[A-Za-z0-9_]{1,15}$/.test(handle);
+  if (key === 'tiktok') return /^[A-Za-z0-9._]{1,24}$/.test(handle);
+  if (key === 'youtube') return /^[A-Za-z0-9._-]{3,30}$/.test(handle);
+  if (key === 'facebook') return /^[A-Za-z0-9.]{1,50}$/.test(handle);
+  if (key === 'linkedin') return /^[A-Za-z0-9-]{3,100}$/.test(handle);
+  if (key === 'zillow') return /^[A-Za-z0-9._-]{2,80}$/.test(handle);
+  return false;
+}
+function obWebsiteUrl_(original) {
+  var s = String(original || '').trim();
+  if (!s || (/^@/.test(s) && s.indexOf('.') < 0)) return '';
+  var pass = obHttpsPass_(s);
+  if (pass) return pass;
+  if (/^http:\/\//i.test(s)) return obHttpsPass_('https://' + s.replace(/^http:\/\//i, ''));
+  var bare = s.replace(/^\/+/, '');
+  if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}([\/?#][^\s]*)?$/i.test(bare)) return obHttpsPass_('https://' + bare);
+  return '';
+}
+/** Canonical https profile URL. A value that is not a handle or a platform URL is kept only when it is already https. */
+function obSocialUrl_(platform, raw) {
+  var key = String(platform || '').toLowerCase();
+  if (key === 'twitter') key = 'x';
+  var original = obLine_(raw, 500);
+  if (!original) return '';
+  if (key === 'website') return obWebsiteUrl_(original);
+  if (OB_SOCIAL_KEYS.indexOf(key) < 0) return obHttpsPass_(original);
+  var pass = obHttpsPass_(original);
+  var work = original.replace(/^https?:\/\/@+/i, '').replace(/^@+/, '');
+  work = work.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('#')[0];
+  if (key === 'facebook') {
+    var fbid = original.match(/[?&]id=(\d+)/i);
+    if (fbid && /facebook\.com|fb\.com/i.test(original)) return 'https://www.facebook.com/profile.php?id=' + fbid[1];
+  }
+  if (key === 'youtube' && /youtu\.be\//i.test(original)) {
+    var shortId = work.match(/youtu\.be\/([A-Za-z0-9_-]+)/i);
+    if (shortId) return 'https://youtu.be/' + shortId[1];
+  }
+  if (key === 'youtube') {
+    var ypath = work.match(/(?:^|youtube\.com\/|m\.youtube\.com\/)(channel\/[A-Za-z0-9_-]+|c\/[A-Za-z0-9._-]+|user\/[A-Za-z0-9._-]+)/i);
+    if (!ypath && /^(channel|c|user)\//i.test(work)) ypath = work.match(/^((?:channel|c|user)\/[A-Za-z0-9._-]+)/i);
+    if (ypath) return 'https://www.youtube.com/' + ypath[1].replace(/\/$/, '');
+    var yat = work.match(/(?:^|youtube\.com\/)@([A-Za-z0-9._-]{3,30})/i);
+    if (yat && obSocialHandleOk_('youtube', yat[1])) return 'https://www.youtube.com/@' + yat[1];
+  }
+  if (key === 'linkedin') {
+    var li = work.match(/(?:linkedin\.com\/)?(in|company|pub)\/([A-Za-z0-9%-]+)/i);
+    if (li && obSocialHandleOk_('linkedin', li[2])) return 'https://www.linkedin.com/' + li[1].toLowerCase() + '/' + li[2] + '/';
+  }
+  if (key === 'zillow') {
+    var z = work.match(/(?:zillow\.com\/)?profile\/([A-Za-z0-9._-]+)/i);
+    if (z && obSocialHandleOk_('zillow', z[1])) return 'https://www.zillow.com/profile/' + z[1];
+  }
+  var hosts = {
+    instagram: 'instagram\\.com',
+    facebook: 'facebook\\.com|fb\\.com|fb\\.me|m\\.facebook\\.com',
+    x: 'x\\.com|twitter\\.com|mobile\\.twitter\\.com',
+    tiktok: 'tiktok\\.com',
+    youtube: 'youtube\\.com|m\\.youtube\\.com',
+    linkedin: 'linkedin\\.com',
+    zillow: 'zillow\\.com'
+  };
+  var handle = '', hm = work.match(new RegExp('(?:' + hosts[key] + ')/@?([^/?#\\s]+)', 'i'));
+  if (hm) handle = hm[1];
+  else if (work.indexOf('/') < 0 && work.indexOf('?') < 0 && work.indexOf(' ') < 0) handle = work;
+  handle = String(handle || '').replace(/^@+/, '').replace(/\/+$/, '');
+  var reserved = OB_SOCIAL_RESERVED_[key] || {};
+  if (handle && !reserved[handle.toLowerCase()] && obSocialHandleOk_(key, handle)) {
+    if (key === 'instagram') return 'https://www.instagram.com/' + handle + '/';
+    if (key === 'facebook') return 'https://www.facebook.com/' + handle;
+    if (key === 'x') return 'https://x.com/' + handle;
+    if (key === 'tiktok') return 'https://www.tiktok.com/@' + handle;
+    if (key === 'youtube') return 'https://www.youtube.com/@' + handle;
+    if (key === 'linkedin') return 'https://www.linkedin.com/in/' + handle + '/';
+    if (key === 'zillow') return 'https://www.zillow.com/profile/' + handle;
+  }
+  if (pass) return pass;
+  var http = original.match(/^http:\/\/(\S+)$/i);
+  if (http) { var up = obHttpsPass_('https://' + http[1]); if (up) return up; }
+  return '';
+}
+function obHeadshot_(raw) {
+  var s = obLine_(raw, 500);
+  if (!s) return null;
+  var https = obHttpsPass_(s);
+  if (https) return { photoUrl: https };
+  if (/^http:\/\//i.test(s)) { var up = obHttpsPass_('https://' + s.replace(/^http:\/\//i, '')); if (up) return { photoUrl: up }; }
+  if (/^[A-Za-z0-9_-]{20,}$/.test(s)) return { photoFileId: s, photoUrl: 'https://drive.google.com/thumbnail?id=' + s + '&sz=w1000' };
+  return null;
+}
+/* PROFILE_SOCIAL_END */
 function obEsc_(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function obMoney_(v) { var n = Number(String(v === undefined || v === null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; }
 function obFmtMoney_(n) { n = Number(n) || 0; return '$' + n.toFixed(n % 1 ? 2 : 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -964,14 +1077,35 @@ function obApplyIntake_(f, b, admin) {
   if (v.taxClass !== undefined) { p.taxClass = String(v.taxClass || ''); if (p.taxClass && OB_TAX_CLASSES.indexOf(p.taxClass) < 0) fail_('Choose a tax classification.'); }
   if (v.middleName !== undefined) p.middleName = obLine_(v.middleName, 50);
   if (v.suffix !== undefined) p.suffix = obSuffix_(v.suffix);
-  if (v.phone !== undefined) p.phone = v.phone ? cleanPhone_(v.phone) : '';
+  if (v.phone !== undefined) {
+    p.phone = v.phone ? cleanPhone_(v.phone) : '';
+    if (p.phone && f.userId && !obIsTest_(f)) {
+      try { var pu = get_('Users', f.userId); if (pu) update_('Users', pu, { phone: p.phone }); }
+      catch (ePhone) { console.error('ob intake phone ' + (ePhone && ePhone.message || ePhone)); }
+    }
+  }
   if (v.emergencyPhone !== undefined) p.emergencyPhone = v.emergencyPhone ? cleanPhone_(v.emergencyPhone) : '';
   if (v.emergencyEmail !== undefined) { var ee = String(v.emergencyEmail || '').trim().toLowerCase(); if (ee && !validEmail_(ee)) fail_('Enter a valid emergency contact email.'); p.emergencyEmail = ee; }
   if (v.dre !== undefined && (admin || !f.dre)) p.dre = obDre_(v.dre);   // the broker's DRE# is read-only for the agent
   if (v.agentReferral !== undefined && !f.referredById) p.agentReferral = obLine_(v.agentReferral, 120);   // only when the broker left Referred by blank
   ['birthDate', 'licenseExp', 'insExpires'].forEach(function (k) { if (v[k] !== undefined) p[k] = obDate_(v[k]); });
   if (v.drivesClients !== undefined) p.drivesClients = v.drivesClients ? '1' : '';
-  if (v.socials) { var s = {}; OB_SOCIAL_KEYS.forEach(function (k) { var u = obLine_(v.socials[k], 300); if (u) s[k] = u; }); p.socials = s; }
+  if (v.title !== undefined) p.title = obLine_(v.title, 80) || 'Agent';
+  if (v.bio !== undefined) { var bio = obText_(v.bio, 2500); if (bio) p.bio = bio; }
+  if (v.languages !== undefined) { var lang = obLine_(v.languages, 300); if (lang) p.languages = lang; }
+  if (v.headshot !== undefined || v.photoUrl !== undefined || v.photoFileId !== undefined) {
+    var shot = obHeadshot_(v.headshot !== undefined ? v.headshot : (v.photoUrl !== undefined ? v.photoUrl : v.photoFileId));
+    if (shot) { if (shot.photoUrl) p.photoUrl = shot.photoUrl; if (shot.photoFileId) p.photoFileId = shot.photoFileId; }
+  }
+  if (v.socials) {
+    var s = {}, prev = f.socials || {};
+    OB_SOCIAL_KEYS.forEach(function (k) {
+      if (v.socials[k] === undefined || v.socials[k] === null || obBlank_(v.socials[k])) { if (!obBlank_(prev[k])) s[k] = prev[k]; return; }
+      var u = obSocialUrl_(k, v.socials[k]);
+      if (u) s[k] = u; else if (!obBlank_(prev[k])) s[k] = prev[k];
+    });
+    p.socials = s;
+  }
   if (p.mailingState) p.mailingState = p.mailingState.toUpperCase().slice(0, 2);
   if (p.licenseType && ['Salesperson', 'Broker'].indexOf(p.licenseType) < 0) fail_('License type is Salesperson or Broker.');
   if (admin && v.firstName) p.firstName = cleanName_(v.firstName, 'First name');
@@ -1476,11 +1610,18 @@ ACTIONS.obConfirmDre = function (ctx) {
 function obPublishProfile_(f) {
   var so = f.socials || {};
   var row = { id: f.userId, email: f.email };
-  function put(k, v) { if (String(v == null ? '' : v).trim()) row[k] = v; }
-  put('dre', f.dre); put('mlsId', f.mlsId); put('website', so.website); put('facebook', so.facebook); put('instagram', so.instagram);
-  put('tiktok', so.tiktok); put('x', so.x); put('linkedin', so.linkedin); put('youtube', so.youtube); put('zillow', so.zillow);
+  function put(k, v) { if (!obBlank_(v)) row[k] = v; }
+  put('dre', f.dre); put('mlsId', f.mlsId);
+  OB_SOCIAL_KEYS.forEach(function (k) { put(k, obSocialUrl_(k, so[k])); });
   put('middleName', f.middleName); put('suffix', f.suffix); put('legalName', obName_(f));
-  if (obIsTest_(f)) return { dryRun: true, wouldPublish: { name: obShortName_(f), slug: rosterSlug_(obShortName_(f)), dre: f.dre }, to: ['www.enesmarealty.com/agents', 'Agent Hub · Agents'] };
+  put('bio', obText_(f.bio, 2500));
+  put('languages', obLine_(f.languages, 300));
+  put('photoUrl', f.photoUrl); put('photoFileId', f.photoFileId);
+  var title = obLine_(f.title, 80);
+  if (obIsTest_(f)) return { dryRun: true, wouldPublish: { name: obShortName_(f), slug: rosterSlug_(obShortName_(f)), dre: f.dre, title: title || 'Agent' }, to: ['www.enesmarealty.com/agents', 'Agent Hub · Agents'] };
+  var haveTitle = (obProfileRead_(f.userId) || {}).title;
+  if (title && title !== 'Agent') row.title = title;
+  else if (obBlank_(haveTitle)) row.title = 'Agent';
   obProfileUpsert_(f.userId, row);
   return { dryRun: false, slug: rosterSlug_(obShortName_(f)) };
 }
@@ -1489,21 +1630,151 @@ function obProfileSheet_() {
   if (!sh) { sh = ss.insertSheet('AgentProfiles'); sh.getRange(1, 1, 1, 2).setValues([['id', 'email']]).setFontWeight('bold'); sh.setFrozenRows(1); }
   return sh;
 }
-function obProfileRead_(userId) {
+function obProfileLocate_(userId, emailHint) {
   var sh = obProfileSheet_(), vals = sh.getDataRange().getValues(), head = vals[0].map(String);
-  var ii = head.indexOf('id');
-  for (var r = 1; r < vals.length; r++) if (String(vals[r][ii]) === String(userId)) { var o = { _row: r + 1 }; head.forEach(function (h, c) { if (h) o[h] = vals[r][c]; }); return o; }
-  return null;
+  var ii = head.indexOf('id'), ei = head.indexOf('email');
+  var email = String(emailHint || '').trim().toLowerCase();
+  if (!email && userId) { try { var u = get_('Users', userId); if (u && u.email) email = String(u.email).trim().toLowerCase(); } catch (eLoc) { } }
+  var idAt = -1, emailAt = -1, r;
+  if (userId && ii >= 0) { for (r = 1; r < vals.length; r++) if (String(vals[r][ii]) === String(userId)) { idAt = r; break; } }
+  if (idAt < 0 && email && ei >= 0) { for (r = 1; r < vals.length; r++) if (String(vals[r][ei] || '').trim().toLowerCase() === email) { emailAt = r; break; } }
+  var at = idAt >= 0 ? idAt : emailAt, existing = null;
+  if (at >= 0) { existing = {}; head.forEach(function (h, c) { if (h) existing[h] = vals[at][c]; }); }
+  return { sh: sh, head: head, row: at >= 0 ? at + 1 : -1, existing: existing };
+}
+function obProfileRead_(userId) {
+  var found = obProfileLocate_(userId, '');
+  if (found.row < 0) return null;
+  if (obBlank_(found.existing.id) && !obBlank_(userId)) {
+    var ii = found.head.indexOf('id');
+    if (ii < 0) { found.head.push('id'); ii = found.head.length - 1; found.sh.getRange(1, ii + 1).setValue('id'); }
+    found.sh.getRange(found.row, ii + 1).setNumberFormat('@').setValue(cellOut_(String(userId)));
+    found.existing.id = String(userId);
+  }
+  found.existing._row = found.row;
+  return found.existing;
 }
 function obProfileUpsert_(userId, patch) {
-  var sh = obProfileSheet_(), vals = sh.getDataRange().getValues(), head = vals[0].map(String);
-  Object.keys(patch).forEach(function (k) { if (head.indexOf(k) < 0) { head.push(k); sh.getRange(1, head.length).setValue(k); } });
-  if (head.indexOf('updatedAt') < 0) { head.push('updatedAt'); sh.getRange(1, head.length).setValue('updatedAt'); }
-  var ii = head.indexOf('id'), row = -1;
-  for (var r = 1; r < vals.length; r++) if (String(vals[r][ii]) === String(userId)) { row = r + 1; break; }
-  if (row < 0) { row = sh.getLastRow() + 1; patch.id = userId; }
-  patch.updatedAt = obNow_();
-  Object.keys(patch).forEach(function (k) { sh.getRange(row, head.indexOf(k) + 1).setNumberFormat('@').setValue(cellOut_(patch[k])); });
+  patch = patch || {};
+  var found = obProfileLocate_(userId, patch.email);
+  var sh = found.sh, head = found.head, row = found.row, existing = found.existing || {}, creating = row < 0;
+  if (creating) row = sh.getLastRow() + 1;
+  var write = {};
+  if ((creating || obBlank_(existing.id)) && !obBlank_(userId)) write.id = String(userId);
+  Object.keys(patch).forEach(function (k) {
+    if (k === 'id' || obBlank_(patch[k])) return;
+    var value = patch[k];
+    if (OB_SOCIAL_KEYS.indexOf(k) >= 0 || k === 'twitter') {
+      value = obSocialUrl_(k === 'twitter' ? 'x' : k, value);
+      if (!value) return;
+    }
+    write[k] = value;
+  });
+  write.updatedAt = obNow_();
+  Object.keys(write).forEach(function (k) {
+    if (head.indexOf(k) < 0) { head.push(k); sh.getRange(1, head.length).setValue(k); }
+    sh.getRange(row, head.indexOf(k) + 1).setNumberFormat('@').setValue(cellOut_(write[k]));
+  });
+}
+function obProfileRows_() {
+  var sh = obProfileSheet_(), vals = sh.getDataRange().getValues(), head = vals[0].map(String), rows = [];
+  for (var r = 1; r < vals.length; r++) {
+    var o = { _sheetRow: r + 1 }, any = false;
+    head.forEach(function (h, c) { if (!h) return; o[h] = vals[r][c]; if (!obBlank_(vals[r][c])) any = true; });
+    if (any) rows.push(o);
+  }
+  return { sh: sh, head: head, rows: rows };
+}
+function obUserIdByEmail_(email) {
+  var want = String(email || '').trim().toLowerCase(), id = '';
+  try {
+    all_('Users').forEach(function (u) {
+      if (id) return;
+      if (String((u && (u.email || u.username)) || '').trim().toLowerCase() === want && u.id) id = String(u.id);
+    });
+  } catch (eUser) { }
+  return id;
+}
+function obRepairBackup_(items) {
+  if (!items || !items.length) return;
+  var ss = ss_(), sh = ss.getSheetByName('ProfileRepairBackup');
+  if (!sh) {
+    sh = ss.insertSheet('ProfileRepairBackup');
+    sh.getRange(1, 1, 1, 5).setValues([['repairedAt', 'sourceRow', 'action', 'email', 'snapshot']]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  items.forEach(function (item) {
+    sh.appendRow([obNow_(), item.sourceRow, item.action, String(item.email || ''), JSON.stringify(item.snapshot)]);
+  });
+}
+/** One-time, idempotent. Normalizes stored social links, dedupes enrique@enesmabroker.com (keeps sheet row 4), and backs up changed rows first. */
+function obRepairProfiles_v1121() {
+  var pack = obProfileRows_(), sh = pack.sh, head = pack.head.slice(), rows = pack.rows;
+  var socialCols = head.filter(function (h) { return OB_SOCIAL_KEYS.indexOf(h) >= 0 || h === 'twitter'; });
+  var enrique = 'enrique@enesmabroker.com';
+  var dupes = rows.filter(function (o) { return String(o.email || '').trim().toLowerCase() === enrique; });
+  var master = null;
+  dupes.forEach(function (o) { if (o._sheetRow === 4) master = o; });
+  if (!master && dupes.length) master = dupes.slice().sort(function (a, b) { return a._sheetRow - b._sheetRow; })[0];
+  var dedupe = !!(master && master._sheetRow === 4 && dupes.length > 1);
+  var deleteRows = [], masterPatch = {};
+  if (dedupe) {
+    dupes.forEach(function (o) {
+      if (o._sheetRow === master._sheetRow) return;
+      deleteRows.push(o._sheetRow);
+      head.forEach(function (h) {
+        if (!h || h.charAt(0) === '_') return;
+        if (obBlank_(master[h]) && !obBlank_(o[h]) && obBlank_(masterPatch[h])) masterPatch[h] = o[h];
+      });
+    });
+  }
+  if (master && (dedupe || dupes.length === 1)) {
+    var rightId = obUserIdByEmail_(enrique);
+    if (rightId && String(master.id || '') !== rightId) masterPatch.id = rightId;
+  }
+  var cellWrites = [];
+  rows.forEach(function (o) {
+    if (deleteRows.indexOf(o._sheetRow) >= 0) return;
+    var patch = (master && o._sheetRow === master._sheetRow) ? masterPatch : {};
+    socialCols.forEach(function (h) {
+      var cur = Object.prototype.hasOwnProperty.call(patch, h) ? patch[h] : o[h];
+      if (obBlank_(cur)) return;
+      var next = obSocialUrl_(h === 'twitter' ? 'x' : h, cur);
+      if (next && next !== String(cur)) patch[h] = next;
+    });
+    Object.keys(patch).forEach(function (k) {
+      if (!k || k.charAt(0) === '_') return;
+      if (obBlank_(patch[k]) || String(o[k] == null ? '' : o[k]) === String(patch[k])) return;
+      cellWrites.push({ sheetRow: o._sheetRow, key: k, value: patch[k], email: String(o.email || '') });
+    });
+  });
+  var log = [];
+  if (!cellWrites.length && !deleteRows.length) {
+    log.push('no changes');
+    console.log('obRepairProfiles_v1121 ' + log.join('; '));
+    return { changed: false, log: log };
+  }
+  var backup = [], seenBackup = {};
+  rows.forEach(function (o) {
+    var acts = [];
+    if (cellWrites.some(function (w) { return w.sheetRow === o._sheetRow; })) acts.push(master && o._sheetRow === master._sheetRow && dupes.length > 1 ? 'dedupe-master' : 'normalize');
+    if (deleteRows.indexOf(o._sheetRow) >= 0) acts.push('dedupe-delete');
+    if (!acts.length || seenBackup[o._sheetRow]) return;
+    seenBackup[o._sheetRow] = 1;
+    var snap = {};
+    head.forEach(function (h) { if (h) snap[h] = o[h]; });
+    backup.push({ sourceRow: o._sheetRow, action: acts.join('+'), email: o.email || '', snapshot: snap });
+  });
+  obRepairBackup_(backup);
+  cellWrites.forEach(function (w) {
+    if (head.indexOf(w.key) < 0) { head.push(w.key); sh.getRange(1, head.length).setValue(w.key); }
+    sh.getRange(w.sheetRow, head.indexOf(w.key) + 1).setNumberFormat('@').setValue(cellOut_(w.value));
+    log.push('row ' + w.sheetRow + ' ' + w.email + ' ' + w.key);
+  });
+  deleteRows.sort(function (a, b) { return b - a; }).forEach(function (n) { sh.deleteRow(n); log.push('deleted row ' + n); });
+  if (dedupe) log.push('kept enrique row ' + master._sheetRow);
+  console.log('obRepairProfiles_v1121 ' + log.join('; '));
+  return { changed: true, log: log };
 }
 function obSendWelcome_(f) {
   if (f.welcomeSentAt) return { sent: false, already: true, botSetupShared: false };
@@ -1534,7 +1805,21 @@ function obRosterHiddenSet_() {
     var out = base.apply(this, arguments);
     try {
       var hide = obRosterHiddenSet_();
-      out.agents = (out.agents || []).filter(function (a) { return !hide['id:' + a.id] && !hide['em:' + String(a.email || '').toLowerCase()]; });
+      out.agents = (out.agents || []).filter(function (a) { return !hide['id:' + a.id] && !hide['em:' + String(a.email || '').toLowerCase()]; }).map(function (a) {
+        if (!a) return a;
+        if (a.website) { var web = obSocialUrl_('website', a.website); if (web) a.website = web; }
+        if (a.links && a.links.length) {
+          a.links = a.links.map(function (link) {
+            if (!link) return null;
+            var key = String(link.label || '').toLowerCase();
+            if (key === 'twitter') key = 'x';
+            var href = OB_SOCIAL_KEYS.indexOf(key) >= 0 ? obSocialUrl_(key, link.href) : (obHttpsPass_(link.href) || '');
+            if (!href) return null;
+            return { label: link.label, href: href };
+          }).filter(Boolean);
+        }
+        return a;
+      });
     } catch (e) { console.error('ob roster gate ' + e.message); }
     return out;
   };
@@ -1903,7 +2188,8 @@ ACTIONS.profileSave = function (ctx) {
   OB_PROFILE_KEYS.forEach(function (k) {
     if (v[k] === undefined) return;
     var s = k === 'bio' ? obText_(v[k], 2500) : obLine_(v[k], 300);
-    if (['website', 'facebook', 'instagram', 'tiktok', 'x', 'linkedin', 'youtube', 'zillow'].indexOf(k) >= 0 && s) { if (!/^https?:\/\//i.test(s)) s = 'https://' + s.replace(/^\/+/, ''); }
+    if (['website', 'facebook', 'instagram', 'tiktok', 'x', 'linkedin', 'youtube', 'zillow'].indexOf(k) >= 0) s = obSocialUrl_(k, v[k]);
+    if (obBlank_(s)) return;
     patch[k] = s;
   });
   if (v.phone !== undefined) update_('Users', u, { phone: cleanPhone_(v.phone) });
