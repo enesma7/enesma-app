@@ -69,6 +69,39 @@
     }
     function agentOf(u) { var sg = sigOf(u), n = agentName(u); return { agent_name: n, agent_first_name: u.firstName || n.split(' ')[0] || '', agent_phone: sg.email.phone || fmtPhone(u.phone), agent_email: sg.email.email || '' }; }
     function fieldsFor(u, c, x, channel) { var f = L.person(c, x), a = agentOf(u), k; for (k in a) f[k] = a[k]; f.signature = channel === 'email' ? '' : sigOf(u).text; return f; }
+    /* Per-contact email: the contact's address and city win, and a shared fallback cannot fill them. */
+    function placeFallbacks(fields, client, fb, perContact) {
+      if (channelEmailPlace(perContact)) {
+        var p = L.placeOf(client), next = Object.assign({}, fb || {});
+        delete next.property_address; delete next.city;
+        if (p.property_address) fields.property_address = p.property_address;
+        if (p.city) fields.city = p.city;
+        return next;
+      }
+      var one = L.placeOf(client);
+      if (one.property_address && !fields.property_address) fields.property_address = one.property_address;
+      if (one.city && !fields.city) fields.city = one.city;
+      return fb || {};
+    }
+    function channelEmailPlace(perContact) { return !!perContact; }
+    function markBounced(clientId, address, err) {
+      if (!L.emailRecipientError(err)) return;
+      var x = extra(clientId);
+      x.emailBad = true;
+      x.emailBadAddress = L.normEmail(address);
+    }
+    function badEmails(u) {
+      var out = {}, seen = {};
+      (store.logs || []).forEach(function (n) {
+        if (n.channel === 'email' && n.status === 'failed' && n.clientId && L.emailRecipientError(n.error)) seen[n.clientId + '|' + L.normEmail(n.address)] = 1;
+      });
+      own(u).forEach(function (c) {
+        var addr = L.normEmail(c.email), x = (store.extras && store.extras[c.id]) || {};
+        var flagged = x.emailBad && L.normEmail(x.emailBadAddress || addr) === addr;
+        if (addr && (flagged || seen[c.id + '|' + addr])) out[c.id] = addr;
+      });
+      return out;
+    }
     function sigLines(u) { var e = sigOf(u).email || {}; return [e.name, e.title, e.phone, e.email, e.dre ? 'DRE# ' + e.dre : '', e.website].filter(function (v) { return String(v || '').trim(); }).join('\n'); }
     function withSig(u, text) { var l = sigLines(u), t = String(text || '').replace(/\s+$/, ''); return l ? t + (/[,:]$/.test(t) ? '\n' : '\n\n') + l : t; }
     function isCo(u) { return !!(deps.isAdmin && deps.isAdmin(u)); }
@@ -79,7 +112,7 @@
         connectors: { twilio: (function () { var c = connOf(u, 'twilio'); return c ? pubConn(c) : null; })(), email: (function () { var c = connOf(u, 'email'); return c ? pubConn(c) : null; })() },
         templates: (store.templates || []).filter(function (t) { return (t.userId === u.id || t.scope === 'company') && !t.deleted; }),
         blueprints: (store.blueprints || []).filter(function (p) { return !p.deleted; }),
-        canCompany: isCo(u), agent: agentOf(u), signature: sigOf(u),
+        canCompany: isCo(u), agent: agentOf(u), signature: sigOf(u), badEmails: badEmails(u),
         campaigns: (store.campaigns || []).filter(function (c) { return c.userId === u.id; }).map(summary)
       };
     }
@@ -119,13 +152,14 @@
       if (channel === 'sms' && x.smsOptOut) fail('This person is opted out of text.');
       if (channel === 'email' && x.emailOptOut) fail('This person is opted out of email.');
       var fields = fieldsFor(u, c, x, channel);
-      var body = L.fill(b.body, fields, b.fallbacks || {});
-      var subject = L.fill(b.subject || '', fields, b.fallbacks || {});
+      var fb = channel === 'email' ? placeFallbacks(fields, c, b.fallbacks || {}, false) : (b.fallbacks || {});
+      var body = L.fill(b.body, fields, fb);
+      var subject = L.fill(b.subject || '', fields, fb);
       if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail('Fill in every blank before sending.');
       if (!body.text.trim()) fail('Write a message first.');
       if (channel === 'sms') body.text = L.smsBrand(body.text);
-      var address = channel === 'email' ? L.normEmail(c.email) : L.e164(c.phone);
-      if (!address) fail(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
+      var address = channel === 'email' ? L.soloEmail(c.email) : L.e164(c.phone);
+      if (!address) fail(channel === 'email' ? (L.normEmail(c.email) ? 'That email address is not valid.' : 'Add an email address first.') : 'Add a mobile number first.');
       return { c: c, x: x, body: body, subject: subject, address: address };
     }
     function msgSendTwilio(b, u) {
@@ -142,7 +176,15 @@
       var conn = connOf(u, 'email');
       if (!conn || !conn.enabled) fail('Connect your mailbox first.');
       var text = withSig(u, d.body.text) + L.footer(unsubUrl(u, d.address), agentName(u));
-      var res = deps.sendEmail(conn, secret(conn.id), { to: d.address, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text });
+      var to = L.soloEmail(d.address);
+      if (!to) fail('Add one valid email address first.');
+      var res;
+      try {
+        res = deps.sendEmail(conn, secret(conn.id), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text });
+      } catch (sendErr) {
+        markBounced(d.c.id, to, sendErr && sendErr.message);
+        throw sendErr;
+      }
       return { log: log({ userId: u.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: text, status: 'sent', extId: (res && res.id) || '', sentAt: deps.now() }) };
     }
     function msgLog(b, u) {
@@ -187,21 +229,24 @@
       t.deleted = true; return {};
     }
     function previewPeople(u, body) {
+      var per = body.perContact === true;
       var pack = L.eligible(own(u), specFrom(u, body));
+      if (per) pack = L.applyPlaceList(pack, (body.subject || '') + '\n' + (body.body || ''));
       if (body.countsOnly) {
         return {
           rows: [],
           count: pack.eligible.length,
           people: pack.eligible.map(function (p) {
-            return { id: p.id, name: p.name, firstName: p.client.firstName || '', lastName: p.client.lastName || '', company: (p.extra && p.extra.company) || '' };
+            return { id: p.id, name: p.name, firstName: p.client.firstName || '', lastName: p.client.lastName || '', company: (p.extra && p.extra.company) || '', address: p.client.address || '', city: p.client.city || '' };
           }),
           excluded: pack.excluded.slice(0, 8),
           excludedCount: pack.excluded.length
         };
       }
-      var fb = body.fallbacks || {};
+      var fb0 = body.fallbacks || {};
       var rows = pack.eligible.map(function (p) {
         var fields = fieldsFor(u, p.client, p.extra, body.channel === 'email' ? 'email' : 'sms');
+        var fb = body.channel === 'email' ? placeFallbacks(fields, p.client, fb0, per) : fb0;
         var msg = L.fill(body.body || '', fields, fb);
         var sub = L.fill(body.subject || '', fields, fb);
         var text = (body.channel === 'email' ? withSig(u, msg.text) : L.smsBrand(msg.text)) + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address), agentName(u)) : '');
@@ -220,7 +265,7 @@
       c.channel = b.channel === 'email' ? 'email' : 'sms';
       c.provider = c.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device');
       c.subject = String(b.subject || ''); c.body = String(b.body || '');
-      c.fallbacks = b.fallbacks || {}; c.filter = { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [] };
+      c.fallbacks = b.fallbacks || {}; c.filter = { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [], perContact: b.perContact === true };
       c.updatedAt = deps.now();
       return { campaign: c };
     }
@@ -308,13 +353,20 @@
           var sentToday = (store.logs || []).filter(function (n) { return n.userId === u.id && n.method === 'email_connector' && String(n.sentAt || '').slice(0, 10) === day && (n.status === 'sent' || n.status === 'delivered'); }).length;
           if (sentToday >= cap) { r.status = 'failed'; r.error = 'Daily cap reached'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'failed'); continue; }
         }
+        if (c.channel === 'email') {
+          var to = L.soloEmail(r.address);
+          if (!to) { r.status = 'failed'; r.error = 'Bad email'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'failed'); continue; }
+          r.address = to;
+        }
         r.status = 'send_initiated'; r.updatedAt = deps.now();
         try {
+          /* One recipient per message. No cc and no bcc, so the agent is not copied and people cannot see each other. */
           var res = c.provider === 'twilio_byo' ? deps.sendTwilio(conn, sec, r.address, r.body) : deps.sendEmail(conn, sec, { to: r.address, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: r.subject, text: r.body });
           r.status = 'sent'; r.extId = (res && (res.sid || res.id)) || ''; r.updatedAt = deps.now();
           writeSendLog(u, c, r, 'sent');
         } catch (e) {
           r.status = 'failed'; r.error = e.message || 'Send failed'; r.updatedAt = deps.now();
+          if (c.channel === 'email') markBounced(r.clientId, r.address, e.message);
           writeSendLog(u, c, r, 'failed');
         }
         c.nextAt = Date.now() + gap * 1000;

@@ -2227,6 +2227,32 @@ function wireRems(root, rems, clientsById, after) {
   });
 }
 
+function emailLooksValid(addr) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(addr || '').trim()); }
+function emailIsBounced(c, addr) {
+  if (!c || !c.emailBad) return false;
+  var cur = String(addr == null ? c.email : addr || '').trim().toLowerCase();
+  if (!cur) return false;
+  if (!c.emailBadAddress) return true;
+  return String(c.emailBadAddress).trim().toLowerCase() === cur;
+}
+/* The mark sits in the same run of text as the address. Invalid format or a recorded bounce. */
+function emailMarked(addr, bounced) {
+  var s = String(addr || '').trim();
+  if (!s) return '';
+  var bad = !emailLooksValid(s) || !!bounced;
+  var why = bad && emailLooksValid(s) ? 'This email bounced' : 'This email address is not valid';
+  return '<span class="emade">' + h(s) + (bad ? '<span class="ebad" title="' + why + '" aria-label="Bad email address">!</span>' : '') + '</span>';
+}
+function stampBadEmails(clients) {
+  var map = window.TCMsg && TCMsg.badEmails;
+  if (!map || !clients) return false;
+  var changed = false;
+  clients.forEach(function (c) {
+    var hit = map[c.id] && String(map[c.id]).trim().toLowerCase() === String(c.email || '').trim().toLowerCase();
+    if (hit && !c.emailBad) { c.emailBad = true; c.emailBadAddress = c.email; changed = true; }
+  });
+  return changed;
+}
 function crmBootKey() { return 'crm:' + (isAdmin() ? crmAg() : ''); }
 function crmHome() {
   var ck = crmBootKey();
@@ -2288,13 +2314,15 @@ function crmHome() {
         qs('#cRows').innerHTML = (list.length && bulkOk && pickable.length ? '<div class="cselall"><label><input type="checkbox" id="cAll"' + (allOn ? ' checked' : '') + '> Select all' + (list.length < d.clients.length ? ' (' + pickable.length + ' shown by the filter)' : '') + '</label></div>' : '') +
           (list.length ? '<ul class="crl' + (bulkOk ? ' wpick' : '') + '">' + shown.map(function (c) {
             var open = !!CRM_UI.open[c.id], late = c.nextDue && new Date(c.nextDue).getTime() < Date.now();
-            var line = [c.status, c.phone || c.email].filter(Boolean).join(' · ');
+            var showMail = !c.phone && !!c.email;
+            var contactBit = c.phone ? h(c.phone) : (showMail ? h(c.email) : '');
+            var line = '<span class="crline">' + [h(c.status), contactBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
             var canPick = bulkOk && c.ownerId === d.me;
             return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : (bulkOk ? '<span class="cpick"></span>' : '')) + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
-              '<span class="crn"><b>' + h(cName(c)) + '</b><small>' + h(line) + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
+              '<span class="crn"><b>' + h(cName(c)) + '</b><small>' + line + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
               '<div class="crb" id="cb_' + h(c.id) + '"' + (open ? '' : ' hidden') + '><div class="kv">' +
               kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
-              kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', h(c.email)) +
+              kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') +
               (showAg ? kvr('Agent', h(c.ownerName)) : '') + (LO && c.lenderId ? kvr('Lender', lenderLabel(c.lenderName, c.lenderCompany)) : '') +
               kvr('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
               kvr('Follow-Up', c.nextDue ? '<span class="' + (late ? 'rt' : '') + '">' + h(fmtTs(c.nextDue)) + '</span>' : '') +
@@ -2330,6 +2358,7 @@ function crmHome() {
       qs('#cImp').onclick = function () { importModal(d); };
       qs('#cExp').onclick = function () { exportModal(d); };
       qs('#cGrp').onclick = function () { groupsModal(d); };
+      if (window.TCMsg && TCMsg.prefetch) TCMsg.prefetch().then(function () { if (stampBadEmails(d.clients)) draw(); }).catch(function () {});
 
     });
   } });
@@ -2353,7 +2382,7 @@ function clientView(id) {
     var kv = function (l, v) { return '<div><span>' + h(l) + '</span><b>' + (v || '—') + '</b></div>'; };
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + '</h1></div>' +
       '<div class="cact">' + (c.ownerId === S.user.id ? '<button class="btn" id="cText">Text</button><button class="ub" id="cEmail">Email</button>' : '') + '<button class="ub" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
-      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', h(c.email)) + kv('Address', h(c.address)) + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
+      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
       kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) + kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
       (c.ownerName !== undefined ? kv('Agent', h(c.ownerName)) : '') +
       (lendOn(d) ? kv('Lender', g.lender ? lenderLabel(g.lender.name, g.lender.company) + ([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).length ? '<small class="lco">' + h([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).join(' · ')) + '</small>' : '') : '') : '') +
@@ -2462,7 +2491,7 @@ function bdayValue(m) {
 function spouseSection(c) {
   var bits = [['Spouse/Partner First Name', c.spouseFirstName], ['Spouse/Partner Last Name', c.spouseLastName], ['Spouse/Partner Phone', c.spousePhone], ['Spouse/Partner Email', c.spouseEmail]].filter(function (x) { return String(x[1] || '').trim(); });
   if (!bits.length) return '';
-  return '<div class="spouse"><h3 class="csub">Spouse/Partner</h3><div class="kv">' + bits.map(function (x) { return '<div><span>' + h(x[0]) + '</span><b>' + h(x[1]) + '</b></div>'; }).join('') + '</div></div>';
+  return '<div class="spouse"><h3 class="csub">Spouse/Partner</h3><div class="kv">' + bits.map(function (x) { var v = x[0].indexOf('Email') >= 0 ? emailMarked(x[1], false) : h(x[1]); return '<div><span>' + h(x[0]) + '</span><b>' + v + '</b></div>'; }).join('') + '</div></div>';
 }
 function clientForm(c, d, linked, curLender) {
   var isNew = !c; c = c || { type: '', status: 'New Lead', tags: [], groups: [], txnIds: [] };
@@ -2470,8 +2499,10 @@ function clientForm(c, d, linked, curLender) {
   var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
   var inp = function (id, l, v, type, extra) { return '<div class="f' + (extra || '') + '"><label for="' + id + '">' + l + '</label><input type="' + (type || 'text') + '" id="' + id + '" value="' + h(v || '') + '"' + (type === 'email' ? ' autocapitalize="none" spellcheck="false"' : '') + '></div>'; };
   var m = modal('<h2>' + (isNew ? 'Add Client' : 'Edit Client') + '</h2><div id="ce"></div><form id="cf" novalidate><div class="fgrid">' +
-    inp('cfF', 'First name', c.firstName) + inp('cfL', 'Last name', c.lastName) + '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' + inp('cfE', 'Email', c.email, 'email', ' w2') + inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '') +
-    '<div class="f w3"><h3 class="csub">Spouse/Partner</h3></div>' + inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) + '<div class="f"><label for="cfSP">Spouse/Partner Phone</label><input type="tel" id="cfSP" inputmode="tel" autocomplete="tel" placeholder="000-000-0000" maxlength="12" value="' + h(c.spousePhone || '') + '"></div>' + inp('cfSE', 'Spouse/Partner Email', c.spouseEmail, 'email', ' w2') +
+    inp('cfF', 'First name', c.firstName) + inp('cfL', 'Last name', c.lastName) + '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
+    '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' + inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '') +
+    '<div class="f w3"><h3 class="csub">Spouse/Partner</h3></div>' + inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) + '<div class="f"><label for="cfSP">Spouse/Partner Phone</label><input type="tel" id="cfSP" inputmode="tel" autocomplete="tel" placeholder="000-000-0000" maxlength="12" value="' + h(c.spousePhone || '') + '"></div>' +
+    '<div class="f w2"><label for="cfSE">Spouse/Partner Email</label><div class="emailine"><input type="email" id="cfSE" autocapitalize="none" spellcheck="false" value="' + h(c.spouseEmail || '') + '"><span class="ebad" id="cfSEbad" hidden aria-label="Bad email address">!</span></div></div>' +
     '<div class="f"><label for="cfT">Client type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfSo">Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + d.sources.map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
@@ -2595,6 +2626,18 @@ function clientForm(c, d, linked, curLender) {
   })();
   wirePhone(qs('#cfP', m));
   wirePhone(qs('#cfSP', m));
+  function syncEmailMark(input, mark, bouncedAddr) {
+    if (!input || !mark) return;
+    var v = input.value.trim();
+    var bounced = bouncedAddr && v.toLowerCase() === String(bouncedAddr).trim().toLowerCase();
+    var bad = v && (!emailLooksValid(v) || bounced);
+    mark.hidden = !bad;
+    mark.title = bounced && emailLooksValid(v) ? 'This email bounced' : 'This email address is not valid';
+  }
+  syncEmailMark(qs('#cfE', m), qs('#cfEbad', m), c.emailBad ? (c.emailBadAddress || c.email) : '');
+  syncEmailMark(qs('#cfSE', m), qs('#cfSEbad', m), '');
+  if (qs('#cfE', m)) qs('#cfE', m).addEventListener('input', function () { syncEmailMark(qs('#cfE', m), qs('#cfEbad', m), c.emailBad ? (c.emailBadAddress || c.email) : ''); });
+  if (qs('#cfSE', m)) qs('#cfSE', m).addEventListener('input', function () { syncEmailMark(qs('#cfSE', m), qs('#cfSEbad', m), ''); });
   if (qs('#cfO', m)) qs('#cfO', m).onchange = function () { if (qs('#cfLnew', m)) qs('#cfLnew', m).innerHTML = ''; drawPicks(); };
   if (LO) {
     qs('#cfLq', m).addEventListener('input', drawLenders);

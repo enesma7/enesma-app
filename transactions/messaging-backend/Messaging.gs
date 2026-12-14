@@ -4,7 +4,7 @@
  * migrate190() only adds tabs and empty header cells. It never rewrites client rows.
  */
 var MSG_TABLES_ = {
-  MsgClients: ['id', 'company', 'smsConsent', 'smsSource', 'smsAt', 'emailConsent', 'emailSource', 'emailAt', 'smsOptOut', 'emailOptOut', 'updatedAt'],
+  MsgClients: ['id', 'company', 'smsConsent', 'smsSource', 'smsAt', 'emailConsent', 'emailSource', 'emailAt', 'smsOptOut', 'emailOptOut', 'emailBad', 'emailBadAddress', 'updatedAt'],
   MsgConnectors: ['id', 'userId', 'channel', 'enabled', 'label', 'sender', 'secret', 'config', 'status', 'verifiedAt', 'deleted', 'createdAt', 'updatedAt'],
   MsgTemplates: ['id', 'userId', 'channel', 'name', 'subject', 'body', 'deleted', 'createdAt', 'updatedAt', 'scope', 'lang', 'key', 'category'],
   MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt', 'sendAt', 'series', 'step'],
@@ -17,7 +17,8 @@ var MSG_TABLES_ = {
 var MSG_ACTIONS = {};
 var MSG_READ_ACTIONS = { msgBoot: true, msgClient: true, msgPreview: true, msgCampaign: true, getUserDres: true };
 /* Client fields come from the client row; agent fields from the sender's profile + signature; detail fields from the campaign's fallbacks. */
-var MSG_TOKENS_ = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
+var MSG_TOKENS_ = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, city: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
+var MSG_STATES_ = { AL: 1, AK: 1, AZ: 1, AR: 1, CA: 1, CO: 1, CT: 1, DE: 1, DC: 1, FL: 1, GA: 1, HI: 1, ID: 1, IL: 1, IN: 1, IA: 1, KS: 1, KY: 1, LA: 1, ME: 1, MD: 1, MA: 1, MI: 1, MN: 1, MS: 1, MO: 1, MT: 1, NE: 1, NV: 1, NH: 1, NJ: 1, NM: 1, NY: 1, NC: 1, ND: 1, OH: 1, OK: 1, OR: 1, PA: 1, RI: 1, SC: 1, SD: 1, TN: 1, TX: 1, UT: 1, VT: 1, VA: 1, WA: 1, WV: 1, WI: 1, WY: 1 };
 var MSG_OPTIONAL_TOKENS_ = { signature: 1 };
 var MSG_OFFICE_ = { name: 'ENESMA Realty', address: '8311 Haven Ave #150, Rancho Cucamonga, CA 91730' };
 /* Footer logo for the HTML part (gold reads on light and dark mode); the plain-text part and SMS keep the words "ENESMA Realty". */
@@ -88,6 +89,76 @@ function msgList_(v) {
 function msgDigits_(v) { var d = String(v || '').replace(/\D/g, ''); if (d.charAt(0) === '1' && d.length === 11) d = d.slice(1); return d; }
 function msgE164_(v) { var d = msgDigits_(v); return d.length === 10 ? '+1' + d : ''; }
 function msgMail_(v) { return String(v || '').trim().toLowerCase(); }
+function msgSoloEmail_(v) {
+  var s = msgMail_(v);
+  if (!s || s.indexOf(',') >= 0 || s.indexOf(';') >= 0) return '';
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) ? s : '';
+}
+/* Unknown and blank email consent stay stored that way. Sending treats them as yes because the contact is in the CRM. Explicit No is not. */
+function msgEmailAllows_(extra) { return String(extra && extra.emailConsent || '').trim().toLowerCase() !== 'no'; }
+function msgBounce_(msg) {
+  var s = String(msg || '');
+  if (!s || /password|daily (mailbox )?limit|relay|not configured|opted out|cap reached/i.test(s)) return false;
+  return /bounce|undeliver|user unknown|mailbox (unavailable|not found|full)|invalid (recipient|address|mailbox)|recipient (rejected|address rejected)|address rejected|no such user|5\d\d/i.test(s);
+}
+function msgPlace_(c) {
+  var explicit = String((c && c.city) || '').trim();
+  var raw = String((c && c.address) || '').replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
+  if (explicit) return { property_address: raw, city: explicit };
+  if (!raw) return { property_address: '', city: '' };
+  var parts = raw.split(/\s*(?:,|\n)\s*/).map(function (s) { return s.trim(); }).filter(Boolean);
+  if (parts.length < 2) return { property_address: raw, city: '' };
+  var last = parts[parts.length - 1], city = '', street = parts, stateOnly = last.match(/^([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+  if (stateOnly && MSG_STATES_[stateOnly[1].toUpperCase()]) { city = parts[parts.length - 2]; street = parts.slice(0, -2); }
+  else {
+    var both = last.match(/^(.+?)\s+([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+    if (both && MSG_STATES_[both[2].toUpperCase()] && both[1] && !/\d/.test(both[1])) { city = both[1].trim(); street = parts.slice(0, -1); }
+    else if (!/\d/.test(last)) { city = last; street = parts.slice(0, -1); }
+  }
+  city = String(city || '').replace(/\s+\d{5}(?:-\d{4})?$/, '').trim();
+  if (!city) return { property_address: raw, city: '' };
+  return { property_address: street.join(', ').trim(), city: city };
+}
+function msgPlaceNeeds_(text) {
+  var need = { property_address: 0, city: 0 };
+  String(text || '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, raw) {
+    var k = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' }[raw.toLowerCase()] || raw.toLowerCase();
+    if (k === 'property_address' || k === 'city') need[k] = 1;
+    return '';
+  });
+  return need;
+}
+function msgApplyPlace_(pack, text) {
+  var need = msgPlaceNeeds_(text);
+  if (!need.property_address && !need.city) return pack;
+  var eligible = [], excluded = pack.excluded.slice();
+  pack.eligible.forEach(function (p) {
+    var place = msgPlace_(p.client);
+    if (need.property_address && !place.property_address) { excluded.push({ id: p.id, name: p.name, reason: 'No address' }); return; }
+    if (need.city && !place.city) { excluded.push({ id: p.id, name: p.name, reason: 'No city' }); return; }
+    eligible.push(p);
+  });
+  return { eligible: eligible, excluded: excluded };
+}
+function msgStampPlace_(fields, client, fb, perContact) {
+  var place = msgPlace_(client);
+  if (perContact) {
+    var next = {};
+    Object.keys(fb || {}).forEach(function (k) { if (k !== 'property_address' && k !== 'city') next[k] = fb[k]; });
+    if (place.property_address) fields.property_address = place.property_address;
+    if (place.city) fields.city = place.city;
+    return next;
+  }
+  if (place.property_address && !fields.property_address) fields.property_address = place.property_address;
+  if (place.city && !fields.city) fields.city = place.city;
+  return fb || {};
+}
+function msgMarkBounce_(clientId, address, err) {
+  if (!msgBounce_(err)) return;
+  var x = msgExtra_(clientId);
+  x.emailBad = '1'; x.emailBadAddress = msgMail_(address);
+  msgSaveExtra_(x);
+}
 function msgOn_(v) { return v === true || v === '1'; }
 function msgProviders_() {
   return {
@@ -223,12 +294,27 @@ function msgSenderOnly_(ctx, c) {
   if (c.ownerId !== ctx.user.id) fail_('You can message your own clients.', 'FORBIDDEN');
 }
 
+function msgBadEmails_(ctx) {
+  var seen = {};
+  all_('MsgLogs').forEach(function (n) {
+    if (n.channel === 'email' && n.status === 'failed' && n.clientId && msgBounce_(n.error)) seen[n.clientId + '|' + msgMail_(n.address)] = 1;
+  });
+  all_('MsgClients').forEach(function (x) {
+    if (msgOn_(x.emailBad) && x.emailBadAddress) seen[x.id + '|' + msgMail_(x.emailBadAddress)] = 1;
+  });
+  var out = {};
+  msgOwnClients_(ctx).forEach(function (c) {
+    var addr = msgMail_(c.email);
+    if (addr && seen[c.id + '|' + addr]) out[c.id] = addr;
+  });
+  return out;
+}
 MSG_ACTIONS.msgBoot = function (ctx) {
   msgReady_();
   try { msgSyncCompanyLenders_(false); } catch (e) { console.warn('company lenders: ' + (e && e.message)); }
   var u = ctx.user.id;
   var twc = msgConn_(u, 'twilio');
-  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
+  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', badEmails: msgBadEmails_(ctx), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
 };
 /* Reply link an agent pastes into Twilio (number → Messaging → A message comes in, POST).
    Base = MSG_TWILIO_HOOK_BASE, else MSG_RELAY_URL + '/twilio/in'. Path id = the agent's connector id. */
@@ -247,7 +333,8 @@ MSG_ACTIONS.msgClient = function (ctx) {
   var logs = all_('MsgLogs').filter(function (n) { return n.clientId === c.id && (n.userId === ctx.user.id || crmIsAdmin_(ctx)); });
   logs.sort(function (a, b) { return String(a.createdAt).localeCompare(String(b.createdAt)); });
   var x = msgExtra_(c.id);
-  return { extra: { company: x.company || '', smsConsent: x.smsConsent || 'unknown', emailConsent: x.emailConsent || 'unknown', smsOptOut: msgOn_(x.smsOptOut), emailOptOut: msgOn_(x.emailOptOut) }, logs: logs, canSend: c.ownerId === ctx.user.id };
+  var addr = msgMail_(c.email), bounced = !!(addr && ((msgOn_(x.emailBad) && msgMail_(x.emailBadAddress || addr) === addr) || logs.some(function (n) { return n.channel === 'email' && n.status === 'failed' && msgMail_(n.address) === addr && msgBounce_(n.error); })));
+  return { extra: { company: x.company || '', smsConsent: x.smsConsent || 'unknown', emailConsent: x.emailConsent || 'unknown', smsOptOut: msgOn_(x.smsOptOut), emailOptOut: msgOn_(x.emailOptOut), emailBad: bounced, emailBadAddress: bounced ? addr : '' }, logs: logs, canSend: c.ownerId === ctx.user.id };
 };
 MSG_ACTIONS.msgSaveClient = function (ctx) {
   msgReady_();
@@ -276,13 +363,14 @@ function msgDirect_(ctx, channel) {
   if (channel === 'sms' && msgOn_(x.smsOptOut)) fail_('This person is opted out of text.');
   if (channel === 'email' && msgOn_(x.emailOptOut)) fail_('This person is opted out of email.');
   var fields = msgFields_(ctx.user.id, c, x, channel);
-  var body = msgFill_(b.body, fields, b.fallbacks || {});
-  var subject = msgFill_(b.subject || '', fields, b.fallbacks || {});
+  var fb = channel === 'email' ? msgStampPlace_(fields, c, b.fallbacks || {}, false) : (b.fallbacks || {});
+  var body = msgFill_(b.body, fields, fb);
+  var subject = msgFill_(b.subject || '', fields, fb);
   if (!body.ok || (channel === 'email' && b.subject && !subject.ok)) fail_('Fill in every blank before sending.');
   if (!String(body.text).trim()) fail_('Write a message first.');
   if (channel === 'sms') body.text = msgSmsBrand_(body.text);
-  var address = channel === 'email' ? msgMail_(c.email) : msgE164_(c.phone);
-  if (!address) fail_(channel === 'email' ? 'Add an email address first.' : 'Add a mobile number first.');
+  var address = channel === 'email' ? msgSoloEmail_(c.email) : msgE164_(c.phone);
+  if (!address) fail_(channel === 'email' ? (msgMail_(c.email) ? 'That email address is not valid.' : 'Add an email address first.') : 'Add a mobile number first.');
   if (msgSuppressed_(ctx.user.id, channel, address)) fail_(channel === 'email' ? 'This person is opted out of email.' : 'This person is opted out of text.');
   return { c: c, body: body, subject: subject, address: address };
 }
@@ -313,7 +401,11 @@ MSG_ACTIONS.msgSendEmail = function (ctx) {
   if (!String(d.subject.text).trim()) fail_('Add a subject first.');
   msgCapCheck_(ctx.user.id, cfg);
   var full = msgWithSig_(ctx.user.id, d.body.text) + msgFooter_(msgUnsubUrl_(ctx, d.address), ctx.user.id);
-  var res = msgRelaySend_(conn, msgSecret_(conn), { to: d.address, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: msgHtml_(ctx.user.id, full) });
+  var to = msgSoloEmail_(d.address);
+  if (!to) fail_('Add one valid email address first.');
+  var res;
+  try { res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: msgHtml_(ctx.user.id, full) }); }
+  catch (sendErr) { msgMarkBounce_(d.c.id, to, sendErr && sendErr.message); throw sendErr; }
   var row = msgLogRow_({ userId: ctx.user.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: d.body.text, status: 'sent', extId: res.id || '', sentAt: nowIso_() });
   msgActivity_(ctx, d.c, 'email', 'sent', d.subject.text, d.body.text);
   return { log: row };
@@ -357,10 +449,11 @@ function msgEligible_(ctx, body) {
     if (seen[c.id]) return; seen[c.id] = 1;
     var x = msgExtra_(c.id), name = crmName_(c) || 'Client';
     if (body.excludeIds && body.excludeIds.indexOf(c.id) >= 0) { excluded.push({ id: c.id, name: name, reason: 'Excluded' }); return; }
-    var address = channel === 'email' ? msgMail_(c.email) : msgE164_(c.phone);
-    if (!address) { excluded.push({ id: c.id, name: name, reason: channel === 'email' ? 'No email' : 'No mobile' }); return; }
+    var address = channel === 'email' ? msgSoloEmail_(c.email) : msgE164_(c.phone);
+    if (!address) { excluded.push({ id: c.id, name: name, reason: channel === 'email' ? (msgMail_(c.email) ? 'Bad email' : 'No email') : 'No mobile' }); return; }
     if ((channel === 'email' ? msgOn_(x.emailOptOut) : msgOn_(x.smsOptOut)) || msgSuppressed_(ctx.user.id, channel, address)) { excluded.push({ id: c.id, name: name, reason: 'Opted out' }); return; }
-    if (body.bulk !== false && (channel === 'email' ? x.emailConsent : x.smsConsent) !== 'yes') { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
+    if (body.bulk !== false && channel === 'email' && !msgEmailAllows_(x)) { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
+    if (body.bulk !== false && channel !== 'email' && x.smsConsent !== 'yes') { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
     eligible.push({ id: c.id, name: name, address: address, client: c, extra: x });
   });
   return { eligible: eligible, excluded: excluded };
@@ -398,7 +491,7 @@ function msgSlim_(pack) {
     rows: [],
     count: pack.eligible.length,
     people: pack.eligible.map(function (p) {
-      return { id: p.id, name: p.name, firstName: p.client.firstName || '', lastName: p.client.lastName || '', company: (p.extra && p.extra.company) || '' };
+      return { id: p.id, name: p.name, firstName: p.client.firstName || '', lastName: p.client.lastName || '', company: (p.extra && p.extra.company) || '', address: p.client.address || '', city: p.client.city || '' };
     }),
     excluded: pack.excluded.slice(0, 8).map(function (x) { return { id: x.id, name: x.name, reason: x.reason }; }),
     excludedCount: pack.excluded.length
@@ -406,21 +499,29 @@ function msgSlim_(pack) {
 }
 MSG_ACTIONS.msgPreview = function (ctx) {
   msgReady_(); msgPhase_('bulk');
-  var b = ctx.body;
-  if (b.countsOnly) {
-    var cache = msgScriptCache_(), key = msgCountKey_(ctx, b), hit = '';
-    if (cache) { try { hit = cache.get(key) || ''; } catch (e) { hit = ''; } }
-    if (hit) { try { return JSON.parse(hit); } catch (e2) {} }
-    var slim = msgSlim_(msgEligible_(ctx, b));
-    if (cache) {
-      var raw = JSON.stringify(slim);
-      if (raw.length < 90000) { try { cache.put(key, raw, 120); } catch (e3) {} }
-    }
-    return slim;
+  var b = ctx.body, per = b.perContact === true;
+  function packOf() {
+    var pack = msgEligible_(ctx, b);
+    return per ? msgApplyPlace_(pack, (b.subject || '') + '\n' + (b.body || '')) : pack;
   }
-  var pack = msgEligible_(ctx, b), fb = b.fallbacks || {};
+  if (b.countsOnly) {
+    if (!per) {
+      var cache = msgScriptCache_(), key = msgCountKey_(ctx, b), hit = '';
+      if (cache) { try { hit = cache.get(key) || ''; } catch (e) { hit = ''; } }
+      if (hit) { try { return JSON.parse(hit); } catch (e2) {} }
+      var slim = msgSlim_(packOf());
+      if (cache) {
+        var raw = JSON.stringify(slim);
+        if (raw.length < 90000) { try { cache.put(key, raw, 120); } catch (e3) {} }
+      }
+      return slim;
+    }
+    return msgSlim_(packOf());
+  }
+  var pack = packOf(), fb0 = b.fallbacks || {};
   var rows = pack.eligible.map(function (p) {
     var fields = msgFields_(ctx.user.id, p.client, p.extra, b.channel === 'email' ? 'email' : 'sms');
+    var fb = b.channel === 'email' ? msgStampPlace_(fields, p.client, fb0, per) : fb0;
     var msg = msgFill_(b.body || '', fields, fb);
     var sub = msgFill_(b.subject || '', fields, fb);
     var text = (b.channel === 'email' ? msgWithSig_(ctx.user.id, msg.text) : msgSmsBrand_(msg.text)) + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address), ctx.user.id) : '');
@@ -441,7 +542,7 @@ MSG_ACTIONS.msgSaveCampaign = function (ctx) {
     c.status = 'draft'; c.approvedAt = '';
     all_('MsgRecipients').forEach(function (r) { if (r.campaignId === c.id && r.status === 'pending') update_('MsgRecipients', r, { status: 'canceled' }); });
   }
-  var row = { name: crmLine_(b.name || 'Campaign').slice(0, 80) || 'Campaign', channel: b.channel === 'email' ? 'email' : 'sms', provider: b.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device'), subject: b.subject || '', body: b.body || '', fallbacks: b.fallbacks || {}, filter: { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [] }, updatedAt: nowIso_() };
+  var row = { name: crmLine_(b.name || 'Campaign').slice(0, 80) || 'Campaign', channel: b.channel === 'email' ? 'email' : 'sms', provider: b.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device'), subject: b.subject || '', body: b.body || '', fallbacks: b.fallbacks || {}, filter: { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [], perContact: b.perContact === true }, updatedAt: nowIso_() };
   if (!c) c = insert_('MsgCampaigns', Object.assign({ id: newId_('MC'), userId: ctx.user.id, status: 'draft', createdAt: nowIso_() }, row));
   else update_('MsgCampaigns', c, row);
   return { campaign: c };
@@ -526,13 +627,20 @@ function msgPump_(ctx, c, limit) {
       update_('MsgRecipients', r, { status: 'skipped', error: 'Opted out', updatedAt: nowIso_() }); msgWriteSend_(ctx, c, r, 'skipped'); continue;
     }
     if (c.provider === 'email_connector') { try { msgCapCheck_(ctx.user.id, cfg); } catch (capErr) { update_('MsgCampaigns', c, { status: 'paused' }); break; } }
+    if (c.channel === 'email') {
+      var mailTo = msgSoloEmail_(r.address);
+      if (!mailTo) { update_('MsgRecipients', r, { status: 'failed', error: 'Bad email', updatedAt: nowIso_() }); msgWriteSend_(ctx, c, r, 'failed'); continue; }
+      r.address = mailTo;
+    }
     update_('MsgRecipients', r, { status: 'send_initiated', updatedAt: nowIso_() });
     try {
+      /* One RCPT, no cc and no bcc. The agent is not copied and recipients never share a message. */
       var res = c.provider === 'twilio_byo' ? msgTwilioSend_(conn, msgSecret_(conn), r.address, r.body) : msgRelaySend_(conn, msgSecret_(conn), { to: r.address, from: conn.sender, fromName: cfg.fromName || '', subject: r.subject, text: r.body, html: msgHtml_(c.userId, r.body) });
       update_('MsgRecipients', r, { status: 'sent', extId: (res && (res.sid || res.id)) || '', updatedAt: nowIso_() });
       msgWriteSend_(ctx, c, r, 'sent');
     } catch (e) {
       update_('MsgRecipients', r, { status: 'failed', error: e.message || 'Send failed', updatedAt: nowIso_() });
+      if (c.channel === 'email') msgMarkBounce_(r.clientId, r.address, e.message);
       msgWriteSend_(ctx, c, r, 'failed');
     }
     update_('MsgCampaigns', c, { nextAt: String(Date.now() + gap * 1000) });

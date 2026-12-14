@@ -14,6 +14,8 @@ assert.strictEqual(canon({ ts: '1', host: 'smtp.gmail.com', port: 465, secure: '
 const data = smtpData({ from: 'a@b.co', fromName: 'Ada', to: 'c@d.co', subject: 'Hi', text: 'Hello\n.dot' });
 assert.ok(data.indexOf('Subject: =?UTF-8?B?') === 0 || data.indexOf('Subject: =?UTF-8?B?') > 0);
 assert.ok(data.indexOf('\r\n..dot') >= 0);
+assert.strictEqual((data.match(/^To: /gm) || []).length, 1);
+assert.ok(!/^Cc: /m.test(data) && !/^Bcc: /m.test(data));
 assert.ok(data.trim().endsWith('.'));
 assert.strictEqual(canon({ ts: '1', text: 'a', html: '<b>a</b>' }).split('\n').pop(), '<b>a</b>');
 const mixed = smtpData({ from: 'a@b.co', to: 'c@d.co', subject: 'Hi', text: 'Hello', html: '<p>Hello</p>' });
