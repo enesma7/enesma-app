@@ -4,9 +4,12 @@
   'use strict';
   var GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ ÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
   var EXT = '^{}\\[~]|€';
-  var KEYS = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
+  var KEYS = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, city: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
   var OPTIONAL = { signature: 1 };
+  /* Shared blanks an agent types once (open house, appointment). property_address stays here for texts and event campaigns.
+     Email All does not use it: that address and city come from each contact. */
   var DETAILS = { property_address: 'Property address', open_house_date: 'Open house date', open_house_time: 'Open house hours', appointment_time: 'Appointment time' };
+  var STATES = { AL: 1, AK: 1, AZ: 1, AR: 1, CA: 1, CO: 1, CT: 1, DE: 1, DC: 1, FL: 1, GA: 1, HI: 1, ID: 1, IL: 1, IN: 1, IA: 1, KS: 1, KY: 1, LA: 1, ME: 1, MD: 1, MA: 1, MI: 1, MN: 1, MS: 1, MO: 1, MT: 1, NE: 1, NV: 1, NH: 1, NJ: 1, NM: 1, NY: 1, NC: 1, ND: 1, OH: 1, OK: 1, OR: 1, PA: 1, RI: 1, SC: 1, SD: 1, TN: 1, TX: 1, UT: 1, VT: 1, VA: 1, WA: 1, WV: 1, WI: 1, WY: 1 };
   var ALIAS = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' };
   var OFFICE = { name: 'ENESMA Realty', address: '8311 Haven Ave #150, Rancho Cucamonga, CA 91730' };
   var PROVIDERS = {
@@ -171,6 +174,22 @@
   }
   function e164(v) { var d = digits(v); return d.length === 10 ? '+1' + d : ''; }
   function normEmail(v) { return String(v || '').trim().toLowerCase(); }
+  /* One mailbox only. Commas, semicolons, and anything that is not a single address are rejected. */
+  function soloEmail(v) {
+    var s = normEmail(v);
+    if (!s || s.indexOf(',') >= 0 || s.indexOf(';') >= 0) return '';
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) ? s : '';
+  }
+  /* Being in the CRM is email-marketing consent. Only an explicit No is a refusal.
+     Unknown and blank stay stored as they are and are treated as yes here. Opt-out is a separate check. */
+  function emailAllows(extra) {
+    return String(extra && extra.emailConsent || '').trim().toLowerCase() !== 'no';
+  }
+  function emailRecipientError(msg) {
+    var s = String(msg || '');
+    if (!s || /password|daily (mailbox )?limit|relay|not configured|opted out|cap reached/i.test(s)) return false;
+    return /bounce|undeliver|user unknown|mailbox (unavailable|not found|full)|invalid (recipient|address|mailbox)|recipient (rejected|address rejected)|address rejected|no such user|5\d\d/i.test(s);
+  }
   function smsLink(phone, body) {
     var n = e164(phone);
     if (!n) return '';
@@ -185,6 +204,65 @@
     var first = String((c && c.firstName) || '').trim();
     var last = String((c && c.lastName) || '').trim();
     return { first_name: first, last_name: last, full_name: [first, last].filter(Boolean).join(' '), company: String(extra.company || (c && c.company) || '').trim() };
+  }
+  /* Contact Address → { property_address, city }.
+     A separate city field wins and the Address field is the street.
+     Otherwise the Address is split on commas or line breaks:
+       "123 Main St, Rialto" → street 123 Main St, city Rialto
+       "123 Main St, Rialto, CA 91730" → street 123 Main St, city Rialto
+       "123 Main St, Rialto CA 91730" → street 123 Main St, city Rialto
+       "123 Main St, Apt 4, Rialto, CA" → street 123 Main St, Apt 4, city Rialto
+     A last piece that is a 2-letter state (optional ZIP) means the piece before it is the city.
+     A last piece with no digits ("Rialto") is the city. A piece with a digit ("Apt 4") stays in the street.
+     One line with no comma ("400 Sample St") is the whole property address and city stays empty. */
+  function placeOf(c) {
+    var explicit = String((c && c.city) || '').trim();
+    var raw = String((c && c.address) || '').replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
+    if (explicit) return { property_address: raw, city: explicit };
+    if (!raw) return { property_address: '', city: '' };
+    var parts = raw.split(/\s*(?:,|\n)\s*/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (parts.length < 2) return { property_address: raw, city: '' };
+    var last = parts[parts.length - 1], city = '', street = parts;
+    var stateOnly = last.match(/^([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+    if (stateOnly && STATES[stateOnly[1].toUpperCase()]) {
+      city = parts[parts.length - 2];
+      street = parts.slice(0, -2);
+    } else {
+      var both = last.match(/^(.+?)\s+([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+      if (both && STATES[both[2].toUpperCase()] && both[1] && !/\d/.test(both[1])) {
+        city = both[1].trim();
+        street = parts.slice(0, -1);
+      } else if (!/\d/.test(last)) {
+        city = last;
+        street = parts.slice(0, -1);
+      }
+    }
+    city = String(city || '').replace(/\s+\d{5}(?:-\d{4})?$/, '').trim();
+    var line = street.join(', ').trim();
+    if (!city) return { property_address: raw, city: '' };
+    return { property_address: line, city: city };
+  }
+  function placeNeeds(text) {
+    var need = { property_address: 0, city: 0 };
+    String(text || '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, function (_, rawKey) {
+      var k = ALIAS[rawKey.toLowerCase()] || rawKey.toLowerCase();
+      if (k === 'property_address' || k === 'city') need[k] = 1;
+      return '';
+    });
+    return need;
+  }
+  /* Drop people whose own address or city cannot fill a token the message uses. */
+  function applyPlaceList(pack, text) {
+    var need = placeNeeds(text);
+    if (!need.property_address && !need.city) return pack;
+    var eligible = [], excluded = (pack.excluded || []).slice();
+    (pack.eligible || []).forEach(function (p) {
+      var place = placeOf(p.client);
+      if (need.property_address && !place.property_address) { excluded.push({ id: p.id, name: p.name, reason: 'No address' }); return; }
+      if (need.city && !place.city) { excluded.push({ id: p.id, name: p.name, reason: 'No city' }); return; }
+      eligible.push(p);
+    });
+    return { eligible: eligible, excluded: excluded };
   }
   function fill(text, fields, fallbacks) {
     var missing = [], seen = {};
@@ -266,11 +344,15 @@
       var extra = (spec.extras && spec.extras[c.id]) || {};
       var name = [c.firstName, c.lastName].filter(Boolean).join(' ') || 'Client';
       if (drop[c.id]) { excluded.push({ id: c.id, name: name, reason: 'Excluded' }); return; }
-      var address = channel === 'email' ? normEmail(c.email) : e164(c.phone);
-      if (!address) { excluded.push({ id: c.id, name: name, reason: channel === 'email' ? 'No email' : 'No mobile' }); return; }
+      var address = channel === 'email' ? soloEmail(c.email) : e164(c.phone);
+      if (!address) {
+        var rawEmail = normEmail(c.email);
+        excluded.push({ id: c.id, name: name, reason: channel === 'email' ? (rawEmail ? 'Bad email' : 'No email') : 'No mobile' });
+        return;
+      }
       if (suppressed[address] || (channel === 'email' ? extra.emailOptOut : extra.smsOptOut)) { excluded.push({ id: c.id, name: name, reason: 'Opted out' }); return; }
-      var consent = channel === 'email' ? extra.emailConsent : extra.smsConsent;
-      if (bulk && consent !== 'yes') { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
+      if (bulk && channel === 'email' && !emailAllows(extra)) { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
+      if (bulk && channel !== 'email' && extra.smsConsent !== 'yes') { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
       eligible.push({ id: c.id, name: name, address: address, client: c, extra: extra });
     });
     return { eligible: eligible, excluded: excluded };
@@ -279,7 +361,8 @@
   root.TCMsgLogic = {
     OFFICE: OFFICE, PROVIDERS: PROVIDERS, sha256: sha256, hex: hex, hmac: hmac, b64url: b64url,
     seal: seal, openSeal: openSeal, signToken: signToken, readToken: readToken,
-    digits: digits, e164: e164, normEmail: normEmail, smsLink: smsLink, mailLink: mailLink,
-    person: person, fill: fill, DETAILS: DETAILS, detailKeys: detailKeys, gsm: gsm, footer: footer, smsBrand: smsBrand, eligible: eligible
+    digits: digits, e164: e164, normEmail: normEmail, soloEmail: soloEmail, emailAllows: emailAllows, emailRecipientError: emailRecipientError,
+    smsLink: smsLink, mailLink: mailLink, person: person, placeOf: placeOf, placeNeeds: placeNeeds, applyPlaceList: applyPlaceList,
+    fill: fill, DETAILS: DETAILS, detailKeys: detailKeys, gsm: gsm, footer: footer, smsBrand: smsBrand, eligible: eligible
   };
 })(typeof window !== 'undefined' ? window : globalThis);

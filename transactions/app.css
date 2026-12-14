@@ -550,6 +550,10 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .cfd .cfil{padding:0 16px;margin:0 0 6px}
 .cfd .cfn{background:var(--gold);color:var(--k)}
 .cfa{padding:0 16px 12px;text-align:right}
+.emailine{display:flex;align-items:center;gap:6px}.emailine input{flex:1;min-width:0}
+.emade{white-space:nowrap}
+.kv div b .emade{display:inline;font-size:inherit;font-weight:500;letter-spacing:0;text-transform:none;color:inherit}
+.ebad,.kv div b .ebad,.emade .ebad{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:6px;border-radius:50%;background:linear-gradient(135deg,#EF0207,#9A0007);color:#FBFBFB;font-size:11px;font-weight:800;line-height:1;letter-spacing:0;text-transform:none;vertical-align:-2px;flex:none}
 .crl{list-style:none;margin:0;padding:0}
 .crow{border-bottom:1px solid var(--line)}
 .crow:last-child{border-bottom:0}
@@ -557,7 +561,8 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .crh:hover{background:rgba(213,190,135,.08)}
 .crn{display:flex;flex-direction:column;min-width:0;flex:1}
 .crn b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.crn small{color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crn small{display:flex;align-items:center;gap:4px;color:var(--soft);font-size:13px;min-width:0}
+.crn small .crline{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .crc{flex:none;width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);transition:transform .15s;margin-right:4px}
 .crow.open .crc{transform:rotate(-135deg)}
 .crow.open{background:rgba(213,190,135,.06)}
