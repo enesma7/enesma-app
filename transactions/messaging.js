@@ -868,6 +868,8 @@
       own.forEach(function (c) { ownIds[c.id] = c; });
       picked = picked.filter(function (id) { return ownIds[id]; });
       var myGroups = (d.groups || []).filter(function (g) { return g.ownerId === me; });
+      var myCamps = (d.emailCampaigns || []).filter(function (c) { return c.ownerId === me; });
+      var campPicks = [];
       var ok = ch === 'email' ? mailboxOn() : twilioOn();
       var label = ch === 'email' ? 'Email' : 'Text';
       if (!boot || !phase('bulk')) { A().modal('<h2>' + label + ' All</h2><p class="sub">Bulk sending turns on after the next script update.</p>'); return; }
@@ -878,7 +880,7 @@
       }
       var tpls = (boot.templates || []).filter(function (t) { return t.channel === ch; }), vals = {};
       var m = A().modal('<h2>' + label + ' All</h2><div id="bkE"></div>' +
-        '<div class="f"><label>Who gets it</label><p class="msg-metrics" id="bkWho"></p>' + (myGroups.length ? '<div class="msg-picks" id="bkG">' + myGroups.map(function (g) { return '<button type="button" class="msg-pick" data-bg="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') + '</div><small class="msg-metrics">Add a group to include everyone in it.</small>' : '') + '</div>' +
+        '<div class="f"><label>Who gets it</label><p class="msg-metrics" id="bkWho"></p>' + (myGroups.length ? '<div class="msg-picks" id="bkG">' + myGroups.map(function (g) { return '<button type="button" class="msg-pick" data-bg="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') + '</div><small class="msg-metrics">Add a group to include everyone in it.</small>' : '') + (myCamps.length ? '<div class="msg-picks" id="bkCps">' + myCamps.map(function (c) { return '<button type="button" class="msg-pick" data-bc="' + h(c.id) + '">' + h(c.name) + '</button>'; }).join('') + '</div><small class="msg-metrics">Add everyone in a campaign. Each person is shown with the campaigns they are on.</small><div class="msg-metrics" id="bkNames"></div>' : '') + '</div>' +
         '<div class="f"><label for="bkT">Template</label><select id="bkT"><option value="">Write your own</option>' + tplOptions(tpls) + '</select></div>' +
         (ch === 'email' ? '<div class="f"><label for="bkS">Subject</label><input type="text" id="bkS" maxlength="200"></div>' : '') +
         '<div class="f"><label for="bkB">Message</label><textarea id="bkB" rows="6" maxlength="' + (ch === 'email' ? 5000 : 640) + '"></textarea>' + chips(ch) + '</div>' +
@@ -891,6 +893,7 @@
       function ids() {
         var set = {}; picked.forEach(function (id) { set[id] = 1; });
         if (groups.length) own.forEach(function (c) { if ((c.groups || []).some(function (g) { return groups.indexOf(g) >= 0; })) set[c.id] = 1; });
+        if (campPicks.length) own.forEach(function (c) { if ((c.campaignIds || []).some(function (id) { return campPicks.indexOf(id) >= 0; })) set[c.id] = 1; });
         return Object.keys(set);
       }
       function fields() {
@@ -910,7 +913,9 @@
       }
       function paint() {
         var list = ids(), body = qs('#bkB', m).value, sub = ch === 'email' ? qs('#bkS', m).value : '';
-        qs('#bkWho', m).textContent = (picked.length ? picked.length + ' checked client' + (picked.length === 1 ? '' : 's') : 'No clients checked') + (groups.length ? ' + ' + groups.length + ' group' + (groups.length === 1 ? '' : 's') : '') + ' · ' + list.length + ' total';
+        qs('#bkWho', m).textContent = (picked.length ? picked.length + ' checked client' + (picked.length === 1 ? '' : 's') : 'No clients checked') + (groups.length ? ' + ' + groups.length + ' group' + (groups.length === 1 ? '' : 's') : '') + (campPicks.length ? ' + ' + campPicks.length + ' campaign' + (campPicks.length === 1 ? '' : 's') : '') + ' · ' + list.length + ' total';
+        var names = qs('#bkNames', m);
+        if (names) names.textContent = own.filter(function (c) { return list.indexOf(c.id) >= 0; }).slice(0, 8).map(function (c) { return nameOf(c) + ((c.campaignNames || []).length ? ' (' + c.campaignNames.join(', ') + ')' : ''); }).join(' · ');
         var keys = L().detailKeys(sub + '\n' + body);
         if (ch === 'email') keys = keys.filter(function (k) { return k !== 'property_address' && k !== 'city'; });
         detailInputs(m, 'bkD', keys, vals, paint);
@@ -938,6 +943,7 @@
         }, 250);
       }
       qsa('[data-bg]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-bg'), i = groups.indexOf(id); if (i >= 0) groups.splice(i, 1); else groups.push(id); b.classList.toggle('on', i < 0); b.setAttribute('aria-pressed', String(i < 0)); recount(); }; });
+      qsa('[data-bc]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-bc'), i = campPicks.indexOf(id); if (i >= 0) campPicks.splice(i, 1); else campPicks.push(id); b.classList.toggle('on', i < 0); b.setAttribute('aria-pressed', String(i < 0)); recount(); }; });
       qs('#bkT', m).onchange = function () { var t = tpls.filter(function (x) { return x.id === this.value; }, this)[0]; if (t) { qs('#bkB', m).value = t.body || ''; if (ch === 'email') qs('#bkS', m).value = t.subject || ''; } paint(); recount(); };
       ['#bkB', '#bkS'].forEach(function (k) { var el = qs(k, m); if (el) el.oninput = function () { paint(); if (ch === 'email') recount(); }; });
       qsa('.msg-chip[data-key]', m).forEach(function (b) { b.onclick = function () { insertAt(qs('#bkB', m), '{{' + b.getAttribute('data-key') + '}}'); paint(); if (ch === 'email') recount(); }; });

@@ -1,0 +1,32 @@
+/* Email campaigns. Gold, black, white, red only, same as the rest of the CRM. */
+.camp{display:flex;flex-direction:column;gap:14px}
+.camp .top{align-items:flex-end}
+.camp-list{display:flex;flex-direction:column;gap:10px}
+.camp-card{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:16px}
+.camp-card small{display:block;color:var(--soft);font-weight:600;margin-top:4px}
+.camp-stat{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 0;font-size:13px}
+.camp-stat b{font-size:16px}
+.camp-wait{padding:14px 16px}
+.camp-edit .seg{flex-wrap:wrap}
+.camp-flags{display:flex;flex-direction:column;gap:8px;margin:8px 0 16px}
+.camp-flags label{display:flex;gap:8px;align-items:center;font-weight:600;text-transform:none;letter-spacing:0;color:var(--k)}
+.camp-step{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 12px}
+.camp-h{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.camp-h span{color:var(--soft);font-size:13px;font-weight:600}
+.camp-h .link{margin-left:auto}
+.camp-when{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px}
+.camp-when label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+.camp-when input,.camp-when select{min-height:40px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--k);font-size:14px}
+.camp-es{margin-top:8px}
+.camp-es summary{cursor:pointer;font-weight:600;margin-bottom:8px}
+.camp-queue{margin-top:12px}
+.camp-q{display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:600;text-transform:none;letter-spacing:0}
+.campicks{display:flex;flex-direction:column;gap:8px}
+.f .campicks label,.campicks label{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border:1px solid rgba(0,0,7,.25);border-radius:10px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;color:var(--k);font-weight:600}
+.campicks label.on{border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;padding:8px 11px}
+.campicks input{margin:2px 0 0;width:18px;height:18px;accent-color:#D5BE87;flex:none}
+.cfil{grid-template-columns:minmax(140px,1.4fr) repeat(4,minmax(0,1fr)) minmax(180px,1.4fr)}
+.cfil .ccamp select{min-width:0}
+@media(max-width:1000px){.cfil{grid-template-columns:1fr 1fr 1fr}.camp-card{flex-direction:column}}
+@media(max-width:760px){.cfil{grid-template-columns:1fr 1fr}}
+@media(max-width:400px){.cfil{grid-template-columns:1fr}}

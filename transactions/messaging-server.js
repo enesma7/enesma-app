@@ -142,6 +142,7 @@
           if (x[opt]) suppress(u, ch, addr, 'manual_opt_out'); else clearSuppress(u, ch, addr);
         }
       });
+      if (typeof window !== 'undefined' && window.TCCampHooks && (x.emailOptOut || String(x.emailConsent || '').toLowerCase() === 'no')) window.TCCampHooks.onEmailOptOut(c.id);
       return { extra: x };
     }
     function directSend(b, u, channel) {
@@ -390,6 +391,10 @@
             if (/^(stop|unsubscribe|cancel|end|quit)$/i.test(String(m.body || '').trim())) {
               suppress(u, 'sms', m.from, 'twilio_stop');
               own(u).forEach(function (cl) { if (L.e164(cl.phone) === L.e164(m.from)) extra(cl.id).smsOptOut = true; });
+            } else {
+              own(u).forEach(function (cl) {
+                if (L.e164(cl.phone) === L.e164(m.from) && typeof window !== 'undefined' && window.TCCampHooks) window.TCCampHooks.onReply(cl.id);
+              });
             }
           });
         } catch (e2) { /* polling is best-effort */ }
@@ -440,7 +445,10 @@
       var u = { id: data.u };
       suppress(u, 'email', data.e, 'email_unsubscribe');
       own({ id: data.u }).concat(deps.allClients ? deps.allClients() : []).forEach(function (c) {
-        if (c.ownerId === data.u && L.normEmail(c.email) === data.e) extra(c.id).emailOptOut = true;
+        if (c.ownerId === data.u && L.normEmail(c.email) === data.e) {
+          extra(c.id).emailOptOut = true;
+          if (typeof window !== 'undefined' && window.TCCampHooks) window.TCCampHooks.onEmailOptOut(c.id);
+        }
       });
       return { ok: true };
     }
