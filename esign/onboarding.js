@@ -471,6 +471,24 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       I.businessName = inp(f.businessName, { disabled: locked, maxlength: 150 });
       var bizBox = h('div', { class: (f.taxClass && f.taxClass !== 'individual') ? '' : 'hidden' }, fld('Business name (as shown on your tax return)', I.businessName));
       I.taxClass.onchange = function () { bizBox.classList.toggle('hidden', !I.taxClass.value || I.taxClass.value === 'individual'); };
+      I.title = inp(f.title || 'Agent', { disabled: locked, maxlength: 80 });
+      I.bio = h('textarea', { rows: 6, maxlength: 2500, disabled: locked });
+      I.bio.value = f.bio == null ? '' : String(f.bio);
+      I.languages = inp(f.languages || '', { disabled: locked, maxlength: 300 });
+      var shot = { photoUrl: f.photoUrl || '', photoFileId: f.photoFileId || '', wait: Promise.resolve() };
+      var headshot = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', disabled: locked, 'data-k': 'headshot', onchange: function () {
+        var file = headshot.files && headshot.files[0]; if (!file) return;
+        if (['image/jpeg', 'image/png', 'image/webp'].indexOf(file.type) < 0) return toast('Use a JPG, PNG, or WebP photo.');
+        if (file.size > 4 * 1024 * 1024) return toast('Choose a photo under 4 MB.');
+        shot.wait = A.readFile(file).then(function (u8) {
+          var body = { mime: file.type, base64: A.b64FromBytes(u8) };
+          return intakeToken ? intakeApi('obIntakeHeadshot', Object.assign({ intakeToken: intakeToken }, body)) : ob('obUploadHeadshot', Object.assign({ id: f.id }, body));
+        }).then(function (r) {
+          var saved = (r && r.file) || {};
+          shot.photoUrl = (r && r.photoUrl) || saved.photoUrl || '';
+          shot.photoFileId = (r && r.photoFileId) || saved.photoFileId || '';
+        }).catch(function (e) { toast(e.message); });
+      } });
       var S2 = {}; ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtube', 'zillow', 'website'].forEach(function (k) { S2[k] = inp(so[k] || '', { disabled: locked, maxlength: 300, placeholder: k === 'website' ? 'https://' : '@handle or link' }); });
       var drive = { v: !!f.drivesClients };
       var yes = h('input', { type: 'radio', name: 'drv', checked: drive.v, disabled: locked }), no = h('input', { type: 'radio', name: 'drv', checked: !drive.v && !!f.intakeSubmittedAt, disabled: locked });
@@ -489,6 +507,9 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       var err = h('div');
       function vals() {
         var v = {}; Object.keys(I).forEach(function (k) { v[k] = I[k].value; }); v.drivesClients = drive.v;
+        v.title = String(v.title || '').trim() || 'Agent';
+        if (shot.photoUrl) v.photoUrl = shot.photoUrl;
+        if (shot.photoFileId) v.photoFileId = shot.photoFileId;
         v.socials = {}; Object.keys(S2).forEach(function (k) { if (S2[k].value.trim()) v.socials[k] = S2[k].value.trim(); }); return v;
       }
       function save(submit, b) {
@@ -496,9 +517,12 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         if (submit && !I.taxClass.value) { err.appendChild(errBox('Choose your tax classification.')); return; }
         if (submit && I.taxClass.value !== 'individual' && !I.businessName.value.trim()) { err.appendChild(errBox('Enter your business name.')); return; }
         busy(b, true, submit ? 'Submitting…' : 'Saving…');
+        var startSave = function () {
         if (submit && intakeToken && A.beacon) A.beacon('obIntakeArm', { intakeToken: intakeToken });
         var saveP = intakeToken ? intakeApi('obIntakeSave', { intakeToken: intakeToken, values: vals(), submit: !!submit }) : ob('obSaveIntake', { id: f.id, values: vals(), submit: !!submit });
         saveP.then(function () { busy(b, false); if (submit) done(); else toast('Saved.'); }).catch(function (e) { busy(b, false); err.appendChild(errBox(e.message)); });
+        };
+        shot.wait.then(startSave, startSave);
       }
       function showQueued(msg) {
         queuePacket(f.id, function (m) { msg.textContent = m; }, intakeToken).then(function (st) {
@@ -527,6 +551,9 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Complete your onboarding'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
         section('About you', null, h('div', null,
+          h('div', { class: 'row2' }, fld('Title', I.title), fld('Languages', I.languages)),
+          fld('Bio', I.bio),
+          fld('Headshot', headshot),
           h('div', { class: 'obnames' }, fld('Legal first name', inp(f.firstName, { disabled: true })), t('middleName', 'Middle name', { maxlength: 50 }), fld('Legal last name', inp(f.lastName, { disabled: true })), fld('Suffix', I.suffix)),
           h('div', { class: 'row2' }, t('phone', 'Mobile phone', { type: 'tel' }), t('birthDate', 'Birth date', { type: 'date' })),
           h('div', { class: 'row2' }, fld('Shirt size', I.shirtSize), h('div')), t('mailingAddress', 'Mailing address'), h('div', { class: 'row3' }, t('mailingCity', 'City'), t('mailingState', 'State', { maxlength: 2 }), t('mailingZip', 'ZIP', { maxlength: 10 })))),

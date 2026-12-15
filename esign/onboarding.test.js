@@ -5,7 +5,7 @@ const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.21'/.test(tc) && /ES\.VERSION = '1\.7\.30'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=25') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
+assert(R('esign/index.html').includes('onboarding.js?v=26') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
 assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
 assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
@@ -124,6 +124,13 @@ assert(es.includes('16F') && es.includes("audit_('fields_applied'"), 'ICA 16F in
 assert(es.includes("title: 'Completed'") && es.includes('ENESMA Realty'), 'completion heading and sender name stay');
 assert(tc.includes('1.13.13') && tc.includes('taxClass') && tc.includes('businessName'), 'live TC 1.13.13 fields stay');
 assert(tc.includes('DRE_AGENT_REMIND_DAYS: [5]') && tc.includes('Reminder: Transfer your license to ENESMA Realty') && tc.includes("obDreLicenseBlock_('Instructions')"), 'day-5 reminder copy');
+assert(js.includes("fld('Title', I.title)") && js.includes("fld('Bio', I.bio)") && js.includes("fld('Languages', I.languages)") && js.includes("fld('Headshot', headshot)"), 'intake profile fields');
+assert(js.includes("h('textarea', { rows: 6, maxlength: 2500, disabled: locked })") && js.includes('I.bio.value = f.bio == null ? \'\' : String(f.bio)'), 'bio keeps line breaks');
+assert(js.includes("v.title = String(v.title || '').trim() || 'Agent'"), 'blank title becomes Agent');
+assert(js.includes("accept: 'image/png,image/jpeg,image/webp'") && js.includes('obIntakeHeadshot') && js.includes('obUploadHeadshot'), 'png headshot upload');
+assert(!/fld\('Title'[\s\S]{0,80}placeholder/.test(js) && !/fld\('Bio'[\s\S]{0,80}placeholder/.test(js) && !/fld\('Languages'[\s\S]{0,120}placeholder/.test(js) && !/fld\('Headshot'[\s\S]{0,160}placeholder/.test(js), 'new fields have no placeholder notes');
+assert(tc.includes('function obApplyHeadshot_') && tc.includes("mime !== 'image/png'") && tc.includes('ENESMA Agent Photos') && tc.includes("https://drive.google.com/thumbnail?id=") && tc.includes('ACTIONS.obIntakeHeadshot'), 'headshot uses the Hub photo store');
+assert(es.includes('obUploadHeadshot: 1') && es.includes('ACTIONS.obIntakeHeadshot'), 'esign proxies the headshot upload');
 require(path.join(__dirname, '..', 'transactions/onboarding-backend/dre-reminder.test.js'));
 require(path.join(__dirname, '..', 'transactions/onboarding-backend/profile-syndication.test.js'));
 console.log('onboarding.test.js: all checks passed');

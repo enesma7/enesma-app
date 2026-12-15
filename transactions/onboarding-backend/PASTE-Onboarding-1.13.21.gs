@@ -353,7 +353,7 @@ var OB_SOCIAL_KEYS = ['instagram', 'tiktok', 'facebook', 'x', 'linkedin', 'youtu
 /* ------------------------------ registration ------------------------------ */
 PUBLIC_ACTIONS.obSignedHook = true;
 PUBLIC_ACTIONS.obIntakeTokenHook = true; PUBLIC_ACTIONS.obPacketSource = true; PUBLIC_ACTIONS.obPacketLinked = true; PUBLIC_ACTIONS.obAgentSigned = true;   // E-Sign server only (HMAC)
-PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakePacketSource = true;   // invite-token intake, no login
+PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakeHeadshot = true; PUBLIC_ACTIONS.obIntakePacketSource = true;   // invite-token intake, no login
 PUBLIC_ACTIONS.obIntakeExhibitKit = true; PUBLIC_ACTIONS.obIntakeSignMeta = true; PUBLIC_ACTIONS.obIntakeStamp = true;
 ['obList', 'obGet', 'obStart', 'obSaveAdmin', 'obExhibitB', 'obPacketData', 'obPacketSent', 'obVerifyLicense', 'obConfirmDre',
   'obOffboard', 'obChecklist', 'obCancel', 'obReferrals', 'obPurgeTest', 'obResendInvite', 'obTeams', 'obTeamAdd', 'obSendDreReminder'].forEach(function (a) { ADMIN_ACTIONS[a] = true; });
@@ -1165,6 +1165,33 @@ ACTIONS.obUploadInsurance = function (ctx) {
   return obApplyInsurance_(f, ctx.body);
 };
 ACTIONS.obIntakeUpload = function (ctx) { return obApplyInsurance_(obFileByIntakeToken_(ctx.body.intakeToken), ctx.body); };
+function obHeadshotFolder_() {
+  var name = 'ENESMA Agent Photos', it = DriveApp.getFoldersByName(name);
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder(name);
+}
+/** Same Drive folder, thumbnail URL, and PNG/JPEG/WebP limit as the Hub saveAgentPhoto path. */
+function obApplyHeadshot_(f, b) {
+  var mime = String(b.mime || '').toLowerCase();
+  if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') fail_('Use a JPG, PNG, or WebP photo.');
+  var bytes = Utilities.base64Decode(String(b.base64 || '').replace(/\s/g, ''));
+  if (!bytes || bytes.length > 4 * 1024 * 1024) fail_('Choose a photo under 4 MB.');
+  var ext = mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg';
+  var slug = String(obShortName_(f) || 'agent').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
+  var file = obHeadshotFolder_().createFile(Utilities.newBlob(bytes, mime, slug + ext));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  if (f.photoFileId) { try { DriveApp.getFileById(String(f.photoFileId)).setTrashed(true); } catch (eOld) { } }
+  var url = 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000';
+  update_('AgentFile', f, { photoUrl: url, photoFileId: file.getId(), updatedAt: obNow_() });
+  audit_('ob_headshot_uploaded', '', '', { file: f.id });
+  return { file: obOut_(f, true), photoUrl: url, photoFileId: file.getId() };
+}
+ACTIONS.obUploadHeadshot = function (ctx) {
+  var f = obFile_(ctx.body.id);
+  if (!obCanSeeFile_(ctx, f)) fail_('Onboarding file not found.', 'NOT_FOUND');
+  return obApplyHeadshot_(f, ctx.body);
+};
+ACTIONS.obIntakeHeadshot = function (ctx) { return obApplyHeadshot_(obFileByIntakeToken_(ctx.body.intakeToken), ctx.body); };
 
 /* ------------------------------ admin: plan / split / cap / referral ------------------------------ */
 ACTIONS.obSaveAdmin = function (ctx) {
