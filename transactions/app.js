@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=34';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=35';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -70,7 +70,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -2127,8 +2127,9 @@ document.addEventListener('click', function (e) {
 });
 // Every CRM (admins too) opens on the user's own clients; only admins can switch to another agent or All agents.
 function crmAg() { if (CRM_UI.agentId === null) CRM_UI.agentId = S.user ? S.user.id : ''; return CRM_UI.agentId; }
-var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
-function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
+var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', campaign: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
+function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group', 'campaign'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
+function crmLangLabel(v) { return v === 'es' ? 'Spanish' : 'English'; }
 function dayPT(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
 function remBucket(r) { var now = Date.now(), t = new Date(r.dueAt).getTime(); if (t < now) return 'overdue'; return dayPT(t) === dayPT(now) ? 'due' : 'upcoming'; }
 function cName(c) { return [c.firstName, c.lastName].filter(Boolean).join(' ') || '(no name)'; }
@@ -2259,7 +2260,7 @@ function crmHome() {
   swr({ active: 'crm', get: function () { return LC.get(ck); }, put: function (d, g) { LC.set(ck, d, g); },
     fetch: function () { return api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}); }, draw: function (d, stale) {
     if (!stale) S.crm = d;   // only fresh data feeds client pages and pickers
-    var byId = {}; d.clients.forEach(function (c) { byId[c.id] = c; c._s = [cName(c), c.phone, String(c.phone || '').replace(/\D/g, ''), c.email, c.address, c.source, (c.tags || []).join(' '), c.ownerName || '', c.lenderName || '', c.lenderCompany || '', c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', String(c.spousePhone || '').replace(/\D/g, ''), c.spouseEmail || ''].join(' ').toLowerCase(); });
+    var byId = {}; d.clients.forEach(function (c) { byId[c.id] = c; c._s = [cName(c), c.phone, String(c.phone || '').replace(/\D/g, ''), c.email, c.address, c.source, (c.tags || []).join(' '), (c.campaignNames || []).join(' '), c.language || '', c.ownerName || '', c.lenderName || '', c.lenderCompany || '', c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', String(c.spousePhone || '').replace(/\D/g, ''), c.spouseEmail || ''].join(' ').toLowerCase(); });
     var LO = lendOn(d);
     var gName = {}; d.groups.forEach(function (g) { gName[g.id] = g.name; });
     var tags = {}; d.clients.forEach(function (c) { (c.tags || []).forEach(function (t) { tags[t.toLowerCase()] = tags[t.toLowerCase()] || t; }); });
@@ -2270,7 +2271,7 @@ function crmHome() {
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var inner = '<div class="top"><div><h1 class="crmh">CRM</h1></div>' +
-      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/messages/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
+      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
       '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
       (d.admin ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
@@ -2281,10 +2282,11 @@ function crmHome() {
       '<div class="f"><label for="cSt">Status</label><select id="cSt">' + opt('', 'All', CRM_UI.status) + d.statuses.map(function (s) { return opt(s, s, CRM_UI.status); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTy">Type</label><select id="cTy">' + opt('', 'All', CRM_UI.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], CRM_UI.type); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTg">Tag</label><select id="cTg">' + opt('', 'All', CRM_UI.tag) + tagList.map(function (t) { return opt(t.toLowerCase(), t, CRM_UI.tag); }).join('') + '</select></div>' +
-      '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.filter(function (g) { var who = d.admin ? CRM_UI.agentId : d.me || (S.user && S.user.id); return !who || !g.ownerId || g.ownerId === who; }).map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div></div>' +
+      '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.filter(function (g) { var who = d.admin ? CRM_UI.agentId : d.me || (S.user && S.user.id); return !who || !g.ownerId || g.ownerId === who; }).map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div>' +
+      '<div class="f ccamp"><label for="cCamp">Campaign</label><select id="cCamp">' + opt('', 'All', CRM_UI.campaign) + (d.emailCampaigns || []).filter(function (c) { var who = d.admin ? CRM_UI.agentId : (d.me || (S.user && S.user.id)); return !who || c.ownerId === who; }).map(function (c) { return opt(c.id, c.name, CRM_UI.campaign); }).join('') + '</select></div></div>' +
       '<div class="cfa"><button type="button" class="link" id="cFc"' + (crmFilCount() ? '' : ' hidden') + '>Clear filters</button></div></details>' +
       '<div class="card gb clist' + (LO ? ' wl' : '') + (d.admin ? ' wa' : '') + '"><div id="cRows"></div></div>' +
-      '<div class="cbulk" id="cBulk" hidden><span id="cBulkN"></span><button type="button" class="btn" id="cEmAll">Email All</button><button type="button" class="btn" id="cTxAll">Text All</button><button type="button" class="link" id="cBulkX">Clear</button></div>';
+      '<div class="cbulk" id="cBulk" hidden><span id="cBulkN"></span><button type="button" class="btn" id="cEmAll">Email All</button><button type="button" class="btn" id="cTxAll">Text All</button><button type="button" class="ub" id="cCampAdd">Add to campaign</button><button type="button" class="link" id="cBulkX">Clear</button></div>';
     page('crm', inner, function () {
       /* Bulk: checked clients (own only) → Email All / Text All (sticky on phones). */
       var bulkOk = !!(window.TCMsg && TCMsg.bulk) && S.msgApi !== false;
@@ -2304,6 +2306,7 @@ function crmHome() {
           if (CRM_UI.type && c.type !== CRM_UI.type) return false;
           if (CRM_UI.tag && !(c.tags || []).some(function (t) { return t.toLowerCase() === CRM_UI.tag; })) return false;
           if (CRM_UI.group && (c.groups || []).indexOf(CRM_UI.group) < 0) return false;
+          if (CRM_UI.campaign && (c.campaignIds || []).indexOf(CRM_UI.campaign) < 0) return false;
           return !q || q.split(/\s+/).every(function (w) { return c._s.indexOf(w) >= 0; }) || (qd.length >= 3 && c._s.indexOf(qd) >= 0);
         }).sort(function (a, b) { return cName(a).localeCompare(cName(b)); });
         var shown = list.slice(0, CRM_UI.shown);
@@ -2316,7 +2319,8 @@ function crmHome() {
             var open = !!CRM_UI.open[c.id], late = c.nextDue && new Date(c.nextDue).getTime() < Date.now();
             var showMail = !c.phone && !!c.email;
             var contactBit = c.phone ? h(c.phone) : (showMail ? h(c.email) : '');
-            var line = '<span class="crline">' + [h(c.status), contactBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
+            var campBit = (c.campaignNames || []).length ? (c.campaignNames || []).join(', ') : '';
+            var line = '<span class="crline">' + [h(c.status), contactBit, campBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
             var canPick = bulkOk && c.ownerId === d.me;
             return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : (bulkOk ? '<span class="cpick"></span>' : '')) + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
               '<span class="crn"><b>' + h(cName(c)) + '</b><small>' + line + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
@@ -2324,6 +2328,8 @@ function crmHome() {
               kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
               kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') +
               (showAg ? kvr('Agent', h(c.ownerName)) : '') + (LO && c.lenderId ? kvr('Lender', lenderLabel(c.lenderName, c.lenderCompany)) : '') +
+              kvr('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
+              kvr('Primary language', h(crmLangLabel(c.language))) +
               kvr('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
               kvr('Follow-Up', c.nextDue ? '<span class="' + (late ? 'rt' : '') + '">' + h(fmtTs(c.nextDue)) + '</span>' : '') +
               '</div><div class="cact"><a class="btn" href="#/crm/c/' + h(c.id) + '">Open client</a></div></div></li>';
@@ -2345,14 +2351,15 @@ function crmHome() {
       var badge = function () { var n = crmFilCount(); qs('#cFn').textContent = n; qs('#cFn').hidden = !n; qs('#cFc').hidden = !n; };
       qs('#cFd').addEventListener('toggle', function () { CRM_UI.filOpen = this.open; });
       qs('#cQ').addEventListener('input', debounce(function () { CRM_UI.q = qs('#cQ').value; CRM_UI.shown = 100; badge(); draw(); }, 120));
-      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
-      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
-      var ag = qs('#cAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; crmHome(); };
+      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group'], ['#cCamp', 'campaign']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
+      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = CRM_UI.campaign = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr', '#cCamp'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
+      var ag = qs('#cAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; CRM_UI.campaign = ''; crmHome(); };
       qsa('[data-rt]').forEach(function (b) { b.onclick = function () { CRM_UI.remPick = b.getAttribute('data-rt'); page.keepScroll = true; crmHome(); }; });
       wireRems(qs('#remList'), d.reminders, byId, function () { page.keepScroll = true; crmHome(); });
       qs('#cAdd').onclick = function () { clientForm(null, d); };
       var bulkGo = function (ch) { TCMsg.bulk({ channel: ch, ids: Object.keys(CRM_UI.sel), done: function () { CRM_UI.sel = {}; } }); };
       qs('#cEmAll').onclick = function () { bulkGo('email'); };
+      var addCamp = qs('#cCampAdd'); if (addCamp) addCamp.onclick = function () { if (window.TCCamp) TCCamp.bulkAdd(Object.keys(CRM_UI.sel), function () { CRM_UI.sel = {}; page.keepScroll = true; crmHome(); }); };
       qs('#cTxAll').onclick = function () { bulkGo('sms'); };
       qs('#cBulkX').onclick = function () { CRM_UI.sel = {}; draw(); };
       qs('#cImp').onclick = function () { importModal(d); };
@@ -2382,7 +2389,7 @@ function clientView(id) {
     var kv = function (l, v) { return '<div><span>' + h(l) + '</span><b>' + (v || '—') + '</b></div>'; };
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + '</h1></div>' +
       '<div class="cact">' + (c.ownerId === S.user.id ? '<button class="btn" id="cText">Text</button><button class="ub" id="cEmail">Email</button>' : '') + '<button class="ub" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
-      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
+      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + kv('Primary language', h(crmLangLabel(c.language))) + kv('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('') || '—') + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
       kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) + kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
       (c.ownerName !== undefined ? kv('Agent', h(c.ownerName)) : '') +
       (lendOn(d) ? kv('Lender', g.lender ? lenderLabel(g.lender.name, g.lender.company) + ([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).length ? '<small class="lco">' + h([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).join(' · ')) + '</small>' : '') : '') : '') +
@@ -2501,6 +2508,8 @@ function clientForm(c, d, linked, curLender) {
   var m = modal('<h2>' + (isNew ? 'Add Client' : 'Edit Client') + '</h2><div id="ce"></div><form id="cf" novalidate><div class="fgrid">' +
     inp('cfF', 'First name', c.firstName) + inp('cfL', 'Last name', c.lastName) + '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
     '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' + inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '') +
+    '<div class="f"><label for="cfLang">Primary language</label><select id="cfLang">' + opt('en', 'English', c.language === 'es' ? 'es' : 'en') + opt('es', 'Spanish', c.language === 'es' ? 'es' : 'en') + '</select></div>' +
+    '<div class="f w3"><label id="cfCampL">Campaigns</label><div class="campicks" id="cfCamps"></div><p class="cmuted" id="cfCampHint">Holidays follows the primary language. Open Houses and Nurturing are added by hand. Opting out of email removes every campaign.</p></div>' +
     '<div class="f w3"><h3 class="csub">Spouse/Partner</h3></div>' + inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) + '<div class="f"><label for="cfSP">Spouse/Partner Phone</label><input type="tel" id="cfSP" inputmode="tel" autocomplete="tel" placeholder="000-000-0000" maxlength="12" value="' + h(c.spousePhone || '') + '"></div>' +
     '<div class="f w2"><label for="cfSE">Spouse/Partner Email</label><div class="emailine"><input type="email" id="cfSE" autocapitalize="none" spellcheck="false" value="' + h(c.spouseEmail || '') + '"><span class="ebad" id="cfSEbad" hidden aria-label="Bad email address">!</span></div></div>' +
     '<div class="f"><label for="cfT">Client type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
@@ -2514,7 +2523,7 @@ function clientForm(c, d, linked, curLender) {
     '<div class="f w3"><label for="cfXq">Linked Transactions</label><div class="chips gchips" id="cfX"></div><div class="xpick"><input type="search" id="cfXq" placeholder="Search address or escrow #" autocomplete="off" aria-autocomplete="list" aria-controls="cfXr"><div class="xres" id="cfXr" role="listbox" hidden></div></div></div>' +
     (isNew ? '<div class="f w3"><label for="cfN">First note</label><textarea id="cfN" maxlength="5000"></textarea></div>' : '') +
     '</div><div class="actions"><button class="btn" id="cfB">' + (isNew ? 'Add Client' : 'Save') + '</button></div></form>', true);
-  var sel = { g: (c.groups || []).slice(), x: (c.txnIds || []).slice(), l: c.lenderId || '' };
+  var sel = { g: (c.groups || []).slice(), x: (c.txnIds || []).slice(), l: c.lenderId || '', camps: (c.campaignIds || []).slice() };
   var LO = lendOn(d);
   // The client's current lender is always pickable, even if this boot's roster view was narrowed to another agent.
   if (LO && curLender && curLender.id && !d.lenders.some(function (l) { return l.id === curLender.id; })) d.lenders.push(curLender);
@@ -2570,7 +2579,44 @@ function clientForm(c, d, linked, curLender) {
     qsa('#cfX [data-xx]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-xx'); sel.x = sel.x.filter(function (x) { return x !== id; }); drawPicks(); }; });
     m._tx = tx;
     qsa('#cfG [data-g]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-g'), i = sel.g.indexOf(id); if (i >= 0) sel.g.splice(i, 1); else sel.g.push(id); drawPicks(); }; });
-
+    drawCamps();
+  }
+  function campsFor(owner) { return (d.emailCampaigns || []).filter(function (x) { return x.ownerId === owner; }); }
+  function holidayKey(lang) { return lang === 'es' ? 'holidays_es' : 'holidays_en'; }
+  function drawCamps() {
+    var box = qs('#cfCamps', m); if (!box) return;
+    var o = qs('#cfO', m) ? qs('#cfO', m).value : ownerId;
+    var list = campsFor(o);
+    if (!d.emailCampaigns) { box.innerHTML = '<p class="cmuted">Campaigns save after the script update.</p>'; return; }
+    var known = {}; list.forEach(function (x) { known[x.id] = 1; });
+    sel.camps = sel.camps.filter(function (id) { return known[id] || list.some(function (x) { return x.id === id; }); });
+    if (isNew && !m._campInit) {
+      m._campInit = 1;
+      var key = holidayKey(qs('#cfLang', m).value === 'es' ? 'es' : 'en');
+      sel.camps = list.filter(function (x) { return x.templateKey === key; }).map(function (x) { return x.id; });
+    }
+    box.innerHTML = list.length ? list.map(function (x) {
+      var on = sel.camps.indexOf(x.id) >= 0;
+      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" data-camp="' + h(x.id) + '"' + (on ? ' checked' : '') + '> <span>' + h(x.name) + '</span></label>';
+    }).join('') : '<p class="cmuted">No campaigns for this agent yet.</p>';
+    qsa('[data-camp]', box).forEach(function (b) {
+      b.onchange = function () {
+        var id = b.getAttribute('data-camp'), i = sel.camps.indexOf(id);
+        if (b.checked && i < 0) sel.camps.push(id); else if (!b.checked && i >= 0) sel.camps.splice(i, 1);
+        drawCamps();
+      };
+    });
+  }
+  function syncHolidayChecks() {
+    var lang = qs('#cfLang', m).value === 'es' ? 'es' : 'en';
+    var list = campsFor(qs('#cfO', m) ? qs('#cfO', m).value : ownerId);
+    list.forEach(function (x) {
+      if (x.templateKey !== 'holidays_en' && x.templateKey !== 'holidays_es') return;
+      var on = x.templateKey === holidayKey(lang), i = sel.camps.indexOf(x.id);
+      if (on && i < 0) sel.camps.push(x.id);
+      if (!on && i >= 0) sel.camps.splice(i, 1);
+    });
+    drawCamps();
   }
   drawPicks();
   /* Groups type-ahead: own groups that match; no exact match offers + Add "<text>" (creates it and adds it).
@@ -2638,7 +2684,8 @@ function clientForm(c, d, linked, curLender) {
   syncEmailMark(qs('#cfSE', m), qs('#cfSEbad', m), '');
   if (qs('#cfE', m)) qs('#cfE', m).addEventListener('input', function () { syncEmailMark(qs('#cfE', m), qs('#cfEbad', m), c.emailBad ? (c.emailBadAddress || c.email) : ''); });
   if (qs('#cfSE', m)) qs('#cfSE', m).addEventListener('input', function () { syncEmailMark(qs('#cfSE', m), qs('#cfSEbad', m), ''); });
-  if (qs('#cfO', m)) qs('#cfO', m).onchange = function () { if (qs('#cfLnew', m)) qs('#cfLnew', m).innerHTML = ''; drawPicks(); };
+  if (qs('#cfO', m)) qs('#cfO', m).onchange = function () { if (qs('#cfLnew', m)) qs('#cfLnew', m).innerHTML = ''; m._campInit = 0; sel.camps = []; drawPicks(); syncHolidayChecks(); };
+  if (qs('#cfLang', m)) qs('#cfLang', m).onchange = syncHolidayChecks;
   if (LO) {
     qs('#cfLq', m).addEventListener('input', drawLenders);
     qs('#cfLq', m).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var o = qsa('#cfLn option', m).filter(function (x) { return x.value && !x.disabled; }); if (o.length === 1) { sel.l = o[0].value; drawLenders(); } } });
@@ -2648,7 +2695,7 @@ function clientForm(c, d, linked, curLender) {
   }
   function save(allowDup) {
     var v = function (id) { return qs(id, m) ? qs(id, m).value.trim() : ''; };
-    var client = { firstName: v('#cfF'), lastName: v('#cfL'), phone: v('#cfP'), email: v('#cfE'), address: v('#cfA'), spouseFirstName: v('#cfSF'), spouseLastName: v('#cfSL'), spousePhone: v('#cfSP'), spouseEmail: v('#cfSE'), type: v('#cfT'), status: v('#cfS'), source: v('#cfSo'), tags: v('#cfTg'), groups: sel.g, txnIds: sel.x };
+    var client = { firstName: v('#cfF'), lastName: v('#cfL'), phone: v('#cfP'), email: v('#cfE'), address: v('#cfA'), spouseFirstName: v('#cfSF'), spouseLastName: v('#cfSL'), spousePhone: v('#cfSP'), spouseEmail: v('#cfSE'), type: v('#cfT'), status: v('#cfS'), source: v('#cfSo'), language: v('#cfLang') || 'en', campaigns: sel.camps.slice(), tags: v('#cfTg'), groups: sel.g, txnIds: sel.x };
     if (LO) client.lenderId = sel.l;   // only sent when lenders are on, so older backends never see it
     var bdv = S.crmBday ? bdayValue(m) : null; if (bdv) client.birthday = bdv.v;
     var err = bdv && bdv.err ? bdv.err : !client.firstName && !client.lastName ? 'Enter a first or last name.' : !client.type ? 'Choose a client type.' : !phoneOk(client.phone) || !phoneOk(client.spousePhone) ? PHONE_ERR : (client.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) || (client.spouseEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.spouseEmail)) ? 'Email address is not valid.' : '';
@@ -2677,8 +2724,8 @@ function exportModal(d) {
   };
 }
 
-var CRM_TEMPLATE_L = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email,Lender,Lender Company,Lender Phone,Lender Email,Lender NMLS #\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,Sam,Sample,951-555-0102,sam@example.com,Lisa Lender,Sample Mortgage Co,951-555-0199,lisa@example.com,123456\r\n';
-var CRM_TEMPLATE = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,Sam,Sample,951-555-0102,sam@example.com\r\n';
+var CRM_TEMPLATE_L = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Primary Language,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email,Lender,Lender Company,Lender Phone,Lender Email,Lender NMLS #\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,English,Sam,Sample,951-555-0102,sam@example.com,Lisa Lender,Sample Mortgage Co,951-555-0199,lisa@example.com,123456\r\n';
+var CRM_TEMPLATE = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Primary Language,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,English,Sam,Sample,951-555-0102,sam@example.com\r\n';
 function importModal(d) {
   var st = { csv: '', name: '', mapping: null, owner: d.admin ? (CRM_UI.agentId || S.user.id) : '' };
   var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + h(l) + '</option>'; };
@@ -2980,6 +3027,7 @@ function route() {
   if ((me || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) { if (!canEbooks()) EB.mode = 'agent'; return ebView(me && me[1] || 'ledger'); }
   if (me || /^\/mybooks\/?$/.test(hs)) { location.hash = '#/'; return; }
   if (hs.indexOf('/crm/messages') === 0 && canCrm()) return window.TCMsg ? TCMsg.route(hs) : crmHome();
+  if (hs.indexOf('/crm/campaigns') === 0 && canCrm()) return window.TCCamp ? TCCamp.route(hs) : crmHome();
   var mc = hs.match(/^\/crm\/c\/([A-Za-z0-9_-]+)$/);
   if (mc && canCrm()) return clientView(mc[1]);
   if (/^\/crm\/?$/.test(hs) && canCrm()) { CRM_UI.remPick = ''; return crmHome(); }
