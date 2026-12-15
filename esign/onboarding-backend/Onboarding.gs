@@ -88,10 +88,10 @@ ES.OB_BROKER_ROLE = 'Broker';
   ACTIONS.ping = function (ctx) { var r = basePing(ctx); r.version = ES.VERSION; r.features = (r.features || []).concat(['onboarding']); return r; };
 })();
 
-var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSaveIntake: 1, obUploadInsurance: 1, obExhibitB: 1, obPacketData: 1,
+var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSaveIntake: 1, obUploadInsurance: 1, obUploadHeadshot: 1, obExhibitB: 1, obPacketData: 1,
   obVerifyLicense: 1, obConfirmDre: 1, obOffboard: 1, obChecklist: 1, obCancel: 1, obReferrals: 1, obPurgeTest: 1, obDeleteRecord: 1, obResendInvite: 1, obResend: 1, obMine: 1, obTeams: 1, obTeamAdd: 1, obSetRole: 1 };
 WRITE_ACTIONS.obRevokeGmail = true; WRITE_ACTIONS.obRetryHook = true; WRITE_ACTIONS.obPacketPrepare = true; WRITE_ACTIONS.obPacketQueue = true;
-PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true;
+PUBLIC_ACTIONS.obIntakeGet = true; PUBLIC_ACTIONS.obIntakeSave = true; PUBLIC_ACTIONS.obIntakeUpload = true; PUBLIC_ACTIONS.obIntakeHeadshot = true;
 PUBLIC_ACTIONS.obIntakePrepare = true; PUBLIC_ACTIONS.obIntakeQueue = true; PUBLIC_ACTIONS.obIntakeStatus = true;
 PUBLIC_ACTIONS.obIntakeWarm = true; PUBLIC_ACTIONS.obIntakeOpen = true;
 PUBLIC_ACTIONS.obSignAfter = true; WRITE_ACTIONS.obSignAfter = true;   // 1.7.13
@@ -293,6 +293,7 @@ function obIntakeTc_(action, body) {
 ACTIONS.obIntakeGet = function (ctx) { return obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken }); };
 ACTIONS.obIntakeSave = function (ctx) { return obIntakeTc_('obIntakeSave', { intakeToken: ctx.body.intakeToken, values: ctx.body.values, submit: ctx.body.submit }); };
 ACTIONS.obIntakeUpload = function (ctx) { return obIntakeTc_('obIntakeUpload', { intakeToken: ctx.body.intakeToken, mime: ctx.body.mime, base64: ctx.body.base64 }); };
+ACTIONS.obIntakeHeadshot = function (ctx) { return obIntakeTc_('obIntakeHeadshot', { intakeToken: ctx.body.intakeToken, mime: ctx.body.mime, base64: ctx.body.base64 }); };
 ACTIONS.obIntakePrepare = function (ctx) {
   var src = obIntakeTc_('obIntakePacketSource', { intakeToken: ctx.body.intakeToken });
   var f = src.file || {}, fid = f.id;
