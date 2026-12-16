@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=35';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=36';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -2123,6 +2123,8 @@ function usersView() {
           : '<h2>Password Reset</h2><div class="ok">' + h(b.getAttribute('data-n')) + ' was signed out and emailed a code to set a new password.</div><p class="sub">The code expires in 30 minutes and works once. Nobody else ever sees their password.</p>'); usersView(); }).catch(function (e) { toast(e.message, 1); }); }; });
       qsa('.eu').forEach(function (b) { b.onclick = function () {
         var u = users.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0]; if (!u) return; var nm = splitNm(u);
+        var split0 = u.splitPct != null && u.splitPct !== '' ? String(u.splitPct) : '';
+        var cap0 = u.capAmount != null && u.capAmount !== '' ? String(u.capAmount) : '';
         var canRoles = S.tcApi && !u.owner && u.id !== S.user.id && (rolesOf(u).indexOf('admin') < 0 || S.user.owner);
         var m = modal('<h2>Edit User</h2><p class="sub">' + h(u.email || u.username) + '</p><div id="ee"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="ef" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="el" maxlength="50" required></div>' +
           '<div class="f"><label>Phone *</label><input type="tel" id="ep" inputmode="tel" placeholder="000-000-0000" required></div>' +
@@ -2131,6 +2133,8 @@ function usersView() {
           '<p class="sub" style="grid-column:1/-1;margin:0">Leave split blank to keep what is already saved. 90 / 10 is the Enrique Esparza example.</p>' +
           (canRoles ? rolePicker(rolesOf(u), !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="eb">Save</button></div>');
         qs('#ef', m).value = nm.f; qs('#el', m).value = nm.l; qs('#ep', m).value = u.phone || '';
+        if (split0) qs('#eSp', m).value = split0;
+        if (cap0) qs('#eCap', m).value = cap0;
         var dre0 = null;   // null = this backend has no DRE yet (field stays optional)
         api('getUserDres', {}).then(function (r) { dre0 = (r && r.dres && r.dres[u.id]) || ''; if (!qs('#eDre', m).value) qs('#eDre', m).value = dre0; }).catch(function () {});
         if (canRoles) wireRolePicker(m);
@@ -2150,7 +2154,7 @@ function usersView() {
           api('updateUser', body).then(function (r) {
             return dre0 !== null && dre !== dre0 ? saveDre(u.id, dre).then(function () { return r; }) : r;
           }).then(function (r) {
-            if (spRaw === '') return r;
+            if (spRaw === '' || (spRaw === split0 && capRaw === cap0 && qs('#eCapN', m).value.trim() === '')) return r;
             return api('setAgentSplit', { userId: u.id, splitPct: spRaw, capAmount: capRaw, capNote: qs('#eCapN', m).value.trim() }).then(function () { return r; }, function (e) {
               if (/unknown action/i.test(e.message || '')) return r;
               throw e;

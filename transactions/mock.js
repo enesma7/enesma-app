@@ -274,6 +274,7 @@ var DB = { users: [], txns: [], items: [], docs: [], notes: [], audit: [], sessi
 DB.users.push({ id: 'U1', username: 'admin@demo.test', pw: 'demo', name: 'Enrique Esparza', firstName: 'Enrique', lastName: 'Esparza', email: 'admin@demo.test', phone: '', dre: '01926362', role: 'admin', owner: true, active: true, mustChange: false, lastLogin: daysAgo(1), locked: false });
 DB.users.push({ id: 'U2', username: 'agent@demo.test', pw: 'demo', name: 'Alex Rivera', firstName: 'Alex', lastName: 'Rivera', email: 'agent@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: daysAgo(2), locked: false });
 DB.users.push({ id: 'U3', username: 'sample@demo.test', pw: '', name: 'Sample Agent', firstName: 'Sample', lastName: 'Agent', email: 'sample@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: true, lastLogin: '', locked: false });
+DB.users.push({ id: 'U4', username: 'nosplit@demo.test', pw: 'demo', name: 'Casey Blank', firstName: 'Casey', lastName: 'Blank', email: 'nosplit@demo.test', phone: '951-555-0199', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: '', locked: false });
 
 function user(id) { return DB.users.filter(function (u) { return u.id === id; })[0]; }
 function mName(v, label) { var s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim(); if (!s) Fail(label + ' is required.'); if (s.length > 50) Fail(label + ' must be 50 characters or fewer.'); return s; }
@@ -387,6 +388,7 @@ function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
   seedApprove(j, 12, 'U2');
   var ci = itemsOf(j.id).filter(function (x) { return x.cancel && x.active; })[0]; addDoc(j, ci, 'Cancellation of Contract signed.pdf', 'U2', 'Pending');
   j.cancelRequest = { state: 'pending', requestedAt: daysAgo(0), requestedBy: 'U2', requestedByName: 'Zina (sample agent)', reason: 'Buyer could not qualify for the loan.', relist: true };
+  mkTxn('purchase', { address: '15 Blank St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-3), estCloseDate: day(21), purchasePrice: '400000', emdAmount: '5000', buyers: [P('Casey Client')], sellers: [P('Seller of record')], otherAgentName: 'Pat Lee', otherAgentBrokerage: 'Other Co', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-15', commission: '2.5', commissionType: 'percent' }, 'U4');
   DB.txns.forEach(function (t, k) { t.updatedAt = daysAgo(k); audit(t.id, (user(t.agentId) || {}).username, 'transaction_created'); });
 })();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
@@ -428,7 +430,7 @@ A.changePassword = function (b, u) {
   Object.keys(DB.sessions).forEach(function (t) { if (DB.sessions[t] === u.id) delete DB.sessions[t]; }); // sign out everywhere
   var tok = nid('S') + nid('S'); DB.sessions[tok] = u.id; return { user: pub(u), token: tok };
 };
-A.listUsers = function (b, u) { needAdmin(u); return DB.users.map(function (x) { return { id: x.id, username: x.username, name: x.name, firstName: x.firstName || '', lastName: x.lastName || '', email: x.email, phone: x.phone, role: x.role, owner: !!x.owner, active: x.active, mustChange: x.mustChange, lastLogin: x.lastLogin, locked: x.locked }; }); };
+A.listUsers = function (b, u) { needAdmin(u); return DB.users.map(function (x) { var p = (EBD.agents && EBD.agents[x.id]) || {}; return { id: x.id, username: x.username, name: x.name, firstName: x.firstName || '', lastName: x.lastName || '', email: x.email, phone: x.phone, role: x.role, owner: !!x.owner, active: x.active, mustChange: x.mustChange, lastLogin: x.lastLogin, locked: x.locked, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount }; }); };
 A.createUser = function (b, u) {
   needAdmin(u); var em = String(b.email || b.username || '').trim().toLowerCase();
   var fn = mName(b.firstName, 'First name'), ln = mName(b.lastName, 'Last name');
@@ -848,16 +850,38 @@ function cdaPayeeIds(t, rec) {
   return Object.keys(ids);
 }
 function cdaAgents() { return cdaAgentBrief(); }
-function cdaPack(t) {
-  var M = window.TCCda, header = M.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' }));
+function cdaSplitNum(v) { if (v === '' || v == null) return null; var n = Number(v); return isFinite(n) ? n : null; }
+function cdaApplyHeader(header, ov) {
+  if (!ov) return header;
+  var out = Object.assign({}, header, { overrides: ov });
+  ['address', 'street', 'city', 'state', 'zip', 'price', 'commission', 'commissionType', 'totalGross', 'escrowNumber', 'escrowCompany', 'escrowOfficer', 'escrowEmail', 'agentName', 'side', 'date'].forEach(function (k) {
+    if (ov[k] !== undefined && ov[k] !== null && ov[k] !== '') out[k] = ov[k];
+  });
+  return out;
+}
+function cdaPack(t, u) {
+  var M = window.TCCda, base = M.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' }));
   var rec = DB.cda[t.id] || {};
+  var ov = (rec.cda && rec.cda.overrides) || null;
+  var header = cdaApplyHeader(base, ov);
   var details = {}, fileAgent = null;
   cdaPayeeIds(t, rec).forEach(function (id) { var d = cdaAgentDetails(id); if (d) { details[id] = d; if (id === t.agentId) fileAgent = d; } });
   var ag = fileAgent || cdaAgentDetails(t.agentId);
-  return { cda: rec.cda || null, executed: rec.executed || null, versions: rec.versions || [], header: header, suggested: M.fallbackSuggest(header, ag, M.ADMIN_FEE).lines, adminFee: M.ADMIN_FEE, agents: cdaAgentBrief(), agentDetails: details, fileAgent: fileAgent, escrowCheck: rec.escrowCheck || null, lineKinds: M.KINDS, eBooksKinds: M.EBOOKS_KINDS };
+  var fee = ov && cdaSplitNum(ov.adminFee) != null ? ov.adminFee : M.ADMIN_FEE;
+  if (ov && cdaSplitNum(ov.splitPct) != null) ag = Object.assign({}, ag || { id: t.agentId, name: header.agentName || '' }, { splitPct: Number(ov.splitPct), splitSource: 'override' });
+  var sug = M.fallbackSuggest(header, ag, fee);
+  var missing = sug.split == null;
+  return {
+    cda: rec.cda || null, executed: rec.executed || null, versions: rec.versions || [], header: header, suggested: sug.lines, adminFee: fee,
+    agents: cdaAgentBrief(), agentDetails: details, fileAgent: fileAgent, escrowCheck: rec.escrowCheck || null, lineKinds: M.KINDS, eBooksKinds: M.EBOOKS_KINDS,
+    splitMissing: missing, splitSource: missing ? 'missing' : (ag && ag.splitSource === 'override' ? 'override' : (sug.source || 'profile')),
+    agentSplitPct: missing ? null : sug.split,
+    capAmount: ov && ov.capAmount !== undefined && ov.capAmount !== null && ov.capAmount !== '' ? ov.capAmount : (ag && ag.capAmount !== undefined && ag.capAmount !== null ? ag.capAmount : ''),
+    overrides: ov, canOverride: !!(u && u.role === 'admin')
+  };
 }
 function cdaTxn(b, u) { return access(u, b.txnId); }
-A.cdaGet = function (b, u) { return cdaPack(cdaTxn(b, u)); };
+A.cdaGet = function (b, u) { return cdaPack(cdaTxn(b, u), u); };
 A.cdaLookupAgent = function (b, u) {
   var t = cdaTxn(b, u);
   var id = String(b.userId || b.agentId || '');
@@ -872,14 +896,27 @@ A.cdaLookupAgent = function (b, u) {
 A.cdaSaveDraft = function (b, u) {
   var t = cdaTxn(b, u), rec = DB.cda[t.id] = DB.cda[t.id] || { versions: [] };
   if (rec.cda && (rec.cda.status === 'sent' || rec.cda.status === 'executed')) Fail('This CDA is out for signature or already signed. Choose Revise CDA first.', 'CONFLICT');
-  var header = cdaPack(t).header, version = rec.cda ? rec.cda.version : 1;
-  rec.cda = { txnId: t.id, version: version || 1, status: 'draft', lines: window.TCCda.ensureSkeleton(b.lines || [], header, window.TCCda.ADMIN_FEE), envelopeId: '', reason: (rec.cda && rec.cda.reason) || '', updatedAt: now(), header: header };
+  if (b.overrides != null && !(u && u.role === 'admin')) Fail('Only an admin can override a CDA.', 'FORBIDDEN');
+  var base = window.TCCda.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' }));
+  var ov = b.overrides != null ? b.overrides : ((rec.cda && rec.cda.overrides) || null);
+  var header = cdaApplyHeader(base, ov);
+  var fee = ov && cdaSplitNum(ov.adminFee) != null ? ov.adminFee : window.TCCda.ADMIN_FEE;
+  var version = rec.cda ? rec.cda.version : 1;
+  rec.cda = { txnId: t.id, version: version || 1, status: 'draft', lines: window.TCCda.ensureSkeleton(b.lines || [], header, fee), envelopeId: '', reason: (rec.cda && rec.cda.reason) || '', updatedAt: now(), header: header };
+  if (ov) rec.cda.overrides = ov;
   return { cda: rec.cda };
 };
 A.cdaMarkSent = function (b, u) {
   var t = cdaTxn(b, u), rec = DB.cda[t.id];
   if (!rec || !rec.cda || rec.cda.status !== 'draft') Fail(rec && rec.cda && rec.cda.status === 'sent' ? 'This CDA is already out for signature. Revise it to send again.' : 'Save a draft before sending.', rec && rec.cda && rec.cda.status === 'sent' ? 'CONFLICT' : 'ERR');
-  var diff = window.TCCda.round2(window.TCCda.sumLines(rec.cda.lines) - window.TCCda.grossOf(rec.cda.header || cdaPack(t).header));
+  if (b.overrides != null && !(u && u.role === 'admin')) Fail('Only an admin can override a CDA.', 'FORBIDDEN');
+  if (b.overrides != null) {
+    rec.cda.overrides = b.overrides;
+    rec.cda.header = cdaApplyHeader(window.TCCda.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' })), b.overrides);
+  }
+  var ov = rec.cda.overrides || {}, profile = cdaAgentDetails(t.agentId);
+  if (cdaSplitNum(ov.splitPct) == null && cdaSplitNum(profile && profile.splitPct) == null) Fail('Split is missing for this agent.', 'SPLIT_MISSING');
+  var diff = window.TCCda.round2(window.TCCda.sumLines(rec.cda.lines) - window.TCCda.grossOf(rec.cda.header || cdaPack(t, u).header));
   if (diff !== 0 && !b.allowMismatch) Fail('The lines do not add up to total gross.', 'MISMATCH');
   if (!b.envelopeId) Fail('Missing envelope.');
   rec.cda.status = 'sent'; rec.cda.envelopeId = String(b.envelopeId); rec.cda.updatedAt = now();
@@ -890,7 +927,9 @@ A.cdaRevise = function (b, u) {
   var reason = String(b.reason || '').trim(); if (!reason) Fail('Enter a reason.');
   rec.versions = rec.versions || [];
   rec.versions.push({ version: rec.cda.version, status: rec.cda.status === 'executed' || rec.cda.status === 'sent' ? (rec.cda.status === 'executed' ? 'superseded' : 'void') : rec.cda.status, at: now(), reason: reason });
+  var prevOv = rec.cda.overrides;
   rec.cda = { txnId: t.id, version: (rec.cda.version || 1) + 1, status: 'draft', lines: rec.cda.lines, envelopeId: '', reason: reason, updatedAt: now(), header: rec.cda.header };
+  if (prevOv) rec.cda.overrides = prevOv;
   return { cda: rec.cda };
 };
 function cdaQueue(t, lines) {

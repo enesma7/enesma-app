@@ -1,9 +1,9 @@
 /* CDA line math shared by the Transaction Center UI and the demo backend.
- * Editable CDA amounts are recalculated here. Brokerage is a percent of full gross; the $200 admin fee comes off the primary agent. */
+ * Editable CDA amounts are recalculated here. Brokerage is a percent of full gross; the $200 admin fee comes off the primary agent.
+ * The agent split comes from the CDA override, the agent record, or the backend's suggested lines. There is no stand-in percent. */
 (function (root) {
   'use strict';
   var ADMIN_FEE = 200;
-  var EXAMPLE_SPLIT = 90; // Enrique Esparza: 90% agent / 10% brokerage
   var BROKER_NAME = 'ENESMA Realty';
   var OFFICE_MAIL = '8311 Haven Ave #150, Rancho Cucamonga, CA 91730';
   var KINDS = ['brokerage', 'primary', 'co_list', 'co_buyer', 'referral_inhouse', 'referral_outside', 'tc_fee', 'admin_fee', 'other', 'credit'];
@@ -73,11 +73,82 @@
     return { sum: sum, gross: g, diff: diff, primary: primary, remainder: remainder, others: others, under: under, mismatch: diff !== 0 || under };
   }
   function grossOf(header) { return round2(header && header.totalGross); }
+  function finiteSplit(v) {
+    if (v === '' || v == null) return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  /* null when this agent has no split. Callers must not invent a percent. */
   function splitOf(agent) {
-    if (!agent || agent.splitPct === '' || agent.splitPct == null) return { split: EXAMPLE_SPLIT, source: 'example' };
-    var n = Number(agent.splitPct);
-    if (!isFinite(n)) return { split: EXAMPLE_SPLIT, source: 'example' };
-    return { split: n, source: 'profile' };
+    var n = finiteSplit(agent && agent.splitPct);
+    if (n == null) return null;
+    return { split: n, source: (agent && agent.splitSource) || 'profile' };
+  }
+  function overridesOf(pack) {
+    if (!pack) return {};
+    var header = pack.header || {};
+    var cda = pack.cda || {};
+    var data = cda.data || {};
+    return header.overrides || pack.overrides || data.overrides || cda.overrides || {};
+  }
+  function keepLinesOn(ov) {
+    if (!ov) return false;
+    var v = ov.keepLines;
+    return v === true || v === 1 || v === '1' || v === 'true';
+  }
+  function feeOf(pack) {
+    var ov = overridesOf(pack);
+    if (ov && ov.adminFee !== '' && ov.adminFee != null && isFinite(Number(ov.adminFee))) return ov.adminFee;
+    if (pack && pack.adminFee != null && pack.adminFee !== '') return pack.adminFee;
+    return ADMIN_FEE;
+  }
+  /* Broker percent baked into the backend's suggested brokerage line, when no agent record has a split. */
+  function impliedSplitFromLines(lines, gross) {
+    var g = round2(num(gross));
+    var pri = null, bro = null;
+    (lines || []).forEach(function (l) {
+      if (!l) return;
+      if (l.kind === 'primary' && !pri) pri = l;
+      else if (l.kind === 'brokerage' && !bro) bro = l;
+    });
+    var fromPct = finiteSplit(pri && pri.pct);
+    if (fromPct != null) return fromPct;
+    if (!(g > 0) || !bro || bro.amount === '' || bro.amount == null) return null;
+    return round2(100 - (round2(num(bro.amount)) / g * 100));
+  }
+  /* Admin override, then the pack split / agent details / file agent, then the agents list, then the suggested lines. */
+  function splitAgentForEdit(pack) {
+    pack = pack || {};
+    var header = pack.header || {};
+    var id = header.agentId || '';
+    var ov = overridesOf(pack);
+    var details = (pack.agentDetails && id && pack.agentDetails[id]) || null;
+    var fileAgent = pack.fileAgent || null;
+    if (fileAgent && id && fileAgent.id && fileAgent.id !== id) fileAgent = null;
+    var brief = null;
+    (pack.agents || []).forEach(function (a) { if (!brief && a && a.id === id) brief = a; });
+    function pick(n, source, cap) {
+      var base = Object.assign({}, brief || {}, fileAgent || {}, details || {});
+      base.id = base.id || id;
+      base.name = base.name || header.agentName || '';
+      base.splitPct = n;
+      base.splitSource = source;
+      if (cap !== undefined && cap !== null && (base.capAmount === '' || base.capAmount == null)) base.capAmount = cap;
+      return base;
+    }
+    var ovSplit = finiteSplit(ov.splitPct);
+    if (ovSplit != null) return pick(ovSplit, 'override', ov.capAmount);
+    var top = finiteSplit(pack.agentSplitPct);
+    if (top != null) return pick(top, pack.splitSource && pack.splitSource !== 'missing' ? pack.splitSource : 'profile', pack.capAmount);
+    var detN = finiteSplit(details && details.splitPct);
+    if (detN != null) return pick(detN, 'profile', details.capAmount);
+    var fileN = finiteSplit(fileAgent && fileAgent.splitPct);
+    if (fileN != null) return pick(fileN, 'profile', fileAgent.capAmount);
+    var briefN = finiteSplit(brief && brief.splitPct);
+    if (briefN != null) return pick(briefN, 'profile', brief.capAmount);
+    var implied = impliedSplitFromLines(pack.suggested, grossOf(header));
+    if (implied != null) return pick(implied, 'suggested');
+    return null;
   }
   function usd(n) {
     if (n === '' || n == null) return '';
@@ -104,7 +175,7 @@
   function rebalanceAmounts(lines, gross, splitPct, adminFee) {
     var g = round2(num(gross));
     var sp = Number(splitPct);
-    if (!isFinite(sp)) sp = EXAMPLE_SPLIT;
+    var known = splitPct !== '' && splitPct != null && isFinite(sp);
     var fee = adminFee == null || adminFee === '' ? ADMIN_FEE : round2(num(adminFee));
     var extras = 0;
     (lines || []).forEach(function (l) {
@@ -112,9 +183,10 @@
       extras = round2(extras + round2(num(l.amount)));
     });
     return {
-      gross: g, split: sp, extras: extras, admin: fee,
-      brokerage: round2(g * (100 - sp) / 100), brokerPct: round2(100 - sp),
-      primary: round2(g * sp / 100 - fee - extras)
+      gross: g, split: known ? sp : null, extras: extras, admin: fee,
+      brokerage: known ? round2(g * (100 - sp) / 100) : '',
+      brokerPct: known ? round2(100 - sp) : '',
+      primary: known ? round2(g * sp / 100 - fee - extras) : ''
     };
   }
   function applySplitLines(lines, header, agent, adminFee, agents) {
@@ -127,6 +199,28 @@
       else if (l.kind === 'primary' && !pri) pri = l;
       else if (l.kind === 'admin_fee' && !adm) adm = l;
     });
+    if (!sp) {
+      bro.amount = '';
+      bro.pct = '';
+      if (!bro.name) bro.name = BROKER_NAME;
+      if (!String(bro.note || '').trim()) bro.note = OFFICE_MAIL;
+      pri.amount = '';
+      pri.pct = '';
+      if (!pri.agentId) pri.agentId = (header && header.agentId) || (agent && agent.id) || '';
+      if (!pri.name) pri.name = (header && header.agentName) || (agent && agent.name) || '';
+      if (!String(pri.note || '').trim()) pri.note = agentAddress(agent);
+      if (adm.amount === '' || adm.amount == null) adm.amount = fee;
+      if (!adm.name) adm.name = BROKER_NAME;
+      adm.note = adminFeeNote(adm.note);
+      out.forEach(function (l) {
+        if (!AGENT_KINDS[l.kind] || l === pri || String(l.note || '').trim() || !l.agentId) return;
+        var who = (agents || []).filter(function (a) { return a.id === l.agentId; })[0];
+        var mail = agentAddress(who);
+        if (mail) l.note = mail;
+      });
+      var open = out.filter(function (l) { return l !== pri && l !== bro && l !== adm; });
+      return [pri, bro, adm].concat(open);
+    }
     var plan = rebalanceAmounts(out, gross, sp.split, fee);
     bro.amount = plan.brokerage;
     bro.pct = plan.brokerPct;
@@ -151,7 +245,9 @@
   }
   function fallbackSuggest(header, agent, adminFee) {
     var sp = splitOf(agent);
-    return { split: sp.split, source: sp.source, capAmount: agent && agent.capAmount !== '' && agent.capAmount != null ? agent.capAmount : '', lines: applySplitLines([], header, agent, adminFee) };
+    var cap = agent && agent.capAmount !== '' && agent.capAmount != null ? agent.capAmount : '';
+    if (!sp) return { split: null, source: 'missing', capAmount: cap, lines: applySplitLines([], header, agent, adminFee) };
+    return { split: sp.split, source: sp.source, capAmount: cap, lines: applySplitLines([], header, agent, adminFee) };
   }
   function ensureSkeleton(lines, header, adminFee) {
     var out = ensureAdmin(lines, adminFee);
@@ -164,12 +260,20 @@
   }
   function linesForEdit(pack) {
     var cda = pack && pack.cda;
-    var useSaved = cda && cda.lines && cda.lines.length && (cda.status === 'draft' || cda.status === 'sent' || cda.status === 'executed');
+    var saved = cda && cda.lines && cda.lines.length;
+    var status = cda && cda.status;
+    var useSaved = saved && (status === 'draft' || status === 'sent' || status === 'executed');
     var header = pack && pack.header;
-    if (useSaved && cda.status !== 'draft') return ensureSkeleton(cda.lines, header, pack && pack.adminFee);
-    var seed = (cda && cda.lines && cda.lines.length) ? cda.lines : ((pack && pack.suggested) || []);
-    var ag = ((pack && pack.agents) || []).filter(function (a) { return header && a.id === header.agentId; })[0] || null;
-    return applySplitLines(seed, header, ag, pack && pack.adminFee, pack && pack.agents);
+    var fee = feeOf(pack);
+    if (useSaved && status !== 'draft') return ensureSkeleton(cda.lines, header, fee);
+    if (keepLinesOn(overridesOf(pack)) && saved) return ensureSkeleton(cda.lines, header, fee);
+    var agent = splitAgentForEdit(pack);
+    var seed = saved ? cda.lines : ((pack && pack.suggested) || []);
+    if (!splitOf(agent)) {
+      if (useSaved) return ensureSkeleton(cda.lines, header, fee);
+      return applySplitLines(seed, header, agent, fee, pack && pack.agents);
+    }
+    return applySplitLines(seed, header, agent, fee, pack && pack.agents);
   }
   function booksLines(lines) {
     var byKey = {};
@@ -280,7 +384,10 @@
       return (extra.length > 1 ? label + (who ? ': ' + who : '') + (num(l.amount) ? ' $' + pdfAmount(l.amount) : '') : (who || label));
     }).join('; ');
     return {
-      date: new Date().toISOString().slice(0, 10),
+      date: (function () {
+        var d = String(header.date || '').trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : new Date().toISOString().slice(0, 10);
+      })(),
       agent_name: header.agentName || '',
       property_address: header.address || '',
       sales_price: header.price ? usd(header.price) : '',
@@ -330,10 +437,10 @@
   }
 
   root.TCCda = {
-    ADMIN_FEE: ADMIN_FEE, EXAMPLE_SPLIT: EXAMPLE_SPLIT, BROKER_NAME: BROKER_NAME, OFFICE_MAIL: OFFICE_MAIL,
+    ADMIN_FEE: ADMIN_FEE, BROKER_NAME: BROKER_NAME, OFFICE_MAIL: OFFICE_MAIL,
     KINDS: KINDS, EBOOKS_KINDS: EBOOKS, LABELS: LABELS, AGENT_KINDS: AGENT_KINDS, DEDUCT_FROM_PRIMARY: DEDUCT_FROM_PRIMARY,
     round2: round2, num: num, usd: usd, blank: blank, isCdaItem: isCdaItem, cloneLine: cloneLine,
-    ensureAdmin: ensureAdmin, sumLines: sumLines, settlement: settlement, rebalanceAmounts: rebalanceAmounts, grossOf: grossOf, splitOf: splitOf, agentAddress: agentAddress, adminFeeNote: adminFeeNote,
+    ensureAdmin: ensureAdmin, sumLines: sumLines, settlement: settlement, rebalanceAmounts: rebalanceAmounts, grossOf: grossOf, splitOf: splitOf, splitAgentForEdit: splitAgentForEdit, overridesOf: overridesOf, agentAddress: agentAddress, adminFeeNote: adminFeeNote,
     applySplitLines: applySplitLines, fallbackSuggest: fallbackSuggest, ensureSkeleton: ensureSkeleton, linesForEdit: linesForEdit, booksLines: booksLines,
     sideLabel: sideLabel, headerFromTxn: headerFromTxn, pdfFields: pdfFields, cdaSignHeading: cdaSignHeading, signRects: signRects
   };
