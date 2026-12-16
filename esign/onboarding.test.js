@@ -5,7 +5,7 @@ const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.21'/.test(tc) && /ES\.VERSION = '1\.7\.30'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=26') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
+assert(R('esign/index.html').includes('onboarding.js?v=27') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
 assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
 assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
@@ -38,6 +38,9 @@ assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE vali
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
 // Setup form fields
 ['Agent DRE license #', 'Agent split %', 'Annual cap ($)', 'Team (optional)', 'Effective date', 'Referred by (optional)', 'Other Terms', 'None / No team', '+ Add a team…'].forEach(t => assert(js.includes(t), 'setup form: ' + t));
+assert(/function adminNow\(\)/.test(js) && /adminNow\(\) \? \['Plan'\]/.test(js) && /adminNow\(\) \? h\('td', \{ 'data-l': 'Plan' \}, planText\(f\)\)/.test(js), 'plan column renders only for an admin');
+assert(/var showSplit = adminNow\(\)/.test(js) && /showSplit \? h\('div', \{ class: 'row2' \}, fld\('Agent split %', T\.split\), fld\('Annual cap \(\$\)', T\.cap\)\)/.test(js), 'split and cap fields render only for an admin');
+assert(/if \(showSplit\) \{ v\.splitPct = T\.split\.value; v\.capBase = T\.cap\.value; \}/.test(js), 'a non-admin save does not send a blank split');
 // Intake: referral only when the broker left it blank; DRE read-only
 assert(/!f\.referredById \? section\('Who referred you\? \(optional\)'/.test(js), 'intake referral question');
 assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 'referral saved only when blank');
