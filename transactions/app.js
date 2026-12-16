@@ -1326,8 +1326,9 @@ function addrLines(t) {
 }
 function addrHtml(t, tag, cls) { var a = addrLines(t); return '<' + tag + ' class="' + cls + '" title="' + h(a.join(', ')) + '">' + h(a[0]) + '</' + tag + '>' + (a[1] ? '<div class="addr2" title="' + h(a[1]) + '">' + h(a[1]) + '</div>' : ''); }
 function names(arr) { return (arr || []).map(function (x) { return x.name; }).join(', '); }
-function drawTxn() {
-  var d = S.txn, t = d.txn, i = t.intake || {}, p = t.progress, pct = p.required ? Math.round(p.approved / p.required * 100) : 0;
+/* Summary card on every transaction page (Side, Price, parties, agents, escrow, and whatever else that card shows). */
+function txnCardFields(t) {
+  var i = t.intake || {};
   var sideTxt = { buyer: 'Buyer side', seller: 'Seller side', both: 'Both sides', tenant: 'Tenant side', landlord: 'Landlord side' }[t.side] || '';
   var who = [];
   if (sideTxt) who.push(['Side', sideTxt.replace(/ side$/, '')]);
@@ -1344,6 +1345,116 @@ function drawTxn() {
   if (i.escrowNumber) who.push(['Escrow #', i.escrowNumber]);
   if ((isAdmin() || isTC() || t.readOnly) && t.agentName) who.push([agentRole(t), t.agentName]);
   if (t.tcName) who.push(['TC', t.tcName]);
+  return who;
+}
+/* Details tab, same labels and values as the on-screen card. */
+function intakePrintRows(t) {
+  var ii = withSideCommission(partyIntake(t.intake), t.side, t.type);
+  var defs = F[t.type] || [], rows = [], secOpen = false;
+  defs.forEach(function (f) {
+    if (f.h) { rows.push({ h: f.h === 'Other Agent' ? oaLabel(t.type, t.side) : f.h }); secOpen = true; return; }
+    var v = ii[f.k];
+    if (f.k === 'state' && !v && ii.address) v = 'CA';
+    var fl = f.k === 'otherAgentName' ? oaLabel(t.type, t.side).replace(/ \/ .*/, '') + ' name' : f.l;
+    if (f.people) v = (v || []).map(function (pp) { return [pp.name, pp.phone, pp.email].filter(Boolean).join(' · '); }).filter(Boolean).join('\n');
+    else if (f.radio) v = (f.radio.filter(function (o) { return o[0] === (f.k === 'side' ? t.side : v); })[0] || [])[1] || '';
+    else if (f.t === 'date') v = fmtDate(v);
+    else if (f.t === 'money' && v) v = money(v);
+    else if (f.comm) v = fmtComm(v, ii[f.k + 'Type'], ii);
+    rows.push({ l: fl, v: v ? String(v) : '—' });
+  });
+  if (secOpen) rows.push({ h: 'File' });
+  if (ii.otherAgent && t.intake && t.intake.otherAgent) rows.push({ l: oaLabel(t.type, t.side) + ' (original entry)', v: String(t.intake.otherAgent) });
+  if (ii.finalPrice) rows.push({ l: 'Final Sales Price', v: money(ii.finalPrice) });
+  if (t.closedAt) rows.push({ l: 'Closed', v: fmtDate(t.closedAt) });
+  if (t.retentionUntil) rows.push({ l: 'Keep Records Until', v: fmtDate(t.retentionUntil) });
+  if (S.tcApi) rows.push({ l: 'Transaction Coordinator', v: t.tcName ? t.tcName : 'None' });
+  rows.push({ l: 'File ID', v: String(t.id) });
+  return rows;
+}
+function printFieldRows(t) {
+  var detail = intakePrintRows(t), labels = {};
+  detail.forEach(function (r) { if (r.l) labels[r.l] = 1; });
+  var rows = [];
+  txnCardFields(t).forEach(function (x) {
+    if (labels[x[0]]) return;
+    if (x[0] === 'TC' && labels['Transaction Coordinator']) return;
+    rows.push({ l: x[0], v: x[1] });
+  });
+  return rows.concat(detail);
+}
+function printVal(v) { return h(v).replace(/\n/g, '<br>'); }
+function printFieldsHtml(rows) {
+  var html = '<table class="tcp-fields"><tbody>', buf = [];
+  function cell(r) { return '<span class="k">' + h(r.l) + '</span> ' + printVal(r.v); }
+  function flush() {
+    if (!buf.length) return;
+    if (buf.length === 1) html += '<tr><td colspan="2">' + cell(buf[0]) + '</td></tr>';
+    else html += '<tr><td>' + cell(buf[0]) + '</td><td>' + cell(buf[1]) + '</td></tr>';
+    buf = [];
+  }
+  rows.forEach(function (r) {
+    if (r.h) { flush(); html += '<tr class="tcp-sec"><td colspan="2">' + h(r.h) + '</td></tr>'; return; }
+    if (/\n/.test(String(r.v || ''))) { flush(); html += '<tr><td colspan="2">' + cell(r) + '</td></tr>'; return; }
+    buf.push(r);
+    if (buf.length === 2) flush();
+  });
+  flush();
+  return html + '</tbody></table>';
+}
+function printItemStatus(it) {
+  var s = it.status || 'Missing';
+  if (s === 'Pending') return 'Uploaded – Pending Review';
+  return s;
+}
+function printChecklistHtml(items) {
+  var act = (items || []).filter(function (it) { return it.active; });
+  act = act.filter(function (it) { return !it.cancel; }).concat(act.filter(function (it) { return it.cancel; }));
+  var rows = '', lastPhase = null;
+  act.forEach(function (it) {
+    var ph = it.cancel && lastPhase ? lastPhase : phaseLabel(it.phase);
+    if (ph !== lastPhase) {
+      if (ph) rows += '<tr class="tcp-group"><td colspan="3">' + h(ph + ' Checklist') + '</td></tr>';
+      lastPhase = ph;
+    }
+    rows += '<tr><td>' + h(it.title) + '</td><td>' + (it.req ? 'Yes' : 'No') + '</td><td>' + h(printItemStatus(it)) + '</td></tr>';
+  });
+  return '<table class="tcp-check"><thead><tr><th>Checklist Items</th><th>Required?</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+function txnPrintHtml() {
+  var d = S.txn, t = d.txn, a = addrLines(t);
+  var badges = [t.status, t.typeLabel].filter(Boolean);
+  if (t.convertedFrom) badges.push(t.convertedFrom === 'listing' ? 'Accepted Contract · from Listing' : 'Converted from ' + (TYPE_LABEL[t.convertedFrom] || t.convertedFrom));
+  return '<section class="tcp-sheet"><div class="tcp-brand">ENESMA Realty Transaction Center</div><h1>' + h(a[0]) + '</h1>' +
+    (a[1] ? '<p class="tcp-city">' + h(a[1]) + '</p>' : '') +
+    (badges.length ? '<p class="tcp-badges">' + badges.map(function (x) { return h(x); }).join(' · ') + '</p>' : '') +
+    printFieldsHtml(printFieldRows(t)) + '</section><section class="tcp-sheet tcp-next">' + printChecklistHtml(d.items) + '</section>';
+}
+function printTxn() {
+  var old = qs('#tcprint'); if (old) old.remove();
+  var node = document.createElement('div');
+  node.id = 'tcprint';
+  node.setAttribute('aria-hidden', 'true');
+  node.innerHTML = txnPrintHtml();
+  document.body.appendChild(node);
+  document.documentElement.classList.add('tcprinting');
+  document.body.classList.add('tcprinting');
+  var cleaned = false;
+  var cleanup = function () {
+    if (cleaned) return;
+    cleaned = true;
+    document.documentElement.classList.remove('tcprinting');
+    document.body.classList.remove('tcprinting');
+    if (node.parentNode) node.remove();
+    window.removeEventListener('afterprint', onAfter);
+  };
+  var onAfter = function () { setTimeout(cleanup, 200); };
+  window.addEventListener('afterprint', onAfter);
+  window.print();
+}
+function drawTxn() {
+  var d = S.txn, t = d.txn, p = t.progress, pct = p.required ? Math.round(p.approved / p.required * 100) : 0;
+  var who = txnCardFields(t);
   var open = t.status === 'Active' || t.status === 'In Escrow';
   var cr = t.cancelRequest, crPending = cr && cr.state === 'pending';
   var acts = '';
@@ -1351,6 +1462,7 @@ function drawTxn() {
   if (open && !t.readOnly && (t.type === 'listing' || t.type === 'lease_listing') && !crPending) acts += '<button class="ub" id="aConv">' + (t.type === 'listing' ? 'Accepted Contract' : 'Convert to Lease') + '</button>';
   if (open && !crPending && !t.readOnly) acts += '<button class="ub red" id="aCancel">Request Cancellation</button>';
   if (isAdmin() || canEdit()) acts += '<button class="ub" id="aStatus">Set Status</button>';
+  acts += '<button type="button" class="ub" id="aPrint">Print</button>';
   var banner = '';
   var closeAsk = t.closeRequest && t.closeRequest.state === 'pending';
   if (closeAsk) banner += '<div class="err"><b>Close Requested</b> by ' + h(t.closeRequest.requestedByName || 'the file') + ' for ' + h(fmtDate(t.closeRequest.closeDate)) + (t.closeRequest.finalPrice ? ' · final price ' + h(money(t.closeRequest.finalPrice)) : '') + '. The file stays open until an admin approves it and archives it as closed. E-Books does not see these amounts yet.' + (isAdmin() ? ' <button type="button" class="btn sm" id="aCloseOk">Approve and Archive</button> <button type="button" class="ub" id="aCloseNo">Decline Close</button>' : '') + '</div>';
@@ -1372,6 +1484,7 @@ function drawTxn() {
     if (qs('#aConv')) qs('#aConv').onclick = convertModal;
     if (qs('#aCancel')) qs('#aCancel').onclick = cancelModal;
     if (qs('#aStatus')) qs('#aStatus').onclick = statusModal;
+    if (qs('#aPrint')) qs('#aPrint').onclick = printTxn;
     if (qs('#aCloseOk')) qs('#aCloseOk').onclick = function () { var b = this; b.disabled = true; api('approveClose', { id: t.id }).then(function () { toast('Closed and archived.'); refresh(); }).catch(function (e) { b.disabled = false; toast(e.message, 1); }); };
     if (qs('#aCloseNo')) qs('#aCloseNo').onclick = function () { declineCloseModal(t); };
     drawTab();
