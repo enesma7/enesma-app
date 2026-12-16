@@ -195,13 +195,44 @@
     if (type === 'referral') return 'Referral';
     return side || '';
   }
-  function headerFromTxn(t) {
-    var i = (t && t.intake) || {};
-    var price = num(i.finalPrice) || num(i.purchasePrice) || num(i.salePrice) || num(i.price) || num(i.listPrice) || num(i.monthlyRent);
-    var key = ['commission', 'listingCommission', 'buyerBrokerComp', 'referralFee'].filter(function (k) { return i[k] !== undefined && i[k] !== ''; })[0];
+  function commFilled(i, k) { return i[k] !== undefined && i[k] !== ''; }
+  function legacyCommission(i, price) {
+    var key = ['commission', 'listingCommission', 'buyerBrokerComp', 'referralFee'].filter(function (k) { return commFilled(i, k); })[0];
     var raw = key ? num(i[key]) : 0;
     var commissionType = key && i[key + 'Type'] === 'amount' ? 'amount' : 'percent';
-    var totalGross = commissionType === 'amount' ? round2(raw) : round2(price * raw / 100);
+    return { raw: raw, commissionType: commissionType, totalGross: commissionType === 'amount' ? round2(raw) : round2(price * raw / 100) };
+  }
+  function oneCommission(i, k, price) {
+    var raw = num(i[k]);
+    var commissionType = i[k + 'Type'] === 'amount' ? 'amount' : 'percent';
+    return { raw: raw, commissionType: commissionType, totalGross: commissionType === 'amount' ? round2(raw) : round2(price * raw / 100) };
+  }
+  /* Purchase and lease: seller/landlord use the listing side, buyer/tenant the buyer side, both the sum.
+     An empty side field keeps the old first-non-empty order. Listing, lease-listing, and referral stay on that order. */
+  function sideCommission(t, i, price) {
+    var type = (t && t.type) || '', side = (t && t.side) || '';
+    if (type !== 'purchase' && type !== 'lease') return legacyCommission(i, price);
+    if ((side === 'seller' || side === 'landlord') && commFilled(i, 'listingCommission')) return oneCommission(i, 'listingCommission', price);
+    if ((side === 'buyer' || side === 'tenant') && commFilled(i, 'buyerBrokerComp')) return oneCommission(i, 'buyerBrokerComp', price);
+    if (side === 'both' && commFilled(i, 'listingCommission') && commFilled(i, 'buyerBrokerComp')) {
+      var L = oneCommission(i, 'listingCommission', price), B = oneCommission(i, 'buyerBrokerComp', price);
+      var totalGross = round2(L.totalGross + B.totalGross);
+      if (L.commissionType === 'percent' && B.commissionType === 'percent') return { raw: round2(L.raw + B.raw), commissionType: 'percent', totalGross: totalGross };
+      return { raw: totalGross, commissionType: 'amount', totalGross: totalGross };
+    }
+    return legacyCommission(i, price);
+  }
+  function headerFromTxn(t) {
+    var i = (t && t.intake) || {};
+    var type = (t && t.type) || '';
+    var sideAware = type === 'purchase' || type === 'lease';
+    var price = sideAware
+      ? (num(i.finalPrice) || num(i.purchasePrice) || num(i.listPrice) || num(i.monthlyRent))
+      : (num(i.finalPrice) || num(i.purchasePrice) || num(i.salePrice) || num(i.price) || num(i.listPrice) || num(i.monthlyRent));
+    var picked = sideCommission(t, i, price);
+    var raw = picked.raw;
+    var commissionType = picked.commissionType;
+    var totalGross = picked.totalGross;
     var street = [i.address || t.address || '', i.unit].filter(Boolean).join(i.unit && /^(apt|unit|ste|suite|#)/i.test(i.unit) ? ' ' : i.unit ? ' #' : '');
     var city = i.city || t.city || '', st = (i.state || 'CA'), zip = i.zip || t.zip || '';
     var line2 = city ? (city + ', ' + st + (zip ? ' ' + zip : '')) : (zip ? st + ' ' + zip : '');
