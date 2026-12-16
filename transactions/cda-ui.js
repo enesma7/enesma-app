@@ -274,11 +274,32 @@
     var splitInfo = M.splitOf(M.splitAgentForEdit(pack));
     var agentName0 = String(header.agentName || '').trim() || 'this agent';
 
+    function pctDigits(n) {
+      var x = M.round2(n);
+      if (!isFinite(x)) return '';
+      return x.toFixed(2).replace(/\.?0+$/, '');
+    }
+    function commissionPair(src) {
+      src = src || {};
+      var price = M.round2(M.num(src.price));
+      var type = src.commissionType === 'amount' ? 'amount' : 'percent';
+      var comm = src.commission !== '' && src.commission != null ? M.round2(M.num(src.commission)) : '';
+      var hasGross = src.totalGross !== '' && src.totalGross != null;
+      var dollars = hasGross ? M.round2(M.num(src.totalGross)) : (comm === '' ? 0 : (type === 'amount' ? comm : M.round2(price * comm / 100)));
+      var pct = price > 0 ? M.round2(dollars / price * 100) : (type === 'percent' ? comm : '');
+      return { price: price, dollars: dollars, pct: pct };
+    }
+    function commissionLabel(pair) {
+      if (!pair) return '—';
+      var money = pair.dollars === '' || pair.dollars == null ? '' : M.usd(pair.dollars);
+      var pct = pair.pct === '' || pair.pct == null ? '' : pctDigits(pair.pct);
+      if (money && pct !== '') return money + ' · ' + pct + '%';
+      return money || (pct !== '' ? pct + '%' : '—');
+    }
     function headerBits() {
       var rows = [
         ['Property', header.address], ['Sales price', header.price ? money2(header.price) : '—'],
-        ['Commission', header.commissionType === 'amount' ? money2(header.commission) : (header.commission != null && header.commission !== '' ? header.commission + '%' : '—')],
-        ['Total gross', money2(header.totalGross)], ['Agent', header.agentName],
+        ['Commission', commissionLabel(commissionPair(header))], ['Agent', header.agentName],
         ['Representation', M.sideLabel(header.side, header.type)],
         ['Escrow #', header.escrowNumber], ['Escrow company', header.escrowCompany],
         ['Escrow officer', header.escrowOfficer], ['Escrow email', header.escrowEmail]
@@ -295,17 +316,14 @@
       var sides = [['buyer', 'Buyer'], ['seller', 'Seller'], ['both', 'Both sides'], ['tenant', 'Tenant'], ['landlord', 'Landlord']];
       if (shown.side && !sides.some(function (s) { return s[0] === shown.side; })) sides.push([shown.side, M.sideLabel(shown.side, shown.type) || shown.side]);
       var ct = shown.commissionType === 'amount' ? 'amount' : 'percent';
-      var cap = ov0.capAmount !== '' && ov0.capAmount != null ? ov0.capAmount : (pack.capAmount !== '' && pack.capAmount != null ? pack.capAmount : '');
-      var fee = ov0.adminFee !== '' && ov0.adminFee != null ? ov0.adminFee : (pack.adminFee != null && pack.adminFee !== '' ? pack.adminFee : M.ADMIN_FEE);
       return '<div class="cda-ov">' +
         inp('ovStreet', 'Street', shown.street) + inp('ovCity', 'City', shown.city) + inp('ovState', 'State', shown.state) + inp('ovZip', 'ZIP', shown.zip) +
         inp('ovPrice', 'Sales price', shown.price, 'money') +
-        '<label>Commission<span class="cda-comm"><input id="ovComm" inputmode="decimal" value="' + h(shown.commission != null && shown.commission !== '' ? shown.commission : '') + '" aria-label="Commission"><span class="seg" role="group" aria-label="Commission type"><button type="button" data-ct="percent"' + (ct === 'percent' ? ' class="on"' : '') + '>%</button><button type="button" data-ct="amount"' + (ct === 'amount' ? ' class="on"' : '') + '>$</button></span></span></label>' +
-        inp('ovGross', 'Total gross', shown.totalGross, 'money') + inp('ovAgent', 'Agent', shown.agentName) +
+        '<label>Commission<span class="cda-comm"><input id="ovComm" inputmode="decimal" value="' + h(commissionLabel(commissionPair(shown))) + '" aria-label="Commission"><span class="seg" role="group" aria-label="Commission type"><button type="button" data-ct="percent"' + (ct === 'percent' ? ' class="on"' : '') + '>%</button><button type="button" data-ct="amount"' + (ct === 'amount' ? ' class="on"' : '') + '>$</button></span></span></label>' +
+        inp('ovAgent', 'Agent', shown.agentName) +
         '<label>Representation<select id="ovSide" aria-label="Representation">' + sides.map(function (s) { return '<option value="' + h(s[0]) + '"' + (s[0] === shown.side ? ' selected' : '') + '>' + h(s[1]) + '</option>'; }).join('') + '</select></label>' +
         inp('ovEscrow', 'Escrow #', shown.escrowNumber) + inp('ovEscrowCo', 'Escrow company', shown.escrowCompany) + inp('ovOfficer', 'Escrow officer', shown.escrowOfficer) + inp('ovEmail', 'Escrow email', shown.escrowEmail) +
         inp('ovDate', 'CDA date', shown.date || '', 'date') +
-        inp('ovSplit', 'Split %', splitInfo ? splitInfo.split : '', 'num') + inp('ovCap', 'Cap', cap, 'money') + inp('ovAdmin', 'Admin fee', fee, 'money') +
         '</div>';
     }
     var ver = cda && cda.version ? ' · v' + cda.version : '';
@@ -330,21 +348,10 @@
 
     function amountInput(kind) { var row = A.qs('.cda-line[data-kind="' + kind + '"]', box); return row ? row.querySelector('[data-f="amount"]') : null; }
     function liveSplit() {
-      if (adminEdit) {
-        var el = A.qs('#ovSplit', box);
-        if (el && String(el.value).trim() !== '') {
-          var n = Number(String(el.value).replace(/[$,%\s]/g, ''));
-          if (isFinite(n)) return n;
-        }
-      }
       var info = M.splitOf(M.splitAgentForEdit(pack));
       return info ? info.split : null;
     }
     function liveAdminFee() {
-      if (adminEdit) {
-        var el = A.qs('#ovAdmin', box);
-        if (el && String(el.value).trim() !== '') return M.round2(M.num(el.value));
-      }
       if (ov0.adminFee !== '' && ov0.adminFee != null && isFinite(Number(ov0.adminFee))) return M.round2(M.num(ov0.adminFee));
       return pack.adminFee != null && pack.adminFee !== '' ? pack.adminFee : M.ADMIN_FEE;
     }
@@ -356,22 +363,50 @@
       if (zip) cityLine = cityLine ? (cityLine + ' ' + zip) : zip;
       var linesNow = readLines(box);
       function payee(kind) { var row = linesNow.filter(function (l) { return l.kind === kind; })[0]; return row ? row.name : ''; }
-      var splitRaw = raw('ovSplit'), capRaw = raw('ovCap'), feeRaw = raw('ovAdmin');
+      var comm = shownCommission(false);
       return {
         street: street, city: city, state: state, zip: zip,
         address: [street, cityLine].filter(Boolean).join(', '),
         price: money('ovPrice'),
-        commission: raw('ovComm') === '' ? '' : M.num(raw('ovComm')),
-        commissionType: box._commType === 'amount' ? 'amount' : 'percent',
-        totalGross: money('ovGross'),
+        commission: comm.commission,
+        commissionType: comm.type,
+        totalGross: comm.dollars,
         escrowNumber: raw('ovEscrow'), escrowCompany: raw('ovEscrowCo'), escrowOfficer: raw('ovOfficer'), escrowEmail: raw('ovEmail'),
         agentName: raw('ovAgent'), side: raw('ovSide'), date: raw('ovDate'),
-        splitPct: splitRaw === '' ? '' : M.num(splitRaw),
-        capAmount: capRaw === '' ? '' : M.num(capRaw),
-        adminFee: feeRaw === '' ? '' : M.num(feeRaw),
         keepLines: !!linesTouched,
         payeeNames: { brokerage: payee('brokerage'), primary: payee('primary'), admin_fee: payee('admin_fee') }
       };
+    }
+    function shownCommission(fromPrice) {
+      var priceEl = A.qs('#ovPrice', box), el = A.qs('#ovComm', box);
+      var price = priceEl ? M.round2(M.num(priceEl.value)) : 0;
+      var type = box._commType === 'amount' ? 'amount' : 'percent';
+      var raw = el ? el.value.trim() : '';
+      var dollars = 0, pct = '';
+      if (raw.indexOf('·') >= 0) {
+        var bits = raw.split('·');
+        var shownDollars = M.round2(M.num(bits[0]));
+        var shownPct = M.round2(M.num(bits[1]));
+        if (fromPrice && type === 'percent') { pct = shownPct; dollars = M.round2(price * pct / 100); }
+        else if (fromPrice) { dollars = shownDollars; pct = price > 0 ? M.round2(dollars / price * 100) : ''; }
+        else { dollars = shownDollars; pct = shownPct; }
+      } else if (raw === '') {
+        dollars = 0; pct = 0;
+      } else if (type === 'amount') {
+        dollars = M.round2(M.num(raw));
+        pct = price > 0 ? M.round2(dollars / price * 100) : '';
+      } else {
+        pct = M.round2(M.num(raw));
+        dollars = M.round2(price * pct / 100);
+      }
+      return { price: price, dollars: dollars, pct: pct, type: type, commission: type === 'percent' ? pct : dollars };
+    }
+    function paintCommission(editing, fromPrice) {
+      var el = A.qs('#ovComm', box);
+      if (!el) return;
+      var pair = shownCommission(!!fromPrice);
+      if (editing) el.value = pair.type === 'amount' ? String(pair.dollars) : (pair.pct === '' ? '' : String(pair.pct));
+      else el.value = commissionLabel(pair);
     }
     function viewHeader() {
       if (!adminEdit) return header;
@@ -451,16 +486,30 @@
       };
     });
     if (adminEdit) {
+      var commEl = A.qs('#ovComm', box);
+      if (commEl) {
+        commEl.addEventListener('focus', function () { paintCommission(true); commEl.select(); });
+        commEl.addEventListener('blur', function () {
+          paintCommission(false);
+          if (!linesTouched) balancePrimary();
+          else paintTotals(box, viewHeader());
+        });
+      }
       box.addEventListener('input', function (e) {
         if (!e.target || !e.target.id || e.target.id.indexOf('ov') !== 0) return;
         var id = e.target.id;
-        if (!linesTouched && (id === 'ovSplit' || id === 'ovGross' || id === 'ovAdmin')) balancePrimary();
+        if (id === 'ovPrice') paintCommission(false, true);
+        if (!linesTouched && (id === 'ovComm' || id === 'ovPrice')) balancePrimary();
         else paintTotals(box, viewHeader());
       });
       A.qsa('[data-ct]', box).forEach(function (b) {
         b.onclick = function () {
+          var el = A.qs('#ovComm', box);
+          var pair = shownCommission(false);
+          var editing = el && document.activeElement === el;
           box._commType = b.getAttribute('data-ct');
           A.qsa('[data-ct]', box).forEach(function (x) { x.classList.toggle('on', x === b); });
+          if (el) el.value = editing ? (box._commType === 'amount' ? String(pair.dollars) : (pair.pct === '' ? '' : String(pair.pct))) : commissionLabel(pair);
           paintTotals(box, viewHeader());
         };
       });
