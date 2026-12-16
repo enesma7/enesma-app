@@ -644,3 +644,25 @@ main.tc-stale{position:relative}
 main.tc-stale button,main.tc-stale input,main.tc-stale select,main.tc-stale textarea,main.tc-stale label{opacity:.6;cursor:progress}
 .stalebar{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--soft);margin:0 0 12px}
 .stalebar .spin{width:14px;height:14px;margin:0}
+/* Transaction print. Clipped on screen instead of display:none so mobile Safari still prints the node. */
+#tcprint{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media print{
+  html.tcprinting,html.tcprinting body{overflow:visible!important;height:auto!important;background:#fff!important}
+  html.tcprinting body>*:not(#tcprint){display:none!important}
+  html.tcprinting #tcprint{display:block!important;position:static!important;width:auto!important;height:auto!important;margin:0!important;padding:0!important;overflow:visible!important;clip:auto!important;white-space:normal!important;color:#000007;font-family:Helvetica,Arial,sans-serif;font-size:10.5px;line-height:1.3;text-transform:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #tcprint .tcp-next{break-before:page;page-break-before:always}
+  #tcprint .tcp-brand{font-size:13px;font-weight:700;letter-spacing:.02em;border-bottom:2px solid #D5BE87;padding-bottom:4px;margin:0 0 8px}
+  #tcprint h1{font-size:18px;margin:0;line-height:1.2}
+  #tcprint .tcp-city{margin:1px 0 0;font-size:12px}
+  #tcprint .tcp-badges{margin:6px 0 8px;font-size:12px;font-weight:600}
+  #tcprint table{width:100%;border-collapse:collapse}
+  #tcprint th,#tcprint td{text-align:left;vertical-align:top;padding:2px 8px;border-bottom:1px solid rgba(0,0,7,.16)}
+  #tcprint .tcp-fields td{font-size:10.5px;font-weight:600;width:50%}
+  #tcprint .tcp-fields .k{display:inline;margin-right:6px;font-size:8px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#000007}
+  #tcprint .tcp-sec td{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding-top:6px;border-bottom:2px solid #D5BE87;background:#F7F1E3}
+  #tcprint .tcp-check th{font-size:11px;font-weight:700;text-transform:none;border-bottom:2px solid #D5BE87}
+  #tcprint .tcp-check td:nth-child(2),#tcprint .tcp-check td:nth-child(3){white-space:nowrap;width:1%}
+  #tcprint .tcp-group td{font-weight:700;text-transform:none;padding-top:6px;border-bottom:2px solid #D5BE87;background:#F7F1E3}
+  #tcprint tr{break-inside:avoid;page-break-inside:avoid}
+  #tcprint thead{display:table-header-group}
+}
