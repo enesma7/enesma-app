@@ -295,8 +295,6 @@
       var sides = [['buyer', 'Buyer'], ['seller', 'Seller'], ['both', 'Both sides'], ['tenant', 'Tenant'], ['landlord', 'Landlord']];
       if (shown.side && !sides.some(function (s) { return s[0] === shown.side; })) sides.push([shown.side, M.sideLabel(shown.side, shown.type) || shown.side]);
       var ct = shown.commissionType === 'amount' ? 'amount' : 'percent';
-      var cap = ov0.capAmount !== '' && ov0.capAmount != null ? ov0.capAmount : (pack.capAmount !== '' && pack.capAmount != null ? pack.capAmount : '');
-      var fee = ov0.adminFee !== '' && ov0.adminFee != null ? ov0.adminFee : (pack.adminFee != null && pack.adminFee !== '' ? pack.adminFee : M.ADMIN_FEE);
       return '<div class="cda-ov">' +
         inp('ovStreet', 'Street', shown.street) + inp('ovCity', 'City', shown.city) + inp('ovState', 'State', shown.state) + inp('ovZip', 'ZIP', shown.zip) +
         inp('ovPrice', 'Sales price', shown.price, 'money') +
@@ -305,7 +303,6 @@
         '<label>Representation<select id="ovSide" aria-label="Representation">' + sides.map(function (s) { return '<option value="' + h(s[0]) + '"' + (s[0] === shown.side ? ' selected' : '') + '>' + h(s[1]) + '</option>'; }).join('') + '</select></label>' +
         inp('ovEscrow', 'Escrow #', shown.escrowNumber) + inp('ovEscrowCo', 'Escrow company', shown.escrowCompany) + inp('ovOfficer', 'Escrow officer', shown.escrowOfficer) + inp('ovEmail', 'Escrow email', shown.escrowEmail) +
         inp('ovDate', 'CDA date', shown.date || '', 'date') +
-        inp('ovSplit', 'Split %', splitInfo ? splitInfo.split : '', 'num') + inp('ovCap', 'Cap', cap, 'money') + inp('ovAdmin', 'Admin fee', fee, 'money') +
         '</div>';
     }
     var ver = cda && cda.version ? ' · v' + cda.version : '';
@@ -330,21 +327,10 @@
 
     function amountInput(kind) { var row = A.qs('.cda-line[data-kind="' + kind + '"]', box); return row ? row.querySelector('[data-f="amount"]') : null; }
     function liveSplit() {
-      if (adminEdit) {
-        var el = A.qs('#ovSplit', box);
-        if (el && String(el.value).trim() !== '') {
-          var n = Number(String(el.value).replace(/[$,%\s]/g, ''));
-          if (isFinite(n)) return n;
-        }
-      }
       var info = M.splitOf(M.splitAgentForEdit(pack));
       return info ? info.split : null;
     }
     function liveAdminFee() {
-      if (adminEdit) {
-        var el = A.qs('#ovAdmin', box);
-        if (el && String(el.value).trim() !== '') return M.round2(M.num(el.value));
-      }
       if (ov0.adminFee !== '' && ov0.adminFee != null && isFinite(Number(ov0.adminFee))) return M.round2(M.num(ov0.adminFee));
       return pack.adminFee != null && pack.adminFee !== '' ? pack.adminFee : M.ADMIN_FEE;
     }
@@ -356,7 +342,6 @@
       if (zip) cityLine = cityLine ? (cityLine + ' ' + zip) : zip;
       var linesNow = readLines(box);
       function payee(kind) { var row = linesNow.filter(function (l) { return l.kind === kind; })[0]; return row ? row.name : ''; }
-      var splitRaw = raw('ovSplit'), capRaw = raw('ovCap'), feeRaw = raw('ovAdmin');
       return {
         street: street, city: city, state: state, zip: zip,
         address: [street, cityLine].filter(Boolean).join(', '),
@@ -366,9 +351,6 @@
         totalGross: money('ovGross'),
         escrowNumber: raw('ovEscrow'), escrowCompany: raw('ovEscrowCo'), escrowOfficer: raw('ovOfficer'), escrowEmail: raw('ovEmail'),
         agentName: raw('ovAgent'), side: raw('ovSide'), date: raw('ovDate'),
-        splitPct: splitRaw === '' ? '' : M.num(splitRaw),
-        capAmount: capRaw === '' ? '' : M.num(capRaw),
-        adminFee: feeRaw === '' ? '' : M.num(feeRaw),
         keepLines: !!linesTouched,
         payeeNames: { brokerage: payee('brokerage'), primary: payee('primary'), admin_fee: payee('admin_fee') }
       };
@@ -454,7 +436,7 @@
       box.addEventListener('input', function (e) {
         if (!e.target || !e.target.id || e.target.id.indexOf('ov') !== 0) return;
         var id = e.target.id;
-        if (!linesTouched && (id === 'ovSplit' || id === 'ovGross' || id === 'ovAdmin')) balancePrimary();
+        if (!linesTouched && id === 'ovGross') balancePrimary();
         else paintTotals(box, viewHeader());
       });
       A.qsa('[data-ct]', box).forEach(function (b) {
