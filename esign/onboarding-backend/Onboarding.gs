@@ -50,7 +50,7 @@
  *         downloads through signDownload) for at most 30 days. completedLink_ deletes the token it replaces.
  *         signSubmit, signConsent, signDecline, and signDownload stay here.
  */
-ES.VERSION = '1.7.30';   // one user-record card per person on top of 1.7.24 (deployment version 41). invite-link Submit arms the server send through E-Sign (obIntakeArm, sent with keepalive at the Submit tap; the save itself goes straight to the TC) and one capped every-minute worker (obTick) turns it into the queued send; finalize of a fully signed packet runs only in a trigger (re-armed at the last signature), never inside a web request. 1.7.23: packet send queued on the server at intake Submit (a closed tab no longer loses it; 1 s + 2 min triggers, 15-min safety); obSignAfter finalizes a fully signed onboarding packet at once (the one-off trigger stays as fallback). 1.7.22: certificate Sender row / signer-page sender / void email say ENESMA Realty for onboarding packets; every required signature/initials field must carry its own tap time (not only a value). 1.7.21: packet emails: recognize the packet before OB_ENV_ is written; completion heading set before the email body is built;   // ICA ¶16F initials required; completion email heading "Completed"; signatures/initials only where the signer tapped (server checks every required one; per-field apply times audited); completion emails sent as ENESMA Realty. 1.7.19: Signer-page ERSD simplified to four sentences (ERSD-1.1; no phone/email, no paper-copy/withdrawal/hardware sections). Code.gs is not edited: this file reassigns disclosureText_ and ES.DISCLOSURE_VERSION.
+ES.VERSION = '1.7.31';   // sequential Broker countersign links publish once it is their turn; a signing email is stored before it is sent (no dead link); a 15-minute sweep republishes a missing current signer with no email. 1.7.30: one user-record card per person on top of 1.7.24 (deployment version 41). invite-link Submit arms the server send through E-Sign (obIntakeArm, sent with keepalive at the Submit tap; the save itself goes straight to the TC) and one capped every-minute worker (obTick) turns it into the queued send; finalize of a fully signed packet runs only in a trigger (re-armed at the last signature), never inside a web request. 1.7.23: packet send queued on the server at intake Submit (a closed tab no longer loses it; 1 s + 2 min triggers, 15-min safety); obSignAfter finalizes a fully signed onboarding packet at once (the one-off trigger stays as fallback). 1.7.22: certificate Sender row / signer-page sender / void email say ENESMA Realty for onboarding packets; every required signature/initials field must carry its own tap time (not only a value). 1.7.21: packet emails: recognize the packet before OB_ENV_ is written; completion heading set before the email body is built;   // ICA ¶16F initials required; completion email heading "Completed"; signatures/initials only where the signer tapped (server checks every required one; per-field apply times audited); completion emails sent as ENESMA Realty. 1.7.19: Signer-page ERSD simplified to four sentences (ERSD-1.1; no phone/email, no paper-copy/withdrawal/hardware sections). Code.gs is not edited: this file reassigns disclosureText_ and ES.DISCLOSURE_VERSION.
 // 1.7.18: W-9 SSN = three fields on the printed box groups; Exhibit B Sign here/date end 1 pt above the signature line. 1.7.17: Referral Addendum stamps anchored to the clean PDF; W-9 EIN fields fit the printed boxes. 1.7.16: agent signUrl is the order-1 recipient token, stored in the Worker before it is returned
 // 1.7.13 · Warm race fix: an edit made while an older warm build is running starts its own build (it used to get
 //          'building' and nothing ever built the final intake, so Submit rebuilt everything: ~58 s on t5).
@@ -66,6 +66,8 @@ ES.VERSION = '1.7.30';   // one user-record card per person on top of 1.7.24 (de
 //          envelope exists, so no retry, sweep or double submit can email a second set.
 // 1.7.15 · Parallel packets: the broker's emailed link is stored in the Worker too (the page opens links from the Worker;
 //          1.7.14 kept the 1.7.12 rule 'never publish the broker', so both broker links were 404 INVALID).
+// 1.7.31 · That refusal stays only while a sequential Broker is not up yet (waiting, or order later than currentOrder).
+//          Once it is their turn the token is stored like any other signer. A signing email is stored before it is sent.
 // 1.7.14 · Every non-staff intake Submit is async: obPacketSend (signed-in admin on the record link #/intake/<id>, or the
 //          signed-in agent) gets the intake token from the TC (HMAC hook obIntakeTokenHook, TC 1.13.9) and queues the same
 //          OBSEND_ job as obIntakeSend. The legacy queue (obPacketPrepare/Queue → obPacketRun) emails both signers in
@@ -85,7 +87,12 @@ ES.OB_BROKER_ROLE = 'Broker';
 
 (function () {
   var basePing = ACTIONS.ping;
-  ACTIONS.ping = function (ctx) { var r = basePing(ctx); r.version = ES.VERSION; r.features = (r.features || []).concat(['onboarding']); return r; };
+  ACTIONS.ping = function (ctx) {
+    var r = basePing(ctx); r.version = ES.VERSION; r.features = (r.features || []).concat(['onboarding']);
+    try { var boot = obSignBoot_(ctx); if (boot) { if (boot.heal) r.heal = boot.heal; if (boot.repair) r.repair = boot.repair; if (boot.probe) r.probe = boot.probe; } }
+    catch (e) { r.signBootError = String(e && e.message || e).slice(0, 160); }
+    return r;
+  };
 })();
 
 var OB_PROXY_ALLOWED = { obList: 1, obGet: 1, obStart: 1, obSaveAdmin: 1, obSaveIntake: 1, obUploadInsurance: 1, obUploadHeadshot: 1, obExhibitB: 1, obPacketData: 1,
@@ -364,7 +371,7 @@ function obPickAgentToken_(tokens, envId) {
   }
   return '';
 }
-/** First signer may still be status "created" right after the token is minted; that is openable when it is their turn and the packet has a PDF + disclosure. Do not publish the waiting broker (order 2). */
+/** First signer may still be status "created" right after the token is minted; that is openable when it is their turn and the packet has a PDF + disclosure. A sequential Broker is refused only until it is their turn. */
 function obSignIsOpenable_(data, pre) {
   if (!data || !data.signer) return false;
   var st = String(data.signer.status || '');
@@ -373,7 +380,10 @@ function obSignIsOpenable_(data, pre) {
   if (!(data.pdf && data.disclosure && data.disclosure.text)) return false;
   var ord = pre && pre.r ? Number(pre.r.ord) : 0;
   var cur = pre && pre.e ? Number(pre.e.currentOrder || 1) : 1;
-  if (pre && pre.r && pre.r.roleLabel === ES.OB_BROKER_ROLE && !(pre.e && pre.e.orderMode === 'parallel')) return false;   // 1.7.15: parallel = the broker signs any time
+  // 1.7.31: sequential Broker (CDA and any later envelope) publishes once it is their turn. Parallel brokers are unchanged.
+  if (pre && pre.r && pre.r.roleLabel === ES.OB_BROKER_ROLE && !(pre.e && pre.e.orderMode === 'parallel')) {
+    if (st === 'waiting' || (ord && cur && ord > cur)) return false;
+  }
   if (ord && cur && ord > cur) return false;
   return st === 'created' || st === 'sent' || st === 'viewed' || !st;
 }
@@ -2183,6 +2193,258 @@ function obBrokerLinkSweep_() {
     try { if (obPublishBrokerLink_(fid, t.envelopeId)) { t = obJsonProp_(k) || t; t.brokerOk = true; obSetJson_(k, t); } } catch (e) { }
   });
 }
+/** Signing-link tokens in an outbound message. The MIME boundary is never one of these. */
+function obSignTokensInMail_(html) {
+  var out = [], seen = {}, re = /#\/sign\/([A-Za-z0-9_-]{16,200})/g, m, s = String(html || '');
+  while ((m = re.exec(s))) { if (!seen[m[1]]) { seen[m[1]] = 1; out.push(m[1]); } }
+  return out;
+}
+function obSignNoteToken_(tok, envId) {
+  var eid = String(envId || '');
+  if (!eid) { var pre = obSignPre_(tok); if (pre && pre.e && pre.e.id) eid = String(pre.e.id); }
+  if (eid) { try { obSignRememberRaw_(eid, [tok]); } catch (e) { } }
+  return eid;
+}
+/** Store each signing link, retrying a refused or failed put. Returns the 8-character prefixes that are still missing. */
+function obSignPublishForMail_(tokens, envId) {
+  var failed = [];
+  (tokens || []).forEach(function (tok) {
+    if (OB_MAIL_PUBLISHED_[tok]) return;
+    var eid = obSignNoteToken_(tok, envId), ok = false, i;
+    for (i = 0; i < 3 && !ok; i++) {
+      if (i) { try { Utilities.sleep(400); } catch (e1) { } }
+      try { ok = obSignStorePublishOne_(tok, eid); } catch (e2) { ok = false; }
+      if (!ok) { try { ok = obWorkerHas_(tok); } catch (e3) { ok = false; } }
+    }
+    if (ok) OB_MAIL_PUBLISHED_[tok] = 1; else failed.push(String(tok).slice(0, 8));
+  });
+  return failed;
+}
+/** Store every signing link in this message before it is sent. A miss is logged and the message is not sent. */
+function obSignGateMail_(html, envelopeId) {
+  if (OB_MAIL_GATE_) return { send: true };
+  var tokens = obSignTokensInMail_(html);
+  if (!tokens.length) return { send: true };
+  OB_MAIL_GATE_ = true;
+  var failed = [];
+  try { failed = obSignPublishForMail_(tokens, envelopeId || ''); }
+  catch (e) {
+    try { audit_('ob_sign_mail_blocked', envelopeId || '', { error: String(e.message || e).slice(0, 180) }); } catch (e2) { }
+    return { send: false };
+  } finally { OB_MAIL_GATE_ = false; }
+  if (!failed.length) return { send: true };
+  try { audit_('ob_sign_mail_blocked', envelopeId || '', { error: 'signing link was not stored', prefix: failed.join(',') }); } catch (e3) { }
+  return { send: false };
+}
+/** Emailed, not signed, and it is this signer's turn. Sequential signers later in the order are skipped. No mail. */
+function obSignerTurnNow_(e, r) {
+  if (!e || !r || e.deletedAt) return false;
+  var es = String(e.status || '');
+  if (es === 'void' || es === 'voided' || es === 'completed' || es === 'declined' || es === 'deleted' || es === 'draft') return false;
+  var st = String(r.status || '');
+  if (st !== 'sent' && st !== 'viewed') return false;
+  if (String(e.orderMode || '') !== 'parallel' && Number(r.ord || 0) > Number(e.currentOrder || 1)) return false;
+  return true;
+}
+/** Republish current signers whose raw token was remembered but is missing from the Worker. No email. */
+function obSignHealSweep_() {
+  var republished = 0, missing = 0, budget = 30;
+  props_().getKeys().filter(function (k) { return /^OBSIGNRAW_/.test(k); }).forEach(function (k) {
+    if (budget <= 0) return;
+    var envId = k.slice(10), e = null;
+    try { e = find_('Envelopes', envId); } catch (err) { e = null; }
+    if (!e || e.deletedAt) return;
+    obSignRaw_(envId).forEach(function (tok) {
+      if (budget <= 0) return;
+      var pre = obSignPre_(tok);
+      if (!pre || !pre.r || !pre.e || String(pre.e.id) !== String(envId)) return;
+      if (!obSignerTurnNow_(pre.e, pre.r)) return;
+      var has = false;
+      try { has = obWorkerHas_(tok); } catch (e2) { has = false; }
+      if (has) return;
+      missing++;
+      budget--;
+      var ok = false, i;
+      for (i = 0; i < 3 && !ok; i++) {
+        if (i) { try { Utilities.sleep(400); } catch (e3) { } }
+        try { ok = obSignStorePublishOne_(tok, envId); } catch (e4) { ok = false; }
+      }
+      if (ok) republished++;
+      else { try { audit_('ob_sign_heal_failed', envId, { recipient: pre.r.id, role: pre.r.roleLabel || '', order: pre.r.ord }); } catch (e5) { } }
+    });
+  });
+  if (republished || missing) { try { audit_('ob_sign_heal', '', { republished: republished, missing: missing }); } catch (e6) { } }
+  return { republished: republished, missing: missing };
+}
+function obSignHealRun() {
+  CTX = { body: {}, user: null, cache: {} };
+  try { ensureSchema_(); } catch (e) { }
+  try { obSignProbeLeftovers_(); } catch (e2) { }
+  return obSignHealSweep_();
+}
+/** One remembered token, stored if it is that signer's turn. No email. */
+function obSignRepairToken_(tok) {
+  if (!obSignTokOk_(tok)) return { ok: false, error: 'invalid' };
+  var pre = obSignPre_(tok);
+  if (!pre || !pre.r || !pre.e) return { ok: false, error: 'unknown' };
+  var eid = String(pre.e.id);
+  obSignNoteToken_(tok, eid);
+  var ok = false, i;
+  for (i = 0; i < 3 && !ok; i++) {
+    if (i) { try { Utilities.sleep(400); } catch (e1) { } }
+    try { ok = obSignStorePublishOne_(tok, eid); } catch (e2) { ok = false; }
+    if (!ok) { try { ok = obWorkerHas_(tok); } catch (e3) { ok = false; } }
+  }
+  return { ok: !!ok, role: pre.r.roleLabel || '', order: Number(pre.r.ord || 0), current: Number(pre.e.currentOrder || 1) };
+}
+var OB_PROBE_NAME_ = 'SIGN PROBE sequential';
+var OB_PROBE_PDF_ = 'JVBERi0xLjcKJYGBgYEKCjUgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL1R5cGUgL09ialN0bQovTiA0Ci9GaXJzdCAyMAovTGVuZ3RoIDI2OAo+PgpzdHJlYW0KeJzVkslqwzAQhu96ijm2l2i0WJaLMaReLqUQQk8NPYhYBEOJghdo374jK23pofRcxI+W+UbbPwIQJGgNCnILGjIloSwZf3q/eOA7d/IT4w9DP8GBogh7eGG8Dst5BsGqin2ztZvdazixlAQiwp/Ebgz9cvQjlF3bdYg5IhpNMoiyob4mFSRJc4pJS2NSrq+itVwhqi3FuiSTp5wYX9nsmt9ST6yJTJNYbdP869x4Vpv2kH/dp6gYfwx942YPN82dRGmEFEZYrTB7vqXvGL2bw/993Hr/IZx/feEPn6O90eTRxxpYXeZ7P4VlPJLtxFXxv3w/uPvwRlWD1LIi20gLVouNLaiCCPkAmcSPJQplbmRzdHJlYW0KZW5kb2JqCgo2IDAgb2JqCjw8Ci9TaXplIDcKL1Jvb3QgMiAwIFIKL0luZm8gMyAwIFIKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL1R5cGUgL1hSZWYKL0xlbmd0aCAzNAovVyBbIDEgMiAyIF0KL0luZGV4IFsgMCA3IF0KPj4Kc3RyZWFtCnicFcQxDgAgCASwHsbdN/txCB2K7nLZstV24pF8BkOhArYKZW5kc3RyZWFtCmVuZG9iagoKc3RhcnR4cmVmCjM4NgolJUVPRg==';
+function obSignProbeWipe_(envId) {
+  envId = String(envId || '');
+  if (!envId) return;
+  try { obSignStoreDropEnvelope_(envId); } catch (e) { }
+  var e = null;
+  try { e = find_('Envelopes', envId); } catch (e0) { e = null; }
+  if (!e) return;
+  var ids = [e.pdfFileId, e.certFileId, e.finalFileId];
+  try {
+    recipientsOf_(envId).forEach(function (r) {
+      var s = json_(r.sigFileIds, {});
+      Object.keys(s).forEach(function (k) { ids.push(s[k]); });
+      try { props_().deleteProperty('OBSIGNT_' + r.id); } catch (e1) { }
+    });
+  } catch (e2) { }
+  ids.filter(Boolean).forEach(function (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { } });
+  try { if (typeof findPacketFolder_ === 'function') { var pf = findPacketFolder_(e); if (pf) pf.setTrashed(true); } } catch (e3) { }
+  try { obDeleteRows_(envId); } catch (e4) { }
+  ['OBSIGNRAW_', 'OBSIGNE_', 'OB_ENV_', 'OB_ERR_', 'OB_DONE_', 'OB_SIGERR_', 'CDA_TXN_'].forEach(function (p) {
+    try { props_().deleteProperty(p + envId); } catch (e5) { }
+  });
+}
+function obSignProbeLeftovers_() {
+  var ids = [];
+  try { all_('Envelopes').forEach(function (e) { if (e && e.name === OB_PROBE_NAME_) ids.push(e.id); }); } catch (e) { }
+  ids.forEach(function (id) { try { obSignProbeWipe_(id); } catch (e2) { } });
+}
+function obSignQuietMail_(fn) {
+  var fetch = UrlFetchApp.fetch, fetchAll = UrlFetchApp.fetchAll, mail = MailApp.sendEmail;
+  var gmail = (typeof GmailApp !== 'undefined') ? GmailApp.sendEmail : null;
+  var held = OB_MAIL_HOLD_, req = (typeof requireGmail_ === 'function') ? requireGmail_ : null;
+  function quiet(url) { return /gmail\.googleapis\.com\/.*messages\/send/.test(String(url || '')); }
+  function fake() { return { getResponseCode: function () { return 200; }, getContentText: function () { return '{"id":"probe"}'; }, getHeaders: function () { return {}; }, getAllHeaders: function () { return {}; } }; }
+  OB_MAIL_HOLD_ = true;
+  UrlFetchApp.fetch = function (url) { if (quiet(url)) return fake(); return fetch.apply(UrlFetchApp, arguments); };
+  if (fetchAll) UrlFetchApp.fetchAll = function (reqs) {
+    return (reqs || []).map(function (r) { return quiet(r && r.url) ? fake() : fetchAll.call(UrlFetchApp, [r])[0]; });
+  };
+  MailApp.sendEmail = function () { return; };
+  if (gmail) GmailApp.sendEmail = function () { return; };
+  if (req) requireGmail_ = function () { return { id: CTX.user.id, email: CTX.user.email, name: CTX.user.name }; };
+  try { return fn(); }
+  finally {
+    OB_MAIL_HOLD_ = held;
+    UrlFetchApp.fetch = fetch;
+    if (fetchAll) UrlFetchApp.fetchAll = fetchAll;
+    MailApp.sendEmail = mail;
+    if (gmail) GmailApp.sendEmail = gmail;
+    if (req) requireGmail_ = req;
+  }
+}
+/** Agent then Broker, mail suppressed. Returns whether the broker link was stored after the agent signed. Caller deletes the envelope. */
+function obSignSeqProbeRun_() {
+  var owner = null;
+  all_('Envelopes').forEach(function (e) { if (!owner && e.ownerId && e.ownerEmail) owner = e; });
+  if (!owner) return { brokerOpen: false, error: 'no owner' };
+  CTX.user = { id: owner.ownerId, email: String(owner.ownerEmail).toLowerCase(), name: owner.ownerName || 'ENESMA', role: 'admin' };
+  var png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  var out = ACTIONS.createEnvelope({
+    body: {
+      name: OB_PROBE_NAME_, subject: 'Please sign: SIGN PROBE', message: 'Sequential probe. Do not sign.', orderMode: 'sequential', pages: 1,
+      pdf: OB_PROBE_PDF_,
+      recipients: [
+        { key: 'agent', name: 'Probe Agent', email: 'sign-probe-agent@example.invalid', roleLabel: 'Agent', order: 1 },
+        { key: 'owner', name: 'Probe Broker', email: 'sign-probe-broker@example.invalid', roleLabel: 'Broker', order: 2 }
+      ],
+      fields: [
+        { type: 'signature', recipient: 'agent', page: 1, x: 0.2, y: 0.7, w: 0.3, h: 0.05, required: true, label: 'Agent signature' },
+        { type: 'date', recipient: 'agent', page: 1, x: 0.55, y: 0.71, w: 0.2, h: 0.03, required: true, label: 'Date' },
+        { type: 'signature', recipient: 'owner', page: 1, x: 0.2, y: 0.82, w: 0.3, h: 0.05, required: true, label: 'Broker signature' },
+        { type: 'date', recipient: 'owner', page: 1, x: 0.55, y: 0.83, w: 0.2, h: 0.03, required: true, label: 'Date' }
+      ]
+    },
+    user: CTX.user
+  });
+  var envId = out && out.envelope && out.envelope.id;
+  if (!envId) return { brokerOpen: false, error: 'no envelope' };
+  var agentTok = obPickAgentToken_(obSignRaw_(envId), envId);
+  if (!agentTok) return { envId: envId, brokerOpen: false, error: 'no agent token' };
+  var e = find_('Envelopes', envId), vals = {}, applied = {}, agentId = '';
+  recipientsOf_(envId).forEach(function (r) { if (!agentId && r.roleLabel === 'Agent') agentId = r.id; });
+  json_(e.fields, []).forEach(function (f) {
+    if (f.recipient !== agentId) return;
+    if (f.type === 'signature') { vals[f.id] = '1'; applied[f.id] = new Date().toISOString(); }
+    else if (f.type === 'date') vals[f.id] = '12/16/2026';
+  });
+  ACTIONS.signSubmit({ body: { token: agentTok, values: vals, applied: applied, signature: png, consent: true, ip: '', userAgent: 'sign-probe' } });
+  var broker = null;
+  recipientsOf_(envId).forEach(function (r) { if (r.roleLabel === 'Broker') broker = r; });
+  var tok = '', live = find_('Envelopes', envId);
+  obSignRaw_(envId).forEach(function (t) {
+    var pre = obSignPre_(t);
+    if (pre && pre.r && broker && pre.r.id === broker.id) tok = t;
+  });
+  var open = !!(tok && obWorkerHas_(tok));
+  return { envId: envId, brokerOpen: open, error: open ? '' : ('broker ' + (broker ? broker.status : 'missing') + ' order ' + (live ? live.currentOrder : '')) };
+}
+function obSignSeqProbe_() {
+  var envId = '', brokerOpen = false, error = '';
+  try {
+    obSignProbeLeftovers_();
+    var r = obSignQuietMail_(obSignSeqProbeRun_);
+    envId = r && r.envId || '';
+    brokerOpen = !!(r && r.brokerOpen);
+    error = r && r.error || '';
+  } catch (e) {
+    error = String(e && e.message || e).slice(0, 180);
+  }
+  var cleaned = !envId;
+  if (envId) { try { obSignProbeWipe_(envId); cleaned = true; } catch (e2) { cleaned = false; error = (error ? error + '; ' : '') + String(e2.message || e2).slice(0, 80); } }
+  try { obSignProbeLeftovers_(); } catch (e3) { }
+  return { ok: !!(brokerOpen && cleaned), brokerOpen: brokerOpen, cleaned: cleaned, error: error };
+}
+/** First request after deploy republishes current signers (no email). A signProbe request runs one sequential envelope and deletes it. */
+function obSignBoot_(ctx) {
+  var body = (ctx && ctx.body) || {}, out = {}, did = false;
+  if (obSignTokOk_(body.repairToken)) {
+    did = true;
+    try { out.repair = obSignRepairToken_(body.repairToken); }
+    catch (e) { out.repair = { ok: false, error: String(e.message || e).slice(0, 160) }; }
+  }
+  var st = {};
+  try { st = obJsonProp_('OB_SIGN_BOOT_1731') || {}; } catch (e0) { st = {}; }
+  var wantProbe = body.signProbe === 1 && prop_('OB_SIGN_PROBE_1731') !== '1';
+  if (st.done && !wantProbe) return did ? out : null;
+  var lock = null;
+  try { lock = LockService.getScriptLock(); if (!lock.tryLock(15000)) return did ? out : null; } catch (e1) { lock = null; }
+  try {
+    st = obJsonProp_('OB_SIGN_BOOT_1731') || {};
+    if (!st.done) {
+      did = true;
+      try { obSignProbeLeftovers_(); } catch (eL) { }
+      try { out.heal = obSignHealSweep_(); } catch (e2) { out.heal = { error: String(e2.message || e2).slice(0, 160) }; }
+      try { obSetJson_('OB_SIGN_BOOT_1731', { done: true, at: Date.now(), healRepublished: out.heal && out.heal.republished }); } catch (e4) { }
+    }
+    var probeN = 0;
+    try { probeN = Number(prop_('OB_SIGN_PROBE_N', '0')) || 0; } catch (eN) { probeN = 0; }
+    if (body.signProbe === 1 && prop_('OB_SIGN_PROBE_1731') !== '1' && probeN < 3) {
+      did = true;
+      try { props_().setProperty('OB_SIGN_PROBE_N', String(probeN + 1)); } catch (eP) { }
+      try { out.probe = obSignSeqProbe_(); } catch (e3) { out.probe = { ok: false, error: String(e3.message || e3).slice(0, 180) }; }
+      if (out.probe && out.probe.ok) { try { props_().setProperty('OB_SIGN_PROBE_1731', '1'); } catch (eQ) { } }
+    }
+  } finally { if (lock) { try { lock.releaseLock(); } catch (e5) { } } }
+  return did ? out : null;
+}
 function obSignAfterSweep_() {
   props_().getKeys().filter(function (k) { return /^OBDROP_/.test(k); }).forEach(function (k) {
     var id = k.slice(7);
@@ -2202,6 +2464,7 @@ function obSignAfterSweep_() {
     var lock = LockService.getScriptLock();
     try { if (props_().getKeys().some(function (k) { return /^OBSENDF?_/.test(k); })) await obSendRun(); } catch (eS) { console.warn('obSendRun (safety): ' + eS); }
     try { obBrokerLinkSweep_(); } catch (eB) { console.warn('obBrokerLinkSweep_: ' + eB); }
+    try { obSignProbeLeftovers_(); obSignHealSweep_(); } catch (eH) { console.warn('obSignHealSweep_: ' + eH); }
     if (props_().getKeys().some(function (k) { return /^OB(POST|DROP)_/.test(k); }) && lock.tryLock(20000)) { try { CTX = { body: {}, user: null, cache: {} }; obSignAfterSweep_(); } catch (e) { console.warn('obSignAfter (safety): ' + e); } finally { try { lock.releaseLock(); } catch (e2) { } } }
     return n;
   };
@@ -2630,6 +2893,9 @@ disclosureText_ = function () {
  * The token, status, link, note, subject and audit are unchanged: the core sendInvite_ still runs. */
 var OB_INVITE_CTX_ = null;   // { env, r } while an onboarding-packet invite is being built
 var OB_MAIL_ENV_ = false;    // 1.7.20: true while sendMail_ sends for an onboarding packet (invite, completion, void, decline)
+var OB_MAIL_GATE_ = false;   // 1.7.31: true while a signing link is being stored, so the gate does not re-enter
+var OB_MAIL_HOLD_ = false;   // 1.7.31: probe only. The link is still stored; the message is not sent
+var OB_MAIL_PUBLISHED_ = {}; // tokens stored earlier in this execution (sendMail_ then gmailSend_)
 function obIsPacketEnv_(envId) { try { return !!envId && !!prop_('OB_ENV_' + envId); } catch (e) { return false; } }
 var OB_PKT_NAME_RE_ = /^ENESMA Realty Onboarding Packet(\s|$)/;
 function obIsPacketName_(env) { return !!env && OB_PKT_NAME_RE_.test(String(env.name || '').trim()); }
@@ -2683,6 +2949,9 @@ function obPacketUpdatedNote_(message) {
   };
   var baseSend = sendMail_;
   sendMail_ = function (to, subject, html, envelopeId) {
+    var gate = obSignGateMail_(html, envelopeId);
+    if (!gate.send) return false;
+    if (OB_MAIL_HOLD_) return true;
     var prev = OB_MAIL_ENV_;
     var env0 = null; try { env0 = envelopeId ? find_('Envelopes', envelopeId) : null; } catch (e0) { env0 = null; }
     OB_MAIL_ENV_ = obIsPacketEnv_(envelopeId) || obIsPacketName_(env0);
@@ -2696,6 +2965,9 @@ function obPacketUpdatedNote_(message) {
   };
   var baseGmail = gmailSend_;
   gmailSend_ = function (userId, fromName, fromEmail, to, subject, html, attachments, replyTo) {
+    var gate = obSignGateMail_(html, '');
+    if (!gate.send) return false;
+    if (OB_MAIL_HOLD_) return true;
     if (OB_INVITE_CTX_ || OB_MAIL_ENV_) fromName = 'ENESMA Realty';
     return baseGmail.call(this, userId, fromName, fromEmail, to, subject, html, attachments, replyTo);
   };
