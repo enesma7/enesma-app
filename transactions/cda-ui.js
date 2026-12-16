@@ -313,7 +313,7 @@
     var executedNote = pack.executed && status !== 'executed' ? '<div class="ok">Latest signed CDA is v' + h(pack.executed.version || '') + '. This draft does not replace it until it is signed again. Books keep the latest fully signed CDA.</div>' : '';
     var html = '<h2>Commission Disbursement Authorization</h2><p class="sub">' + h(stLabel + ver) + (pack.offline ? ' · backend 1.7.1 is not on this server yet. You can review the form; saving needs that update.' : '') + '</p>' + executedNote +
       '<h3 class="cda-h">From the file' + (adminEdit ? '' : ' <small>Locked</small>') + '</h3>' + (adminEdit ? adminFields() : headerBits()) +
-      '<div class="err" id="cdaSplitMiss"' + (splitInfo ? ' hidden' : '') + '>Split missing for ' + h(agentName0) + '.</div>' +
+      (adminEdit ? '<div class="err" id="cdaSplitMiss"' + (splitInfo ? ' hidden' : '') + '>Split missing for ' + h(agentName0) + '.</div>' : '') +
       '<div id="cdaErr"></div>' +
       '<div class="cda-lines" id="cdaLines">' + lines.map(function (l, i) { return lineRow(l, i, pack, locked, adminEdit); }).join('') + '</div>' +
       (locked ? '' : '<div class="cda-add"><button type="button" class="ub" data-add="co_list">+ Co-Listing Agent</button><button type="button" class="ub" data-add="co_buyer">+ Co-Buyer Agent</button><button type="button" class="ub" data-add="referral_inhouse">+ In-House Referral</button><button type="button" class="ub" data-add="referral_outside">+ Outside Referral</button><button type="button" class="ub" data-add="tc_fee">+ TC Fee</button><button type="button" class="ub" data-add="other">+ Other</button><button type="button" class="ub" data-add="credit">+ Credit</button></div>') +
