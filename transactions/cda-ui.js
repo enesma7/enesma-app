@@ -596,7 +596,14 @@
           A.refresh();
         }, function (e) {
           if (e.code === 'CONFLICT') fail('This CDA was already sent or signed. Revise it before sending again.');
-          else fail(e.message);
+          else if (e.code === 'GMAIL') {
+            host.innerHTML = '';
+            if (sendBtn) sendBtn.disabled = false;
+            lockSend();
+            var pop = A.modal('<p>Connect your email in the Agent Hub to send for e-signing.</p><div class="actions"><button type="button" class="btn" id="cdaHubOpen">Open Connections</button><button type="button" class="ub" id="cdaHubClose">Close</button></div>');
+            A.qs('#cdaHubOpen', pop).onclick = function () { window.location.assign('https://agent.enesmarealty.com/?open=connections'); };
+            A.qs('#cdaHubClose', pop).onclick = pop.close;
+          } else fail(e.message);
         });
       }, function (e) { fail(e.message); });
     }
