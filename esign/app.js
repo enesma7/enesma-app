@@ -211,13 +211,17 @@
   window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   var ROUTES = {};
   function render() {
+    intakePdfWaiting();
     lastHash = location.hash; var r = parseRoute(); S.route = r.name; closeModal();
     var old = document.querySelector('.menu'); if (old) old.remove();
     $app.className = ''; clear($app); window.scrollTo(0, 0);
     if (!API) { S.section = ''; chrome(); return comingSoon(); }
     if (r.name === 'sign') { S.section = ''; chrome(); return ROUTES.sign(r); }
     if (r.name === 'intake' && isIntakeTok(r.arg)) { S.section = ''; chrome(); return ROUTES.intake(r); }
-    if (!S.token || r.name === 'login') { S.section = ''; S.route = 'login'; chrome(); if (S.token && r.name === 'login') return go('#/'); return ROUTES.login(r); }
+    if (!S.token || r.name === 'login') {
+      if (!S.token && intakePdfWaiting()) S.afterLogin = '#/new';
+      S.section = ''; S.route = 'login'; chrome(); if (S.token && r.name === 'login') return go('#/'); return ROUTES.login(r);
+    }
     if ((r.name === 'onboarding' || r.name === 'records') && !isAdmin()) { S.section = 'envelopes'; chrome(); return go('#/'); }
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
     if (r.name === 'new' && S.gmail && !S.gmail.connected) { S.section = 'envelopes'; S.afterConnect = location.hash; chrome(); return ROUTES.connect({ q: { blocked: '1' } }); }
@@ -706,8 +710,34 @@
     var d = await api('getTemplate', { id: id, withPdf: true }), t = d.template, bytes = bytesFromB64(t.pdf);
     return { t: t, bytes: bytes };
   }
+  /* Filled office PDFs (the invoice viewer) land here as the uploaded file on New Envelope. */
+  var INTAKE_PDF_KEY = 'es_new_pdf';
+  var INTAKE_PDF_MS = 30 * 60 * 1000;
+  function intakeRecord(consume) {
+    var raw;
+    try { raw = localStorage.getItem(INTAKE_PDF_KEY); } catch (e) { return null; }
+    if (!raw) return null;
+    var o = null;
+    try { o = JSON.parse(raw); } catch (e2) { o = null; }
+    var age = o && typeof o.at === 'number' ? Date.now() - o.at : Infinity;
+    var fresh = !!(o && typeof o.pdf === 'string' && o.pdf && age < INTAKE_PDF_MS && age > -60000);
+    if (!fresh || consume) { try { localStorage.removeItem(INTAKE_PDF_KEY); } catch (e3) { } }
+    if (!fresh) return null;
+    if (!consume) return o;
+    try { return { name: String(o.name || 'Document').replace(/\.pdf$/i, '').slice(0, 150), bytes: bytesFromB64(o.pdf) }; }
+    catch (e4) { return null; }
+  }
+  function intakePdfWaiting() { return !!intakeRecord(false); }
+  function takeIntakePdf() { return intakeRecord(true); }
   ROUTES['new'] = function (r) {
-    if (!r.q.t) return Wizard('envelope');
+    if (!r.q.t) {
+      var pending = takeIntakePdf();
+      if (pending) {
+        S.dirty = true;
+        return Wizard('envelope', { name: pending.name, files: [{ name: pending.name, bytes: pending.bytes }] });
+      }
+      return Wizard('envelope');
+    }
     loading('Opening template…');
     loadTemplateForWizard(r.q.t).then(function (x) {
       var t = x.t;
