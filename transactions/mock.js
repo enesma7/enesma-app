@@ -251,9 +251,9 @@ function checklistTemplate_(type, side) {
 /** Intake field definitions (server-side validation; the frontend renders the same keys). */
 var INTAKE_REQUIRED = {
   listing: ['address', 'city', 'zip', 'listingDate', 'expirationDate', 'listPrice', 'sellers', 'listingCommission'],
-  purchase: ['address', 'city', 'zip', 'side', 'contractDate', 'estCloseDate', 'purchasePrice', 'emdAmount', 'buyers', 'sellers', 'otherAgentName', 'otherAgentBrokerage', 'escrowCompany', 'commission'],
+  purchase: ['address', 'city', 'zip', 'side', 'contractDate', 'estCloseDate', 'purchasePrice', 'emdAmount', 'buyers', 'sellers', 'otherAgentName', 'otherAgentBrokerage', 'escrowCompany'],
   lease_listing: ['address', 'city', 'zip', 'listingDate', 'expirationDate', 'monthlyRent', 'landlords', 'listingCommission'],
-  lease: ['address', 'city', 'zip', 'side', 'leaseStart', 'monthlyRent', 'landlords', 'tenants', 'otherAgentName', 'otherAgentBrokerage', 'commission'],
+  lease: ['address', 'city', 'zip', 'side', 'leaseStart', 'monthlyRent', 'landlords', 'tenants', 'otherAgentName', 'otherAgentBrokerage'],
   referral: ['clientName', 'referredTo', 'referralFee', 'location']
 };
 
@@ -337,7 +337,15 @@ function validSide(type, side) {
   return type === 'listing' ? 'seller' : type === 'lease_listing' ? 'landlord' : 'referral';
 }
 function requireIntake(type, intake) {
-  var miss = INTAKE_REQUIRED[type].filter(function (k) { var v = intake[k]; return Array.isArray(v) ? !v.length : !String(v || '').trim(); });
+  var keys = INTAKE_REQUIRED[type].slice();
+  if (type === 'purchase' || type === 'lease') {
+    var side = intake.side;
+    if (side === 'buyer' || side === 'tenant') keys.push('buyerBrokerComp');
+    else if (side === 'both') { keys.push('listingCommission'); keys.push('buyerBrokerComp'); }
+    else keys.push('listingCommission');
+    keys.push('commission');
+  }
+  var miss = keys.filter(function (k) { var v = intake[k]; return Array.isArray(v) ? !v.length : !String(v || '').trim(); });
   if (miss.length) Fail('Please complete: ' + miss.join(', '), 'INTAKE');
 }
 function mkTxn(type, intake, agentId, extra) {
@@ -354,28 +362,28 @@ function addDoc(t, item, name, by, status, extra) {
 function seedApprove(t, n, by) { itemsOf(t.id).filter(function (i) { return i.active && i.req; }).slice(0, n).forEach(function (i) { addDoc(t, i, i.title + '.pdf', by, 'Approved'); }); }
 function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
 (function seed() {
-  var a = mkTxn('listing', { address: '1420 Vista Del Mar', city: 'Riverside', zip: '92506', propertyType: 'Single Family', listingDate: day(-20), expirationDate: day(160), listPrice: '849000', sellers: [P('Maria Lopez', '951-555-0101')], listingCommission: '2.5', listingCommissionType: 'percent', mlsNumber: 'IV26100001' }, 'U2');
+  var a = mkTxn('listing', { address: '1420 Vista Del Mar', city: 'Riverside', zip: '92506', propertyType: 'Single Family', listingDate: day(-20), expirationDate: day(160), listPrice: '849000', sellers: [P('Maria Lopez', '951-555-0101')], listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2', buyerBrokerCompType: 'percent', mlsNumber: 'IV26100001' }, 'U2');
   seedApprove(a, 6, 'U2');
   var it = itemsOf(a.id); addDoc(a, it[6], 'Seller questionnaire signed.pdf', 'U2', 'Pending');
   var rj = it[7]; var rd = addDoc(a, rj, 'Disclosure.pdf', 'U2', 'Rejected'); rd.reviewNote = 'Page 3 is missing the seller initials.'; recompute(rj); rj.reviewNote = rd.reviewNote;
   DB.notes.push({ id: nid('N'), txnId: a.id, itemId: rj.id, userId: 'U1', kind: 'rejection', text: 'Page 3 is missing the seller initials.', createdAt: daysAgo(1) });
   addDoc(a, null, 'Listing packet (full).pdf', 'U2', '', { kind: 'packet', pages: 14 });
-  var b = mkTxn('purchase', { address: '88 Canyon Crest Dr', city: 'Corona', zip: '92882', side: 'buyer', contractDate: day(-12), estCloseDate: day(18), purchasePrice: '615000', buyers: [P('James & Ana Rivera')], sellers: [P('Owner of record')], escrowCompany: 'Inland Escrow', escrowNumber: 'IE-44821', commission: '2.5', commissionType: 'percent' }, 'U2');
+  var b = mkTxn('purchase', { address: '88 Canyon Crest Dr', city: 'Corona', zip: '92882', side: 'buyer', contractDate: day(-12), estCloseDate: day(18), purchasePrice: '615000', emdAmount: '10000', buyers: [P('James & Ana Rivera')], sellers: [P('Owner of record')], otherAgentName: 'Dana Cho', otherAgentBrokerage: 'Corona Homes', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-44821', commission: '2.5', commissionType: 'percent' }, 'U2');
   seedApprove(b, 9, 'U2'); addDoc(b, itemsOf(b.id)[9], 'Inspection report.pdf', 'U2', 'Pending');
-  var c = mkTxn('purchase', { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', side: 'seller', contractDate: day(-50), estCloseDate: day(-20), purchasePrice: '730000', finalPrice: '725000', buyers: [P('K. Nguyen')], sellers: [P('Robert Hall')], escrowCompany: 'Inland Escrow', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-20), retentionUntil: addYears(day(-20), 7) });
+  var c = mkTxn('purchase', { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', side: 'seller', contractDate: day(-50), estCloseDate: day(-20), purchasePrice: '730000', finalPrice: '725000', emdAmount: '15000', buyers: [P('K. Nguyen')], sellers: [P('Robert Hall')], otherAgentName: 'Sam Ortiz', otherAgentBrokerage: 'Mission Realty', escrowCompany: 'Inland Escrow', listingCommission: '2.5', listingCommissionType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-20), retentionUntil: addYears(day(-20), 7) });
   seedApprove(c, 40, 'U1');
-  var d = mkTxn('purchase', { address: '9 Orchard Ln', city: 'Fontana', zip: '92335', side: 'both', contractDate: day(-140), estCloseDate: day(-110), purchasePrice: '540000', finalPrice: '540000', buyers: [P('L. Chen')], sellers: [P('S. Patel')], escrowCompany: 'First Escrow', commission: '5', commissionType: 'percent' }, 'U2', { status: 'Closed', closedAt: day(-110), retentionUntil: addYears(day(-110), 7) });
+  var d = mkTxn('purchase', { address: '9 Orchard Ln', city: 'Fontana', zip: '92335', side: 'both', contractDate: day(-140), estCloseDate: day(-110), purchasePrice: '540000', finalPrice: '540000', emdAmount: '8000', buyers: [P('L. Chen')], sellers: [P('S. Patel')], otherAgentName: 'Riley Chen', otherAgentBrokerage: 'Orchard Realty', escrowCompany: 'First Escrow', listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2.5', buyerBrokerCompType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U2', { status: 'Closed', closedAt: day(-110), retentionUntil: addYears(day(-110), 7) });
   seedApprove(d, 40, 'U2');
-  var e = mkTxn('purchase', { address: '510 Lemon St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-260), estCloseDate: day(-230), purchasePrice: '480000', finalPrice: '475000', buyers: [P('D. Morales')], sellers: [P('T. King')], escrowCompany: 'Inland Escrow', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-230), retentionUntil: addYears(day(-230), 7) });
+  var e = mkTxn('purchase', { address: '510 Lemon St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-260), estCloseDate: day(-230), purchasePrice: '480000', finalPrice: '475000', emdAmount: '5000', buyers: [P('D. Morales')], sellers: [P('T. King')], otherAgentName: 'Alex Kim', otherAgentBrokerage: 'Lemon Realty', escrowCompany: 'Inland Escrow', buyerBrokerComp: '2.5', buyerBrokerCompType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-230), retentionUntil: addYears(day(-230), 7) });
   seedApprove(e, 40, 'U1');
   var f = mkTxn('lease_listing', { address: '77 Magnolia Ave #4', city: 'Riverside', zip: '92506', listingDate: day(-8), expirationDate: day(80), monthlyRent: '2400', landlords: [P('Westside Holdings LLC')], listingCommission: '2400', listingCommissionType: 'amount' }, 'U2');
   seedApprove(f, 2, 'U2');
-  var g = mkTxn('lease', { address: '12 Arlington Ave', city: 'Riverside', zip: '92503', side: 'landlord', leaseStart: day(-30), monthlyRent: '2900', landlords: [P('A. Gomez')], tenants: [P('M. Brooks')], commission: '2900', commissionType: 'amount' }, 'U1', { status: 'Closed', closedAt: day(-30), retentionUntil: addYears(day(-30), 7) });
+  var g = mkTxn('lease', { address: '12 Arlington Ave', city: 'Riverside', zip: '92503', side: 'landlord', leaseStart: day(-30), monthlyRent: '2900', landlords: [P('A. Gomez')], tenants: [P('M. Brooks')], otherAgentName: 'Jordan Hale', otherAgentBrokerage: 'Arlington Leasing', listingCommission: '2900', listingCommissionType: 'amount', commission: '2900', commissionType: 'amount' }, 'U1', { status: 'Closed', closedAt: day(-30), retentionUntil: addYears(day(-30), 7) });
   seedApprove(g, 40, 'U1');
   var hh = mkTxn('referral', { clientName: 'Paula Diaz', referredTo: 'Agent in Phoenix, AZ', referralFee: '25%', location: 'Phoenix, AZ', expectedClose: day(45) }, 'U2');
   var i2 = mkTxn('listing', { address: '450 Palm Dr', city: 'Moreno Valley', zip: '92553', listingDate: day(-200), expirationDate: day(-20), listPrice: '520000', sellers: [P('Grace Kim')], listingCommission: '2.5', listingCommissionType: 'percent' }, 'U1', { status: 'Expired Contract', retentionUntil: addYears(day(-20), 7) });
   seedApprove(i2, 5, 'U1');
-  var j = mkTxn('purchase', { address: '2205 Sunset Ridge', city: 'Norco', zip: '92860', side: 'seller', contractDate: day(-6), estCloseDate: day(24), purchasePrice: '1150000', buyers: [P('B. Allen')], sellers: [P('C. Ortiz')], escrowCompany: 'First Escrow', commission: '2', commissionType: 'percent' }, 'U2', { convertedFrom: 'listing' });
+  var j = mkTxn('purchase', { address: '2205 Sunset Ridge', city: 'Norco', zip: '92860', side: 'seller', contractDate: day(-6), estCloseDate: day(24), purchasePrice: '1150000', emdAmount: '20000', buyers: [P('B. Allen')], sellers: [P('C. Ortiz')], otherAgentName: 'Morgan Blake', otherAgentBrokerage: 'Sunset Realty', escrowCompany: 'First Escrow', listingCommission: '2', listingCommissionType: 'percent', commission: '2', commissionType: 'percent' }, 'U2', { convertedFrom: 'listing' });
   seedApprove(j, 12, 'U2');
   var ci = itemsOf(j.id).filter(function (x) { return x.cancel && x.active; })[0]; addDoc(j, ci, 'Cancellation of Contract signed.pdf', 'U2', 'Pending');
   j.cancelRequest = { state: 'pending', requestedAt: daysAgo(0), requestedBy: 'U2', requestedByName: 'Zina (sample agent)', reason: 'Buyer could not qualify for the loan.', relist: true };
@@ -689,7 +697,8 @@ function ebLive() { return EBD.entries.filter(function (e) { return !e.deleted; 
 function ebNum(v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/[$,\s]/g, '')); return isNaN(n) ? NaN : Math.round(n * 100) / 100; }
 function ebN0(v) { var n = parseFloat(String(v || '').replace(/[$,%\s]/g, '')); return isNaN(n) ? 0 : n; }
 function ebGrossM(t) {
-  var i = t.intake || {}, base = ebN0(i.purchasePrice) || ebN0(i.listPrice) || ebN0(i.monthlyRent), tot = 0;
+  if (window.TCCda && window.TCCda.headerFromTxn) return window.TCCda.grossOf(window.TCCda.headerFromTxn(t));
+  var i = t.intake || {}, base = ebN0(i.finalPrice) || ebN0(i.purchasePrice) || ebN0(i.listPrice) || ebN0(i.monthlyRent), tot = 0;
   ['commission', 'listingCommission', 'buyerBrokerComp'].some(function (k) { if (i[k] === undefined || i[k] === '') return false; var v = ebN0(i[k]); tot = i[k + 'Type'] === 'amount' ? v : base * v / 100; return true; });
   return Math.round(tot * 100) / 100;
 }

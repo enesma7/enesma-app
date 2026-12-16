@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=34';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=35';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -212,8 +212,8 @@ var F = {
     { h: 'Property' }].concat(PROPERTY).concat([
     { h: 'Listing Agreement' },
     { k: 'listingDate', l: 'Listing contract date', t: 'date', r: 1 }, { k: 'expirationDate', l: 'Expiration date', t: 'date', r: 1 },
-    { k: 'listPrice', l: 'List price', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing commission', r: 1, comm: 1 },
-    { k: 'buyerBrokerComp', l: 'Offered to buyer broker', comm: 1 }, { k: 'occupancy', l: 'Occupancy', opts: ['Owner occupied', 'Tenant occupied', 'Vacant'] },
+    { k: 'listPrice', l: 'List price', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing Agent Commission', r: 1, comm: 1 },
+    { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 }, { k: 'occupancy', l: 'Occupancy', opts: ['Owner occupied', 'Tenant occupied', 'Vacant'] },
     { h: 'Sellers' }, { k: 'sellers', l: 'Sellers', people: 1, r: 1 },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]),
   purchase: [
@@ -222,7 +222,8 @@ var F = {
     { h: 'Contract' },
     { k: 'contractDate', l: 'Contract (acceptance) date', t: 'date', r: 1 }, { k: 'estCloseDate', l: 'Estimated close of escrow', t: 'date', r: 1 },
     { k: 'purchasePrice', l: 'Purchase price', t: 'money', r: 1 }, { k: 'emdAmount', l: 'Earnest money deposit', t: 'money', r: 1 },
-    { k: 'commission', l: 'Our commission', r: 1, comm: 1 }, { k: 'financing', l: 'Financing', opts: ['Conventional', 'FHA', 'VA', 'Cash', 'Other'] },
+    { k: 'listingCommission', l: 'Listing Agent Commission', comm: 1 }, { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 },
+    { k: 'financing', l: 'Financing', opts: ['Conventional', 'FHA', 'VA', 'Cash', 'Other'] },
     { h: 'Buyers' }, { k: 'buyers', l: 'Buyers', people: 1, r: 1 },
     { h: 'Sellers' }, { k: 'sellers', l: 'Sellers', people: 1, r: 1 },
     { h: 'Other Agent' },
@@ -240,7 +241,8 @@ var F = {
     { h: 'Property' }].concat(PROPERTY).concat([
     { h: 'Lease Listing Agreement' },
     { k: 'listingDate', l: 'Listing contract date', t: 'date', r: 1 }, { k: 'expirationDate', l: 'Expiration date', t: 'date', r: 1 },
-    { k: 'monthlyRent', l: 'Monthly rent', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing commission', r: 1, comm: 1 },
+    { k: 'monthlyRent', l: 'Monthly rent', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing Agent Commission', r: 1, comm: 1 },
+    { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 },
     { h: 'Landlords' }, { k: 'landlords', l: 'Landlords', people: 1, r: 1 },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]),
   lease: [
@@ -249,7 +251,7 @@ var F = {
     { h: 'Lease' },
     { k: 'leaseStart', l: 'Lease start', t: 'date', r: 1 }, { k: 'leaseEnd', l: 'Lease end', t: 'date' },
     { k: 'monthlyRent', l: 'Monthly rent', t: 'money', r: 1 }, { k: 'securityDeposit', l: 'Security deposit', t: 'money' },
-    { k: 'commission', l: 'Our commission', r: 1, comm: 1 },
+    { k: 'listingCommission', l: 'Listing Agent Commission', comm: 1 }, { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 },
     { h: 'Landlords' }, { k: 'landlords', l: 'Landlords', people: 1, r: 1 },
     { h: 'Tenants' }, { k: 'tenants', l: 'Tenants', people: 1, r: 1 },
     { h: 'Other Agent' },
@@ -264,12 +266,69 @@ var F = {
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]
 };
 
-/* Commission inputs: number + %/$ toggle. Stored as <k> = number, <k>Type = 'percent' | 'amount'. */
+/* Commission inputs: number + %/$ toggle. Stored as <k> = number, <k>Type = 'percent' | 'amount'.
+   The represented side is required (seller/landlord -> listing, buyer/tenant -> buyer, both -> both). */
 function commType(v, ty) { return ty === 'amount' || ty === 'percent' ? ty : (/\$/.test(String(v || '')) ? 'amount' : 'percent'); }
-function fmtComm(v, ty) {
-  if (!v) return ''; var n = String(v).replace(/[$,%\s]/g, '');
+function moneyCents(n) { return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function commPrice(ii) {
+  ii = ii || {};
+  function n(v) { var x = Number(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) && x ? x : 0; }
+  return n(ii.finalPrice) || n(ii.purchasePrice) || n(ii.listPrice) || n(ii.monthlyRent);
+}
+function fmtComm(v, ty, ii) {
+  if (v === undefined || v === null || String(v).trim() === '') return '';
+  var n = String(v).replace(/[$,%\s]/g, '');
   if (!/^\d+(\.\d+)?$/.test(n)) return String(v);
-  return commType(v, ty) === 'amount' ? '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }) : n + '%';
+  if (commType(v, ty) === 'amount') return moneyCents(n);
+  var shown = String(Number(n)), price = ii ? commPrice(ii) : 0;
+  if (!price) return shown + '%';
+  return shown + '% · ' + moneyCents(Math.round((price * Number(n) / 100) * 100) / 100);
+}
+function formSide(root) {
+  var c = root.querySelector('.f[data-k="side"] input:checked');
+  if (c && c.value) return c.value;
+  var ds = root.getAttribute('data-side') || '';
+  if (ds) return ds;
+  var ty = root.getAttribute('data-type') || '';
+  if (ty === 'listing') return 'seller';
+  if (ty === 'lease_listing') return 'landlord';
+  return '';
+}
+function syncCommReq(root) {
+  var side = formSide(root);
+  var req = { listingCommission: side === 'seller' || side === 'landlord' || side === 'both', buyerBrokerComp: side === 'buyer' || side === 'tenant' || side === 'both' };
+  ['listingCommission', 'buyerBrokerComp'].forEach(function (k) {
+    var el = root.querySelector('.f[data-k="' + k + '"]');
+    if (!el) return;
+    var on = !!req[k];
+    el.setAttribute('data-r', on ? '1' : '');
+    var lab = el.querySelector('label');
+    if (!lab) return;
+    var star = lab.querySelector('.req');
+    if (on && !star) lab.insertAdjacentHTML('beforeend', ' <span class="req">*</span>');
+    if (!on && star) star.remove();
+  });
+}
+/* Old files stored one commission. Show it on the represented side until the agent saves the new fields.
+   Both sides keep that single number on the listing field so it is not added twice. */
+function withSideCommission(ii, side, type) {
+  var o = {}; Object.keys(ii || {}).forEach(function (k) { o[k] = ii[k]; });
+  var legacy = o.commission;
+  if (legacy === undefined || legacy === null || String(legacy).trim() === '') return o;
+  var sd = side || (type === 'listing' ? 'seller' : type === 'lease_listing' ? 'landlord' : '');
+  function empty(k) { return o[k] === undefined || o[k] === null || String(o[k]).trim() === ''; }
+  function take(k) { if (!empty(k)) return; o[k] = legacy; if (!o[k + 'Type'] && o.commissionType) o[k + 'Type'] = o.commissionType; }
+  if (sd === 'seller' || sd === 'landlord' || sd === 'both') take('listingCommission');
+  if (sd === 'buyer' || sd === 'tenant') take('buyerBrokerComp');
+  return o;
+}
+function mirrorSideCommission(out, side) {
+  var key = (side === 'buyer' || side === 'tenant') ? 'buyerBrokerComp' : (side === 'seller' || side === 'landlord' || side === 'both') ? 'listingCommission' : '';
+  if (!key || !Object.prototype.hasOwnProperty.call(out, key)) return;
+  var v = out[key];
+  if (v === undefined || v === null || String(v).trim() === '') return;
+  out.commission = v;
+  out.commissionType = out[key + 'Type'] === 'amount' ? 'amount' : 'percent';
 }
 function fieldHtml(f, v, pre, all) {
   var id = (pre || 'f') + '_' + f.k, req = f.r ? ' <span class="req">*</span>' : '';
@@ -316,7 +375,8 @@ function formHtml(type, intake, pre, skip) {
 }
 function wireForm(root) {
   if (qs('.oah', root)) oaRelabel(root);
-  root.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.f[data-k="side"]')) oaRelabel(root); });
+  syncCommReq(root);
+  root.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.f[data-k="side"]')) { oaRelabel(root); syncCommReq(root); } });
   root.addEventListener('click', function (e) {
     if (e.target.classList.contains('addp')) { var l = e.target.closest('.people').querySelector('.plist'); l.insertAdjacentHTML('beforeend', personRow()); }
     if (e.target.classList.contains('x') && e.target.closest('.prow')) { var pl = e.target.closest('.plist'); if (pl.children.length > 1) e.target.closest('.prow').remove(); else qsa('input', e.target.closest('.prow')).forEach(function (i) { i.value = ''; }); }
@@ -373,6 +433,7 @@ function partyIntake(ii) {
   return o;
 }
 function readForm(root) {
+  syncCommReq(root);
   var out = {}, missing = [];
   qsa('.f[data-k]', root).forEach(function (el) {
     var k = el.getAttribute('data-k'), v;
@@ -389,6 +450,7 @@ function readForm(root) {
     el.classList.toggle('bad', !!bad); if (bad) missing.push(qs('label', el).textContent.replace(/\s*\*.*$/, '').replace(/ · name.*$/, ''));
   });
   if (out.listingDate && out.expirationDate && out.expirationDate <= out.listingDate) missing.push('Expiration must be after the listing contract date');
+  mirrorSideCommission(out, formSide(root));
   return { intake: out, missing: missing };
 }
 
@@ -1381,7 +1443,7 @@ function drawTab() {
     qsa('.rm', c).forEach(function (b) { b.onclick = function () { if (S.v150) return delDocModal(b.getAttribute('data-doc')); promptModal('Remove Document (Admin)', 'The file leaves the checklist but stays in the Drive archive, flagged for Enrique. Nothing is deleted. Give a reason.', 'Remove', function (txt) { return api('removeDocument', { docId: b.getAttribute('data-doc'), reason: txt }); }); }; });
     qsa('.rst', c).forEach(function (b) { b.onclick = function () { api('restoreDocument', { docId: b.getAttribute('data-doc') }).then(function () { toast('Restored.'); refresh(); }).catch(function (e) { toast(e.message, 1); }); }; });
   } else if (S.tab === 'details') {
-    var ii = partyIntake(t.intake), defs = F[t.type], secOpen = false, secTitle = '';
+    var ii = withSideCommission(partyIntake(t.intake), t.side, t.type), defs = F[t.type], secOpen = false, secTitle = '';
     c.innerHTML = '<div class="card gb dsec"><div class="kv">' + defs.map(function (f) {
       if (f.h) { var hh = (secOpen ? '</div>' : '') + '<h3 class="dh">' + h(f.h === 'Other Agent' ? oaLabel(t.type, t.side) : f.h) + '</h3><div class="kv">'; secOpen = true; return hh; }
       var v = ii[f.k];
@@ -1390,14 +1452,14 @@ function drawTab() {
       if (f.oa && !v) return '<div><span>' + h(fl) + '</span><b class="miss">Missing · required</b></div>';
       if (f.people) v = (v || []).map(function (pp) { return [pp.name, pp.phone, pp.email].filter(Boolean).join(' · '); }).join('\n');
       else if (f.radio) v = (f.radio.filter(function (o) { return o[0] === (f.k === 'side' ? t.side : v); })[0] || [])[1];
-      else if (f.t === 'date') v = fmtDate(v); else if (f.t === 'money' && v) v = money(v); else if (f.comm) v = fmtComm(v, ii[f.k + 'Type']);
+      else if (f.t === 'date') v = fmtDate(v); else if (f.t === 'money' && v) v = money(v); else if (f.comm) v = fmtComm(v, ii[f.k + 'Type'], ii);
       return '<div' + (f.w === 3 || f.people ? ' style="grid-column:1/-1"' : '') + '><span>' + h(fl) + '</span><b style="white-space:pre-line">' + (v ? h(v) : '—') + '</b></div>';
     }).join('') + (secOpen ? '</div><h3 class="dh">File</h3><div class="kv">' : '') + (ii.otherAgent && t.intake && t.intake.otherAgent ? '<div style="grid-column:1/-1"><span>' + h(oaLabel(t.type, t.side)) + ' (original entry)</span><b>' + h(t.intake.otherAgent) + '</b></div>' : '') + (ii.finalPrice ? '<div><span>Final Sales Price</span><b>' + money(ii.finalPrice) + '</b></div>' : '') + (t.closedAt ? '<div><span>Closed</span><b>' + fmtDate(t.closedAt) + '</b></div>' : '') +
       (t.retentionUntil ? '<div><span>Keep Records Until</span><b>' + fmtDate(t.retentionUntil) + '</b></div>' : '') + (S.tcApi ? '<div><span>Transaction Coordinator</span><b>' + (t.tcName ? h(t.tcName) : 'None') + '</b></div>' : '') + '<div><span>File ID</span><b>' + h(t.id) + '</b></div></div>' +
       (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub' + (tcRemoveOnly() ? ' red' : '') + '" id="editTc">' + (tcRemoveOnly() ? 'Remove TC' : t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
     if (qs('#editTc')) qs('#editTc').onclick = tcModal;
     if (qs('#editI')) qs('#editI').onclick = function () {
-      c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, partyIntake(t.intake), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
+      c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, withSideCommission(partyIntake(t.intake), t.side, t.type), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
       var f = qs('#ef'); f.setAttribute('data-side', t.side || ''); f.setAttribute('data-type', t.type); wireForm(f); qs('#ecan').onclick = drawTab;
       qsa('.f[data-oa]', f).forEach(function (el) { var x = qs('input', el); if (x && !x.value) el.classList.add('bad'); });
       f.onsubmit = function (e) { e.preventDefault(); var r = readForm(f); if (r.missing.length) { qs('#ee').innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; return; }
@@ -1785,12 +1847,13 @@ function splitModal(existingDocId) {
 }
 function convertModal() {
   var t = S.txn.txn, to = t.type === 'listing' ? 'purchase' : 'lease';
-  var pre = Object.assign({}, t.intake); pre.side = to === 'purchase' ? 'seller' : 'landlord';
+  var pre = withSideCommission(Object.assign({}, t.intake), to === 'purchase' ? 'seller' : 'landlord', t.type);
+  pre.side = to === 'purchase' ? 'seller' : 'landlord';
   var sideField = { k: 'side', l: 'We represent', r: 1, w: 3, radio: to === 'purchase' ? [['seller', 'Seller Only'], ['both', 'Both Sides (We Also Have the Buyer)']] : [['landlord', 'Landlord Only'], ['both', 'Both Sides (We Also Have the Tenant)']] };
   var m = modal('<h2>' + (to === 'purchase' ? 'Accepted Contract' : 'Convert to Lease') + '</h2><p class="sub">' + (to === 'purchase' ? 'Offer accepted? Add the escrow details. The listing information is already filled in, and the purchase checklist items are added to this file.' : 'Tenant found? Add the lease details. The listing information is already filled in, and the lease checklist items are added to this file.') + '</p><div id="ce"></div><form id="cf" novalidate>' +
     '<div class="card gb"><h3>Who We Represent</h3><div class="fgrid">' + fieldHtml(sideField, pre.side, 'c') + '</div></div>' +
     formHtml(to, pre, 'c', { side: 1 }) + '<div class="actions"><button class="btn" id="cb">' + (to === 'purchase' ? 'Save Accepted Contract' : 'Convert') + '</button></div></form>', true);
-  var f = qs('#cf', m); f.setAttribute('data-type', to); wireForm(f);
+  var f = qs('#cf', m); f.setAttribute('data-type', to); f.setAttribute('data-side', pre.side); wireForm(f);
   f.onsubmit = function (e) {
     e.preventDefault(); var r = readForm(f);
     if (r.missing.length) { qs('#ce', m).innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; m.scrollTop = 0; return; }
