@@ -364,6 +364,15 @@ nav.main a.crmtab.on:after{left:16px;right:16px;bottom:6px;height:2px;background
 /* 1.4.4 batch review */
 .docs button.dl.pv.on{font-weight:700;text-decoration-thickness:2px}
 .bri .seg button{padding:8px 12px}
+/* Review address: street (and unit) on the first line, city / state / ZIP under it. Wraps; it does not clip. */
+.rvaddr{display:block;max-width:100%;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word}
+h1.rvaddr{margin-bottom:0}
+.rvcity{display:block;max-width:100%;min-width:0;color:var(--k);font-weight:600;line-height:1.25;letter-spacing:-.005em;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word;margin:0 0 2px}
+h1.rvaddr+.rvcity{font-size:23px}
+.row .rvcity,.top .rvcity{font-size:15px}
+a.rvfile{display:block;margin-top:6px;max-width:100%;min-width:0;color:inherit;text-decoration:none}
+a.rvfile .rvaddr{font-weight:700}
+@media(max-width:700px){h1.rvaddr{font-size:clamp(18px,6.4vw,26px)}h1.rvaddr+.rvcity{font-size:clamp(15px,5.2vw,21px)}}
 /* 1.4.5 client birthday: month / day / optional year on one row */
 .bday{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;max-width:420px}.bday input{min-width:0}
 

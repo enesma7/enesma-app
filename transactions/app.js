@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=36';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=37';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -2026,21 +2026,55 @@ function statusModal() {
 }
 
 /* ---------------- admin: review ---------------- */
+/* Street on line 1 (with the unit when the file has one). City, state, and ZIP on line 2.
+   The review queue title is only "street, city", so the full lines come from the transaction. */
+function reviewAddrHtml(t, tag) {
+  var a = addrLines(t || {});
+  tag = tag || 'span';
+  var city = a[1] ? '<span class="rvcity">' + h(a[1]) + '</span>' : '';
+  return '<' + tag + ' class="rvaddr">' + h(a[0] || '') + '</' + tag + '>' + city;
+}
+function reviewAddrSource(row, map) {
+  var txn = row && map && map[row.txnId];
+  if (txn) return txn;
+  return { title: (row && (row.txnTitle || row.title)) || '' };
+}
+function reviewIds(rows, cancels) {
+  var ids = {}, add = function (id) { if (id) ids[id] = 1; };
+  (rows || []).forEach(function (r) { add(r.txnId); });
+  (cancels || []).forEach(function (c) { add(c.txnId); });
+  return Object.keys(ids);
+}
+function loadReviewTxns(ids) {
+  if (!ids || !ids.length) return Promise.resolve({});
+  return Promise.all(ids.map(function (id) {
+    return api('getTransaction', { id: id }).then(function (pack) {
+      return { id: id, txn: pack && pack.txn };
+    }, function (e) {
+      if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+      return { id: id, txn: null };
+    });
+  })).then(function (rows) {
+    var map = {};
+    rows.forEach(function (r) { if (r.txn) map[r.id] = r.txn; });
+    return map;
+  });
+}
 function reviewView() {
   loading('review');
+  var my = NAVSEQ;
   api('reviewQueue').then(function (d) {
+    if (my !== NAVSEQ) return;
     S.badges.review = d.items.length + d.cancellations.length;
-    if (S.batchReview && d.groups) return batchQueue(d);
+    var ids = (S.batchReview && d.groups) ? reviewIds(d.groups, d.cancellations) : reviewIds(d.items, d.cancellations);
+    return loadReviewTxns(ids).then(function (map) {
+    if (my !== NAVSEQ) return;
+    if (S.batchReview && d.groups) return batchQueue(d, map);
     var inner = '<h1>Review</h1><p class="sub">Admin only. Approve each submitted checklist item, or reject it with a note that goes back to the agent.</p>' +
-      (d.cancellations.length ? '<h2>Cancellation Requests</h2>' + d.cancellations.map(function (c) {
-        var r = c.request || {};
-        return '<div class="rb card" style="padding:18px"><div class="top"><div><b>' + h(c.title) + '</b><p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
-          (r.relist === true ? '<div class="note"><b class="gt">Back on market: yes</b> · approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: no</div>' : '') + '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="ub" href="#/t/' + h(c.txnId) + '">Open File</a><button class="btn sm cdec" data-id="' + h(c.txnId) + '" data-a="1">Approve</button><button class="btn red sm cdec" data-id="' + h(c.txnId) + '" data-a="">Deny</button></div></div></div>';
-      }).join('') : '') +
+      cancelCards(d.cancellations, map) +
       '<h2>Checklist Items Waiting (' + d.items.length + ')</h2>' +
       (d.items.length ? '<div class="gb" style="padding:4px 0">' + d.items.map(function (it) {
-        return '<div class="row" style="align-items:flex-start"><div class="n"><b>' + h(it.itemTitle) + '</b><small>' + h(it.forms) + '</small><div class="note"><a href="#/t/' + h(it.txnId) + '">' + h(it.txnTitle) + '</a> · ' + h(it.typeLabel) + ' · ' + h(it.agentName) + ' · ' + h(fmtTs(it.submittedAt)) + '</div>' +
+        return '<div class="row" style="align-items:flex-start"><div class="n"><b>' + h(it.itemTitle) + '</b><small>' + h(it.forms) + '</small><a class="rvfile" href="#/t/' + h(it.txnId) + '">' + reviewAddrHtml(reviewAddrSource(it, map), 'span') + '</a><div class="note">' + h(it.typeLabel) + ' · ' + h(it.agentName) + ' · ' + h(fmtTs(it.submittedAt)) + '</div>' +
           '<div class="docs">' + it.docs.map(function (x) { return '<button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (pages ' + h(x.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
           (it.notes || []).map(function (n) { return '<div class="note">' + (n.kind === 'rejection' ? '<span class="rt">Earlier rejection</span> ' : n.kind === 'resubmit' ? '<span class="gt">Agent resubmitted</span> ' : '') + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('') + '</div>' +
           '<div class="acts" style="flex-direction:column;align-items:stretch;min-width:240px"><textarea class="rn" placeholder="Note (required to reject)" style="min-height:60px;margin:0"></textarea><div style="display:flex;gap:8px"><button class="btn sm rv" data-item="' + h(it.itemId) + '" data-d="approve">Approve</button><button class="btn red sm rv" data-item="' + h(it.itemId) + '" data-d="reject">Reject</button></div></div></div>';
@@ -2064,7 +2098,8 @@ function reviewView() {
         };
       });
     });
-  }).catch(function (e) { failView('review', e); });
+    });
+  }).catch(function (e) { if (my !== NAVSEQ) return; failView('review', e); });
 }
 
 /* ---------------- admin: batch review (backend 1.4.4+) ----------------
@@ -2072,10 +2107,10 @@ function reviewView() {
    each approve or reject (draft only), then one Submit Review applies them all and sends ONE update email to the file's
    agent and TC. Nothing is final until Submit Review. */
 S.reviewDraft = S.reviewDraft || {};
-function cancelCards(cs) {
+function cancelCards(cs, map) {
   return cs.length ? '<h2>Cancellation Requests</h2>' + cs.map(function (c) {
     var r = c.request || {};
-    return '<div class="rb card" style="padding:18px"><div class="top"><div><b>' + h(c.title) + '</b><p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
+    return '<div class="rb card" style="padding:18px"><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(c, map), 'b') + '<p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
       (r.relist === true ? '<div class="note"><b class="gt">Back on market: yes</b> · approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: no</div>' : '') + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="ub" href="#/t/' + h(c.txnId) + '">Open File</a><button class="btn sm cdec" data-id="' + h(c.txnId) + '" data-a="1">Approve</button><button class="btn red sm cdec" data-id="' + h(c.txnId) + '" data-a="">Deny</button></div></div></div>';
   }).join('') : '';
@@ -2090,13 +2125,13 @@ function wireCancelCards() {
     };
   });
 }
-function batchQueue(d) {
+function batchQueue(d, map) {
   var inner = '<h1>Review</h1><p class="sub">Admin only. New uploads are grouped by transaction. Open one to review everything waiting on it, then submit once. The agent and TC get one email with all your decisions.</p>' +
-    cancelCards(d.cancellations) +
+    cancelCards(d.cancellations, map) +
     '<h2>Transactions Waiting (' + d.groups.length + ')</h2>' +
     (d.groups.length ? '<div class="gb" style="padding:4px 0">' + d.groups.map(function (g) {
       var dr = S.reviewDraft[g.txnId] || {}, drafted = Object.keys(dr).filter(function (k) { return dr[k] && dr[k].decision; }).length;
-      return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit"><div class="n"><b>' + h(g.txnTitle) + '</b><small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
+      return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit;align-items:flex-start"><div class="n">' + reviewAddrHtml(reviewAddrSource(g, map), 'b') + '<small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
         '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
         '<div class="acts"><span class="btn sm">Review ' + g.items.length + '</span></div></a>';
     }).join('') + '</div>' : '<div class="card gb">Nothing is waiting for review.</div>');
@@ -2104,14 +2139,18 @@ function batchQueue(d) {
 }
 function batchReviewView(txnId) {
   loading('review');
+  var my = NAVSEQ;
   api('reviewQueue').then(function (d) {
+    if (my !== NAVSEQ) return;
     S.badges.review = d.items.length + d.cancellations.length;
     var g = (d.groups || []).filter(function (x) { return x.txnId === txnId; })[0];
     if (!g) { page('review', '<p><a href="#/review">← Review</a></p><div class="card gb">Nothing is waiting for review on this transaction.</div>'); return; }
+    return loadReviewTxns([txnId]).then(function (map) {
+    if (my !== NAVSEQ) return;
     var dr = S.reviewDraft[txnId] = S.reviewDraft[txnId] || {};
     var live = {}; g.items.forEach(function (it) { live[it.itemId] = 1; });
     Object.keys(dr).forEach(function (k) { if (!live[k]) delete dr[k]; });
-    var inner = '<p style="margin:0 0 8px"><a href="#/review">← Review</a></p><div class="top"><div><h1 style="margin-bottom:2px">' + h(g.txnTitle) + '</h1><p class="sub" style="margin:0">' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + ' · <a href="#/t/' + h(txnId) + '">Open File</a></p></div></div>' +
+    var inner = '<p style="margin:0 0 8px"><a href="#/review">← Review</a></p><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(g, map), 'h1') + '<p class="sub" style="margin:0">' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + ' · <a href="#/t/' + h(txnId) + '">Open File</a></p></div></div>' +
       '<p class="sub">Mark each item Approve or Reject. These are drafts until you press <b>Submit Review</b>. Items you leave unmarked stay waiting.</p>' +
       g.items.map(function (it) {
         var x = dr[it.itemId] || {};
@@ -2164,7 +2203,8 @@ function batchReviewView(txnId) {
         }).catch(function (e) { b.disabled = false; b.textContent = 'Submit Review'; toast(e.message, 1); });
       };
     });
-  }).catch(function (e) { failView('review', e); });
+    });
+  }).catch(function (e) { if (my !== NAVSEQ) return; failView('review', e); });
 }
 
 /* ---------------- admin: users ---------------- */
