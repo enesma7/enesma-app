@@ -363,13 +363,13 @@ function addDoc(t, item, name, by, status, extra) {
 function seedApprove(t, n, by) { itemsOf(t.id).filter(function (i) { return i.active && i.req; }).slice(0, n).forEach(function (i) { addDoc(t, i, i.title + '.pdf', by, 'Approved'); }); }
 function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
 (function seed() {
-  var a = mkTxn('listing', { address: '1420 Vista Del Mar', city: 'Riverside', zip: '92506', propertyType: 'Single Family', listingDate: day(-20), expirationDate: day(160), listPrice: '849000', sellers: [P('Maria Lopez', '951-555-0101')], listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2', buyerBrokerCompType: 'percent', mlsNumber: 'IV26100001' }, 'U2');
+  var a = mkTxn('listing', { address: '1420 Vista Del Mar', unit: '2', city: 'Riverside', state: 'CA', zip: '92506', propertyType: 'Single Family', listingDate: day(-20), expirationDate: day(160), listPrice: '849000', sellers: [P('Maria Lopez', '951-555-0101')], listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2', buyerBrokerCompType: 'percent', mlsNumber: 'IV26100001' }, 'U2');
   seedApprove(a, 6, 'U2');
   var it = itemsOf(a.id); addDoc(a, it[6], 'Seller questionnaire signed.pdf', 'U2', 'Pending');
   var rj = it[7]; var rd = addDoc(a, rj, 'Disclosure.pdf', 'U2', 'Rejected'); rd.reviewNote = 'Page 3 is missing the seller initials.'; recompute(rj); rj.reviewNote = rd.reviewNote;
   DB.notes.push({ id: nid('N'), txnId: a.id, itemId: rj.id, userId: 'U1', kind: 'rejection', text: 'Page 3 is missing the seller initials.', createdAt: daysAgo(1) });
   addDoc(a, null, 'Listing packet (full).pdf', 'U2', '', { kind: 'packet', pages: 14 });
-  var b = mkTxn('purchase', { address: '88 Canyon Crest Dr', city: 'Corona', zip: '92882', side: 'buyer', contractDate: day(-12), estCloseDate: day(18), purchasePrice: '615000', emdAmount: '10000', buyers: [P('James & Ana Rivera')], sellers: [P('Owner of record')], otherAgentName: 'Dana Cho', otherAgentBrokerage: 'Corona Homes', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-44821', commission: '2.5', commissionType: 'percent' }, 'U2');
+  var b = mkTxn('purchase', { address: '88 Canyon Crest Dr', unit: '5', city: 'Corona', state: 'CA', zip: '92882', side: 'buyer', contractDate: day(-12), estCloseDate: day(18), purchasePrice: '615000', emdAmount: '10000', buyers: [P('James & Ana Rivera')], sellers: [P('Owner of record')], otherAgentName: 'Dana Cho', otherAgentBrokerage: 'Corona Homes', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-44821', commission: '2.5', commissionType: 'percent' }, 'U2');
   seedApprove(b, 9, 'U2'); addDoc(b, itemsOf(b.id)[9], 'Inspection report.pdf', 'U2', 'Pending');
   var c = mkTxn('purchase', { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', side: 'seller', contractDate: day(-50), estCloseDate: day(-20), purchasePrice: '730000', finalPrice: '725000', emdAmount: '15000', buyers: [P('K. Nguyen')], sellers: [P('Robert Hall')], otherAgentName: 'Sam Ortiz', otherAgentBrokerage: 'Mission Realty', escrowCompany: 'Inland Escrow', listingCommission: '2.5', listingCommissionType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-20), retentionUntil: addYears(day(-20), 7) });
   seedApprove(c, 40, 'U1');
@@ -395,7 +395,7 @@ function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.age
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -545,8 +545,20 @@ A.reviewQueue = function (b, u) {
       submittedAt: docs.reduce(function (m, d) { return d.uploadedAt > m ? d.uploadedAt : m; }, ''), docs: docs.map(function (d) { return { id: d.id, name: d.name, status: d.status, uploadedAt: d.uploadedAt, pageRange: d.pageRange, size: d.size }; }),
       notes: DB.notes.filter(function (n) { return n.itemId === i.id; }).slice(-5).map(function (n) { return { kind: n.kind, text: n.text, by: (user(n.userId) || {}).name, createdAt: n.createdAt }; }) };
   });
+  var byTxn = {}, groups = [];
+  items.forEach(function (it) {
+    var g = byTxn[it.txnId];
+    if (!g) {
+      var t = txn(it.txnId);
+      g = { txnId: it.txnId, txnTitle: it.txnTitle, typeLabel: it.typeLabel, agentName: it.agentName, tcName: t && t.tcId ? ((user(t.tcId) || {}).name || '') : '', newest: it.submittedAt || '', items: [] };
+      byTxn[it.txnId] = g; groups.push(g);
+    }
+    if ((it.submittedAt || '') > g.newest) g.newest = it.submittedAt;
+    g.items.push(it);
+  });
+  groups.sort(function (a, c) { return String(c.newest).localeCompare(String(a.newest)); });
   var cancels = DB.txns.filter(function (t) { return t.cancelRequest && t.cancelRequest.state === 'pending'; }).map(function (t) { return { txnId: t.id, title: title(t), typeLabel: TYPE_LABELS[t.type], side: t.side, agentName: (user(t.agentId) || {}).name, request: t.cancelRequest }; });
-  return { items: items, cancellations: cancels };
+  return { items: items, groups: groups, cancellations: cancels };
 };
 A.reviewItem = function (b, u) {
   needAdmin(u); var i = DB.items.filter(function (x) { return x.id === b.itemId; })[0]; if (!i) Fail('Item not found.');
