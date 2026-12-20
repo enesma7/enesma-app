@@ -454,6 +454,104 @@ function readForm(root) {
   return { intake: out, missing: missing };
 }
 
+
+/* ---------- CRM client picker on the New Transaction form ----------
+   Represented client sections only. Picking a CRM client fills name, phone and email; the backend
+   Transaction-to-CRM sync then matches that client by email, phone or full name and links it. */
+var CRM_PICK = { cache: {}, seq: 0 };
+function crmPickName(c) { return [c.firstName, c.lastName].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' '); }
+function crmPickSpouse(c) { return [c.spouseFirstName, c.spouseLastName].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' '); }
+function crmPickOwner(form) {
+  var sel = qs('#agentId', form);
+  if (isAdmin() && sel) return sel.value || (S.user && S.user.id) || '';
+  return (S.user && S.user.id) || '';
+}
+function crmPickLoad(owner) {
+  if (!owner) return Promise.resolve([]);
+  if (!CRM_PICK.cache[owner]) {
+    CRM_PICK.cache[owner] = api('crmBoot', isAdmin() ? { agentId: owner } : {}).then(function (d) {
+      return ((d && d.clients) || []).filter(function (c) { return !c.ownerId || c.ownerId === owner; });
+    }, function () { delete CRM_PICK.cache[owner]; return []; });
+  }
+  return CRM_PICK.cache[owner];
+}
+/* Which sections hold the represented client(s) for this type and "We represent" choice. */
+function crmPickTargets(form) {
+  var type = form.getAttribute('data-type'), side = formSide(form), keys = [];
+  if (type === 'listing') keys = ['sellers'];
+  else if (type === 'lease_listing') keys = ['landlords'];
+  else if (type === 'referral') keys = ['clientName'];
+  else if (type === 'purchase') keys = side === 'buyer' ? ['buyers'] : side === 'seller' ? ['sellers'] : side === 'both' ? ['buyers', 'sellers'] : [];
+  else if (type === 'lease') keys = side === 'tenant' ? ['tenants'] : side === 'landlord' ? ['landlords'] : side === 'both' ? ['landlords', 'tenants'] : [];
+  return keys.map(function (k) { return form.querySelector('.f[data-k="' + k + '"]'); }).filter(Boolean);
+}
+function crmPickHtml(id) {
+  return '<div class="f crmpick" data-crmpick="1"><label for="' + id + '">CRM client</label><select id="' + id + '"><option value="">Select…</option></select></div>';
+}
+function crmPickFill(target, people) {
+  if (!target.classList.contains('people')) {
+    var card = target.closest('.card') || target.parentNode;
+    var set = function (k, v) { var i = card.querySelector('.f[data-k="' + k + '"] input'); if (i) i.value = v || ''; };
+    set('clientName', people[0].name); set('clientPhone', people[0].phone); set('clientEmail', people[0].email);
+    return;
+  }
+  var list = target.querySelector('.plist');
+  people.forEach(function (p) {
+    if (!p.name) return;
+    var rows = qsa('.prow', list), dup = rows.some(function (r) { return qs('[data-p="name"]', r).value.trim().toLowerCase() === p.name.toLowerCase(); });
+    if (dup) return;
+    var empty = rows.filter(function (r) { return !qs('[data-p="name"]', r).value.trim() && !qs('[data-p="phone"]', r).value.trim() && !qs('[data-p="email"]', r).value.trim(); })[0];
+    if (!empty) { list.insertAdjacentHTML('beforeend', personRow()); empty = list.lastElementChild; }
+    qs('[data-p="name"]', empty).value = p.name; qs('[data-p="phone"]', empty).value = p.phone || ''; qs('[data-p="email"]', empty).value = p.email || '';
+  });
+}
+function crmPickRefresh(form) {
+  var seq = ++CRM_PICK.seq, targets = crmPickTargets(form);
+  qsa('.crmpick', form).forEach(function (p) { if (targets.indexOf(p.parentNode) < 0 && !(p.nextElementSibling && targets.indexOf(p.nextElementSibling) >= 0)) p.remove(); });
+  if (!targets.length) return;
+  var owner = crmPickOwner(form);
+  crmPickLoad(owner).then(function (clients) {
+    if (seq !== CRM_PICK.seq || !form.isConnected) return;
+    targets = crmPickTargets(form);
+    targets.forEach(function (t, n) {
+      var isPeople = t.classList.contains('people');
+      var pick = isPeople ? t.querySelector(':scope > .crmpick') : (t.previousElementSibling && t.previousElementSibling.classList.contains('crmpick') ? t.previousElementSibling : null);
+      if (!pick) {
+        var html = crmPickHtml('crmpick_' + n + '_' + seq);
+        if (isPeople) t.querySelector('label').insertAdjacentHTML('afterend', html); else t.insertAdjacentHTML('beforebegin', html);
+        pick = isPeople ? t.querySelector(':scope > .crmpick') : t.previousElementSibling;
+        pick._clients = null;
+      }
+      var s = qs('select', pick), cur = s.value;
+      pick._clients = clients;
+      s.innerHTML = '<option value="">Select…</option>' + clients.map(function (c) {
+        var nm = crmPickName(c); if (!nm) return '';
+        var extra = [c.phone, c.email].filter(Boolean).join(' · ');
+        return '<option value="' + h(c.id) + '">' + h(nm + (extra ? ' · ' + extra : '')) + '</option>';
+      }).join('');
+      if (cur && clients.some(function (c) { return c.id === cur; })) s.value = cur;
+      s.onchange = function () {
+        var id = s.value; s.value = '';
+        var c = (pick._clients || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
+        var people = [{ name: crmPickName(c), phone: c.phone || '', email: c.email || '' }];
+        var sp = crmPickSpouse(c);
+        if (sp && isPeople) people.push({ name: sp, phone: c.spousePhone || '', email: c.spouseEmail || '' });
+        crmPickFill(isPeople ? t : t, people);
+      };
+    });
+  });
+}
+function wireCrmPick(form) {
+  if (!canCrm() || form.getAttribute('data-crmpick-wired')) return;
+  form.setAttribute('data-crmpick-wired', '1');
+  CRM_PICK.cache = {};
+  form.addEventListener('change', function (e) {
+    if (e.target.closest && (e.target.closest('.f[data-k="side"]') || e.target.id === 'agentId')) crmPickRefresh(form);
+  });
+  var ag = qs('#agentId', form);
+  if (ag) ag.addEventListener('change', function () { crmPickRefresh(form); });
+  crmPickRefresh(form);
+}
 /* ---------------- shell ---------------- */
 /* Title lockup: TRANSACTION (Michroma, wide tracking) over CENTER (smaller, wider tracking, Aztec Gold gradient). Live text, no image. */
 /* Shared title lockup: the ONE source for the product name. Used by the sign-in screen, the header, the page <title>,
@@ -1234,7 +1332,7 @@ function newView(type) {
     page('new', inner, function () {
       qsa('.type').forEach(function (b) { b.onclick = function () { newView(b.getAttribute('data-t')); }; });
       var form = qs('#nf'); if (!form) return;
-      form.setAttribute('data-type', type); wireForm(form);
+      form.setAttribute('data-type', type); wireForm(form); wireCrmPick(form);
       form.onsubmit = function (e) {
         e.preventDefault(); var r = readForm(form);
         if (tcMode && qs('#agentId') && !qs('#agentId').value) r.missing.unshift('Agent');

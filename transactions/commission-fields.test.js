@@ -19,7 +19,7 @@ assert.ok(app.indexOf('function mirrorSideCommission') >= 0);
 assert.ok(app.indexOf('function withSideCommission') >= 0);
 assert.ok(app.indexOf("out.commission = v") >= 0);
 assert.ok(app.indexOf("% · ") >= 0);
-assert.ok(html.indexOf('app.js?v=76') >= 0);
+assert.ok(html.indexOf('app.js?v=77') >= 0);
 assert.ok(app.indexOf("'mock.js?v=37'") >= 0);
 
 var window = {};
