@@ -675,3 +675,7 @@ main.tc-stale button,main.tc-stale input,main.tc-stale select,main.tc-stale text
   #tcprint tr{break-inside:avoid;page-break-inside:avoid}
   #tcprint thead{display:table-header-group}
 }
+
+/* CRM client picker on New Transaction */
+.crmpick{margin:0 0 10px}
+.people > .crmpick{max-width:520px}
