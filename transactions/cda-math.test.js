@@ -16,17 +16,17 @@ assert.ok(uiSrc.indexOf('No split is saved') < 0);
 assert.ok(uiSrc.indexOf('Standard per-transaction admin fee') < 0);
 assert.ok(uiSrc.indexOf('M.adminFeeNote(l.note)') >= 0, 'admin fee mail-to uses the office-address note');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
-assert.ok(html.indexOf('cda-math.js?v=11') >= 0);
-assert.ok(html.indexOf('cda-ui.js?v=18') >= 0);
+assert.ok(html.indexOf('cda-math.js?v=13') >= 0);
+assert.ok(html.indexOf('cda-ui.js?v=23') >= 0);
 assert.ok(html.indexOf('mock.js') < 0, 'demo data is lazy-loaded, not in index.html');
-assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=35'") >= 0, 'app.js loads mock.js v35 in demo mode');
-assert.ok(html.indexOf('app.js?v=74') >= 0);
-assert.ok(html.indexOf('app.css?v=58') >= 0);
-assert.ok(html.indexOf('cda-math.js?v=10') < 0);
-assert.ok(html.indexOf('cda-ui.js?v=17') < 0);
-assert.ok(html.indexOf('mock.js?v=32') < 0);
-assert.ok(html.indexOf('app.js?v=57') < 0);
-assert.ok(html.indexOf('app.css?v=52') < 0);
+assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=38'") >= 0, 'app.js loads mock.js v38 in demo mode');
+assert.ok(html.indexOf('app.js?v=78') >= 0);
+assert.ok(html.indexOf('app.css?v=62') >= 0);
+assert.ok(html.indexOf('cda-math.js?v=12') < 0);
+assert.ok(html.indexOf('cda-ui.js?v=22') < 0);
+assert.ok(html.indexOf('mock.js?v=37') < 0);
+assert.ok(html.indexOf('app.js?v=77') < 0);
+assert.ok(html.indexOf('app.css?v=60') < 0);
 var appSrc = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var zd = appSrc.indexOf('id="zd"');
 var zdSnippet = appSrc.slice(Math.max(0, zd - 280), zd + 80);
@@ -254,8 +254,161 @@ assert.strictEqual(coBro.amount, 1280);
 assert.strictEqual(coPri.amount, 10820);
 assert.strictEqual(M.sumLines(withCo), 12800);
 var ex = M.fallbackSuggest(header, { splitPct: '' }, 200);
-assert.strictEqual(ex.source, 'example');
-assert.strictEqual(ex.split, 90);
+assert.strictEqual(ex.source, 'missing');
+assert.strictEqual(ex.split, null);
+var exBy = {}; ex.lines.forEach(function (l) { exBy[l.kind] = l; });
+assert.strictEqual(exBy.brokerage.amount, '');
+assert.strictEqual(exBy.primary.amount, '');
+assert.strictEqual(exBy.admin_fee.amount, 200);
+assert.strictEqual(M.splitOf(null), null);
+assert.strictEqual(M.splitOf({ splitPct: '' }), null);
+assert.strictEqual(M.splitOf({ splitPct: 'nope' }), null);
+assert.strictEqual(M.EXAMPLE_SPLIT, undefined);
+assert.ok(fs.readFileSync(__dirname + '/cda-math.js', 'utf8').indexOf('EXAMPLE_SPLIT') < 0);
+var noDefault = M.rebalanceAmounts([], 10000, '', 200);
+assert.strictEqual(noDefault.split, null);
+assert.strictEqual(noDefault.brokerage, '');
+assert.strictEqual(noDefault.primary, '');
+var liliaHeader = { totalGross: 3600, agentId: 'L1', agentName: 'Lilia', price: 120000, commission: 3, commissionType: 'percent' };
+var liliaNew = M.linesForEdit({
+  header: liliaHeader,
+  adminFee: 200,
+  agentSplitPct: 95,
+  splitSource: 'profile',
+  agents: [{ id: 'L1', name: 'Lilia' }],
+  fileAgent: { id: 'L1', name: 'Lilia', splitPct: 95 },
+  suggested: [
+    { kind: 'brokerage', amount: '', name: 'ENESMA Realty' },
+    { kind: 'primary', amount: '', name: 'Lilia', agentId: 'L1' },
+    { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty' }
+  ]
+});
+var liliaBy = {}; liliaNew.forEach(function (l) { liliaBy[l.kind] = l; });
+assert.strictEqual(liliaBy.brokerage.amount, 180);
+assert.strictEqual(liliaBy.primary.amount, 3220);
+assert.strictEqual(liliaBy.admin_fee.amount, 200);
+assert.strictEqual(liliaBy.primary.pct, 95);
+assert.notStrictEqual(liliaBy.brokerage.amount, 360);
+var liliaSaved = M.linesForEdit({
+  header: { totalGross: 3600, agentId: 'L1', agentName: 'Lilia' },
+  adminFee: 200,
+  agents: [{ id: 'L1', name: 'Lilia' }],
+  agentDetails: { L1: { id: 'L1', name: 'Lilia', splitPct: 95 } },
+  cda: { status: 'draft', lines: [
+    { kind: 'primary', amount: 3070, name: 'Lilia', agentId: 'L1' },
+    { kind: 'brokerage', amount: 180, name: 'ENESMA Realty' },
+    { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty' },
+    { kind: 'other', amount: 150, name: 'Other' }
+  ] }
+});
+var savedBy = {}; liliaSaved.forEach(function (l) { savedBy[l.kind] = l; });
+assert.strictEqual(savedBy.primary.amount, 3070);
+assert.strictEqual(savedBy.brokerage.amount, 180);
+assert.strictEqual(savedBy.admin_fee.amount, 200);
+assert.strictEqual(savedBy.other.amount, 150);
+assert.strictEqual(M.sumLines(liliaSaved), 3600);
+var implied = M.linesForEdit({
+  header: { totalGross: 3600, agentId: 'L1', agentName: 'Lilia' },
+  adminFee: 200,
+  agents: [{ id: 'L1', name: 'Lilia' }],
+  suggested: [
+    { kind: 'primary', amount: 3070, name: 'Lilia', agentId: 'L1' },
+    { kind: 'brokerage', amount: 180, name: 'ENESMA Realty' },
+    { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty' },
+    { kind: 'other', amount: 150, name: 'Other' }
+  ]
+});
+var impBy = {}; implied.forEach(function (l) { impBy[l.kind] = l; });
+assert.strictEqual(impBy.brokerage.amount, 180);
+assert.strictEqual(impBy.primary.amount, 3070);
+assert.strictEqual(M.splitAgentForEdit({
+  header: { agentId: 'L1', agentName: 'Lilia', totalGross: 3600, overrides: { splitPct: 80 } },
+  agentSplitPct: 95,
+  fileAgent: { id: 'L1', splitPct: 95 },
+  agents: [{ id: 'L1', splitPct: 70 }]
+}).splitPct, 80);
+var onboarding = M.splitAgentForEdit({
+  header: { agentId: 'L1', totalGross: 3600, agentName: 'Lilia' },
+  agentSplitPct: 95,
+  splitSource: 'onboarding',
+  agents: [{ id: 'L1', name: 'Lilia' }]
+});
+assert.strictEqual(onboarding.splitPct, 95);
+assert.strictEqual(M.splitOf(onboarding).source, 'onboarding');
+var missingNew = M.linesForEdit({
+  header: { totalGross: 3600, agentId: 'L1', agentName: 'Lilia' },
+  adminFee: 200,
+  agentSplitPct: null,
+  splitMissing: true,
+  splitSource: 'missing',
+  agents: [{ id: 'L1', name: 'Lilia' }],
+  suggested: [
+    { kind: 'brokerage', amount: '', name: 'ENESMA Realty' },
+    { kind: 'primary', amount: '', name: 'Lilia', agentId: 'L1' },
+    { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty' }
+  ]
+});
+var missBy = {}; missingNew.forEach(function (l) { missBy[l.kind] = l; });
+assert.strictEqual(missBy.brokerage.amount, '');
+assert.strictEqual(missBy.primary.amount, '');
+assert.strictEqual(missBy.admin_fee.amount, 200);
+assert.strictEqual(M.splitAgentForEdit({ header: { agentId: 'L1', agentName: 'Lilia', totalGross: 3600 }, agents: [{ id: 'L1', name: 'Lilia' }], suggested: missingNew }), null);
+var keptDraft = M.linesForEdit({
+  header: { totalGross: 3600, agentId: 'L1', agentName: 'Lilia' },
+  adminFee: 200,
+  agents: [{ id: 'L1', name: 'Lilia' }],
+  suggested: [
+    { kind: 'brokerage', amount: '', name: 'ENESMA Realty' },
+    { kind: 'primary', amount: '', name: 'Lilia', agentId: 'L1' },
+    { kind: 'admin_fee', amount: 200 }
+  ],
+  cda: { status: 'draft', lines: [
+    { kind: 'primary', amount: 3070, name: 'Lilia', agentId: 'L1' },
+    { kind: 'brokerage', amount: 180, name: 'ENESMA Realty' },
+    { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty' },
+    { kind: 'other', amount: 150, name: 'Other' }
+  ] }
+});
+var keptBy = {}; keptDraft.forEach(function (l) { keptBy[l.kind] = l; });
+assert.strictEqual(keptBy.primary.amount, 3070);
+assert.strictEqual(keptBy.brokerage.amount, 180);
+assert.strictEqual(keptBy.other.amount, 150);
+var frozen = M.linesForEdit({
+  header: { totalGross: 3600, agentId: 'L1', agentName: 'Lilia', overrides: { keepLines: true, splitPct: 50 } },
+  adminFee: 200,
+  agentSplitPct: 95,
+  agents: [{ id: 'L1', name: 'Lilia' }],
+  cda: { status: 'draft', lines: [
+    { kind: 'primary', amount: 1000, name: 'Lilia Custom', agentId: 'L1' },
+    { kind: 'brokerage', amount: 2200, name: 'Broker Custom' },
+    { kind: 'admin_fee', amount: 250, name: 'Admin Custom' },
+    { kind: 'other', amount: 150, name: 'Other' }
+  ] }
+});
+var frBy = {}; frozen.forEach(function (l) { frBy[l.kind] = l; });
+assert.strictEqual(frBy.primary.amount, 1000);
+assert.strictEqual(frBy.primary.name, 'Lilia Custom');
+assert.strictEqual(frBy.brokerage.amount, 2200);
+assert.strictEqual(frBy.brokerage.name, 'Broker Custom');
+assert.strictEqual(frBy.admin_fee.amount, 250);
+assert.strictEqual(frBy.admin_fee.name, 'Admin Custom');
+var dated = M.pdfFields(Object.assign({}, header, { date: '2026-03-15' }), sug.lines);
+assert.strictEqual(dated.date, '2026-03-15');
+assert.ok(uiSrc.indexOf('Split missing for ') >= 0);
+assert.ok(uiSrc.indexOf("adminEdit ? '<div class=\"err\" id=\"cdaSplitMiss\"'") >= 0, 'split-missing text is admin only');
+assert.ok(uiSrc.indexOf("inp('ovSplit'") < 0 && uiSrc.indexOf("inp('ovCap'") < 0 && uiSrc.indexOf("inp('ovAdmin'") < 0 && uiSrc.indexOf('Split %') < 0, 'split, cap, and admin fee are not CDA fields');
+assert.ok(uiSrc.indexOf("inp('ovGross'") < 0 && uiSrc.indexOf("['Total gross'") < 0, 'total gross is not a separate CDA field');
+assert.ok(uiSrc.indexOf('Total gross ') >= 0, 'lines bar still names total gross');
+assert.ok(uiSrc.indexOf("money + ' · ' + pct + '%'") >= 0, 'commission shows dollars and percent of sales price together');
+var ovSrc = uiSrc.slice(uiSrc.indexOf('function readOverrides()'), uiSrc.indexOf('function viewHeader()'));
+assert.ok(ovSrc.indexOf('splitPct') < 0 && ovSrc.indexOf('capAmount') < 0 && ovSrc.indexOf('adminFee') < 0, 'CDA saves do not send split, cap, or admin fee overrides');
+assert.ok(uiSrc.indexOf('function adminFields()') >= 0 && uiSrc.indexOf("inp('ovStreet'") >= 0 && uiSrc.indexOf('keepLines:') >= 0, 'other admin header overrides stay');
+assert.ok(uiSrc.indexOf('splitAgentForEdit') >= 0);
+assert.ok(uiSrc.indexOf('keepLines') >= 0);
+assert.ok(uiSrc.indexOf('canOverride') >= 0);
+assert.ok(uiSrc.indexOf('overrides: overrides') >= 0);
+assert.ok(appSrc.indexOf('u.splitPct') >= 0);
+assert.ok(appSrc.indexOf('u.capAmount') >= 0);
 var books = M.booksLines(sug.lines.concat([{ kind: 'tc_fee', amount: 150, name: 'TC', agentId: '' }, { kind: 'referral_outside', amount: 50, name: 'Other Co' }, { kind: 'co_list', amount: 100, name: 'Alex', agentId: 'U2' }]));
 assert.strictEqual(books.map(function (l) { return l.kind + ':' + l.amount; }).sort().join('|'), 'admin_fee:200|brokerage:1000|co_list:100|primary:8800');
 assert.ok(M.isCdaItem({ code: 'P_CDA_COMMISSION_DISBURSEMENT_' }));
@@ -267,6 +420,49 @@ assert.strictEqual(M.cdaSignHeading({ street: '400 Sample St' }), 'CDA\n400 Samp
 assert.strictEqual(M.cdaSignHeading({ city: 'Sample City', zip: '90000' }), 'CDA\nSample City 90000');
 assert.strictEqual(M.cdaSignHeading({}), 'CDA');
 assert.ok(M.cdaSignHeading({ city: 'Sample City', zip: '90000' }).indexOf(' CA') < 0);
+var sellerSide = M.headerFromTxn({ type: 'purchase', side: 'seller', intake: { purchasePrice: '90000', finalPrice: '90000', listingCommission: '3', listingCommissionType: 'percent', buyerBrokerComp: '9', commission: '1' } });
+assert.strictEqual(sellerSide.commission, 3);
+assert.strictEqual(sellerSide.commissionType, 'percent');
+assert.strictEqual(sellerSide.totalGross, 2700);
+assert.strictEqual(sellerSide.price, 90000);
+var buyerSide = M.headerFromTxn({ type: 'purchase', side: 'buyer', intake: { purchasePrice: '615000', buyerBrokerComp: '2.5', buyerBrokerCompType: 'percent', commission: '9', listingCommission: '1' } });
+assert.strictEqual(buyerSide.totalGross, 15375);
+assert.strictEqual(buyerSide.commission, 2.5);
+var buyerLegacy = M.headerFromTxn({ type: 'purchase', side: 'buyer', intake: { purchasePrice: '615000', commission: '2.5', commissionType: 'percent' } });
+assert.strictEqual(buyerLegacy.totalGross, 15375);
+assert.strictEqual(buyerLegacy.commissionType, 'percent');
+var bothPct = M.headerFromTxn({ type: 'purchase', side: 'both', intake: { finalPrice: '540000', purchasePrice: '999999', listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2.5', buyerBrokerCompType: 'percent', commission: '2.5' } });
+assert.strictEqual(bothPct.commission, 5);
+assert.strictEqual(bothPct.commissionType, 'percent');
+assert.strictEqual(bothPct.totalGross, 27000);
+assert.strictEqual(bothPct.price, 540000);
+var bothMixed = M.headerFromTxn({ type: 'purchase', side: 'both', intake: { purchasePrice: '100000', listingCommission: '3', listingCommissionType: 'percent', buyerBrokerComp: '2000', buyerBrokerCompType: 'amount' } });
+assert.strictEqual(bothMixed.totalGross, 5000);
+assert.strictEqual(bothMixed.commissionType, 'amount');
+assert.strictEqual(bothMixed.commission, 5000);
+var bothPartial = M.headerFromTxn({ type: 'purchase', side: 'both', intake: { finalPrice: '540000', listingCommission: '2.5', listingCommissionType: 'percent', commission: '5', commissionType: 'percent' } });
+assert.strictEqual(bothPartial.totalGross, 27000);
+assert.strictEqual(bothPartial.commission, 5);
+var priceBase = M.headerFromTxn({ type: 'purchase', side: 'buyer', intake: { salePrice: '999999', listPrice: '100000', buyerBrokerComp: '10', buyerBrokerCompType: 'percent' } });
+assert.strictEqual(priceBase.price, 100000);
+assert.strictEqual(priceBase.totalGross, 10000);
+var rentBase = M.headerFromTxn({ type: 'lease', side: 'tenant', intake: { monthlyRent: '2400', buyerBrokerComp: '50', buyerBrokerCompType: 'percent' } });
+assert.strictEqual(rentBase.price, 2400);
+assert.strictEqual(rentBase.totalGross, 1200);
+var listingKept = M.headerFromTxn({ type: 'listing', side: 'seller', intake: { listPrice: '849000', listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2', buyerBrokerCompType: 'percent' } });
+assert.strictEqual(listingKept.commission, 2.5);
+assert.strictEqual(listingKept.totalGross, 21225);
+assert.strictEqual(listingKept.price, 849000);
+var listingSale = M.headerFromTxn({ type: 'listing', intake: { salePrice: '50000', listingCommission: '10', listingCommissionType: 'percent' } });
+assert.strictEqual(listingSale.price, 50000);
+assert.strictEqual(listingSale.totalGross, 5000);
+var referralKept = M.headerFromTxn({ type: 'referral', intake: { referralFee: '25', referralFeeType: 'percent' } });
+assert.strictEqual(referralKept.commission, 25);
+assert.strictEqual(referralKept.commissionType, 'percent');
+assert.strictEqual(referralKept.totalGross, 0);
+var leaseAmt = M.headerFromTxn({ type: 'lease', side: 'landlord', intake: { monthlyRent: '2900', listingCommission: '2900', listingCommissionType: 'amount', commission: '1', buyerBrokerComp: '9' } });
+assert.strictEqual(leaseAmt.commissionType, 'amount');
+assert.strictEqual(leaseAmt.totalGross, 2900);
 var sampleHeader = M.headerFromTxn({ address: '9 Old St', city: 'Old City', zip: '11111', intake: { address: '400 Sample St', unit: '2', city: 'Sample City', zip: '90000' } });
 assert.strictEqual(sampleHeader.street, '400 Sample St #2');
 assert.strictEqual(sampleHeader.city, 'Sample City');
@@ -367,10 +563,50 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
         return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: closed.id, date: '2026-11-06', checkNumber: '1002', amount: 1 });
       }).then(function (bad) {
         assert.strictEqual(bad.escrowCheck.match, false);
+        return call({ action: 'listUsers', token: token });
+      }).then(function (users) {
+        var alex = users.filter(function (u) { return u.id === 'U2'; })[0];
+        var enrique = users.filter(function (u) { return u.id === 'U1'; })[0];
+        var blankUser = users.filter(function (u) { return u.id === 'U4'; })[0];
+        assert.strictEqual(alex.splitPct, 70);
+        assert.strictEqual(enrique.splitPct, 90);
+        assert.strictEqual(enrique.capAmount, '');
+        assert.strictEqual(blankUser.splitPct, '');
         return call({ action: 'setAgentSplit', token: token, userId: 'U2', splitPct: 90, capAmount: '', capNote: '' });
       }).then(function (row) {
         assert.strictEqual(row.splitPct, 90);
-        console.log('cda-math and demo API checks passed');
+        return call({ action: 'login', email: 'nosplit@demo.test', password: 'demo' });
+      }).then(function (agent) {
+        return call({ action: 'dashboard', token: agent.token }).then(function (dash) {
+          var file = (dash.transactions || []).filter(function (t) { return /Blank St/.test(t.title || ''); })[0];
+          assert.ok(file, 'missing-split file');
+          var balanced = [
+            { kind: 'primary', amount: 8800, name: 'Casey Blank', agentId: 'U4' },
+            { kind: 'brokerage', amount: 1000, name: 'ENESMA Realty' },
+            { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty' }
+          ];
+          return call({ action: 'cdaGet', token: agent.token, txnId: file.id }).then(function (pack) {
+            assert.strictEqual(pack.splitMissing, true);
+            assert.strictEqual(pack.canOverride, false);
+            assert.strictEqual(pack.agentSplitPct, null);
+            assert.strictEqual(pack.splitSource, 'missing');
+            var bro = pack.suggested.filter(function (l) { return l.kind === 'brokerage'; })[0];
+            var pri = pack.suggested.filter(function (l) { return l.kind === 'primary'; })[0];
+            assert.strictEqual(bro.amount, '');
+            assert.strictEqual(pri.amount, '');
+            return mock.call({ action: 'cdaSaveDraft', token: agent.token, txnId: file.id, lines: balanced, overrides: { splitPct: 95 } });
+          }).then(function (denied) {
+            assert.strictEqual(denied.ok, false);
+            assert.strictEqual(denied.code, 'FORBIDDEN');
+            return call({ action: 'cdaSaveDraft', token: agent.token, txnId: file.id, lines: balanced });
+          }).then(function () {
+            return mock.call({ action: 'cdaMarkSent', token: agent.token, txnId: file.id, envelopeId: 'env-blank' });
+          }).then(function (blocked) {
+            assert.strictEqual(blocked.ok, false);
+            assert.strictEqual(blocked.code, 'SPLIT_MISSING');
+            console.log('cda-math and demo API checks passed');
+          });
+        });
       });
     });
   });

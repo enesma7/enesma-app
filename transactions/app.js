@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=35';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=38';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -212,8 +212,8 @@ var F = {
     { h: 'Property' }].concat(PROPERTY).concat([
     { h: 'Listing Agreement' },
     { k: 'listingDate', l: 'Listing contract date', t: 'date', r: 1 }, { k: 'expirationDate', l: 'Expiration date', t: 'date', r: 1 },
-    { k: 'listPrice', l: 'List price', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing commission', r: 1, comm: 1 },
-    { k: 'buyerBrokerComp', l: 'Offered to buyer broker', comm: 1 }, { k: 'occupancy', l: 'Occupancy', opts: ['Owner occupied', 'Tenant occupied', 'Vacant'] },
+    { k: 'listPrice', l: 'List price', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing Agent Commission', r: 1, comm: 1 },
+    { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 }, { k: 'occupancy', l: 'Occupancy', opts: ['Owner occupied', 'Tenant occupied', 'Vacant'] },
     { h: 'Sellers' }, { k: 'sellers', l: 'Sellers', people: 1, r: 1 },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]),
   purchase: [
@@ -222,7 +222,8 @@ var F = {
     { h: 'Contract' },
     { k: 'contractDate', l: 'Contract (acceptance) date', t: 'date', r: 1 }, { k: 'estCloseDate', l: 'Estimated close of escrow', t: 'date', r: 1 },
     { k: 'purchasePrice', l: 'Purchase price', t: 'money', r: 1 }, { k: 'emdAmount', l: 'Earnest money deposit', t: 'money', r: 1 },
-    { k: 'commission', l: 'Our commission', r: 1, comm: 1 }, { k: 'financing', l: 'Financing', opts: ['Conventional', 'FHA', 'VA', 'Cash', 'Other'] },
+    { k: 'listingCommission', l: 'Listing Agent Commission', comm: 1 }, { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 },
+    { k: 'financing', l: 'Financing', opts: ['Conventional', 'FHA', 'VA', 'Cash', 'Other'] },
     { h: 'Buyers' }, { k: 'buyers', l: 'Buyers', people: 1, r: 1 },
     { h: 'Sellers' }, { k: 'sellers', l: 'Sellers', people: 1, r: 1 },
     { h: 'Other Agent' },
@@ -240,7 +241,8 @@ var F = {
     { h: 'Property' }].concat(PROPERTY).concat([
     { h: 'Lease Listing Agreement' },
     { k: 'listingDate', l: 'Listing contract date', t: 'date', r: 1 }, { k: 'expirationDate', l: 'Expiration date', t: 'date', r: 1 },
-    { k: 'monthlyRent', l: 'Monthly rent', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing commission', r: 1, comm: 1 },
+    { k: 'monthlyRent', l: 'Monthly rent', t: 'money', r: 1 }, { k: 'listingCommission', l: 'Listing Agent Commission', r: 1, comm: 1 },
+    { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 },
     { h: 'Landlords' }, { k: 'landlords', l: 'Landlords', people: 1, r: 1 },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]),
   lease: [
@@ -249,7 +251,7 @@ var F = {
     { h: 'Lease' },
     { k: 'leaseStart', l: 'Lease start', t: 'date', r: 1 }, { k: 'leaseEnd', l: 'Lease end', t: 'date' },
     { k: 'monthlyRent', l: 'Monthly rent', t: 'money', r: 1 }, { k: 'securityDeposit', l: 'Security deposit', t: 'money' },
-    { k: 'commission', l: 'Our commission', r: 1, comm: 1 },
+    { k: 'listingCommission', l: 'Listing Agent Commission', comm: 1 }, { k: 'buyerBrokerComp', l: "Buyer's Agent Commission", comm: 1 },
     { h: 'Landlords' }, { k: 'landlords', l: 'Landlords', people: 1, r: 1 },
     { h: 'Tenants' }, { k: 'tenants', l: 'Tenants', people: 1, r: 1 },
     { h: 'Other Agent' },
@@ -264,12 +266,69 @@ var F = {
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]
 };
 
-/* Commission inputs: number + %/$ toggle. Stored as <k> = number, <k>Type = 'percent' | 'amount'. */
+/* Commission inputs: number + %/$ toggle. Stored as <k> = number, <k>Type = 'percent' | 'amount'.
+   The represented side is required (seller/landlord -> listing, buyer/tenant -> buyer, both -> both). */
 function commType(v, ty) { return ty === 'amount' || ty === 'percent' ? ty : (/\$/.test(String(v || '')) ? 'amount' : 'percent'); }
-function fmtComm(v, ty) {
-  if (!v) return ''; var n = String(v).replace(/[$,%\s]/g, '');
+function moneyCents(n) { return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function commPrice(ii) {
+  ii = ii || {};
+  function n(v) { var x = Number(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) && x ? x : 0; }
+  return n(ii.finalPrice) || n(ii.purchasePrice) || n(ii.listPrice) || n(ii.monthlyRent);
+}
+function fmtComm(v, ty, ii) {
+  if (v === undefined || v === null || String(v).trim() === '') return '';
+  var n = String(v).replace(/[$,%\s]/g, '');
   if (!/^\d+(\.\d+)?$/.test(n)) return String(v);
-  return commType(v, ty) === 'amount' ? '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }) : n + '%';
+  if (commType(v, ty) === 'amount') return moneyCents(n);
+  var shown = String(Number(n)), price = ii ? commPrice(ii) : 0;
+  if (!price) return shown + '%';
+  return shown + '% · ' + moneyCents(Math.round((price * Number(n) / 100) * 100) / 100);
+}
+function formSide(root) {
+  var c = root.querySelector('.f[data-k="side"] input:checked');
+  if (c && c.value) return c.value;
+  var ds = root.getAttribute('data-side') || '';
+  if (ds) return ds;
+  var ty = root.getAttribute('data-type') || '';
+  if (ty === 'listing') return 'seller';
+  if (ty === 'lease_listing') return 'landlord';
+  return '';
+}
+function syncCommReq(root) {
+  var side = formSide(root);
+  var req = { listingCommission: side === 'seller' || side === 'landlord' || side === 'both', buyerBrokerComp: side === 'buyer' || side === 'tenant' || side === 'both' };
+  ['listingCommission', 'buyerBrokerComp'].forEach(function (k) {
+    var el = root.querySelector('.f[data-k="' + k + '"]');
+    if (!el) return;
+    var on = !!req[k];
+    el.setAttribute('data-r', on ? '1' : '');
+    var lab = el.querySelector('label');
+    if (!lab) return;
+    var star = lab.querySelector('.req');
+    if (on && !star) lab.insertAdjacentHTML('beforeend', ' <span class="req">*</span>');
+    if (!on && star) star.remove();
+  });
+}
+/* Old files stored one commission. Show it on the represented side until the agent saves the new fields.
+   Both sides keep that single number on the listing field so it is not added twice. */
+function withSideCommission(ii, side, type) {
+  var o = {}; Object.keys(ii || {}).forEach(function (k) { o[k] = ii[k]; });
+  var legacy = o.commission;
+  if (legacy === undefined || legacy === null || String(legacy).trim() === '') return o;
+  var sd = side || (type === 'listing' ? 'seller' : type === 'lease_listing' ? 'landlord' : '');
+  function empty(k) { return o[k] === undefined || o[k] === null || String(o[k]).trim() === ''; }
+  function take(k) { if (!empty(k)) return; o[k] = legacy; if (!o[k + 'Type'] && o.commissionType) o[k + 'Type'] = o.commissionType; }
+  if (sd === 'seller' || sd === 'landlord' || sd === 'both') take('listingCommission');
+  if (sd === 'buyer' || sd === 'tenant') take('buyerBrokerComp');
+  return o;
+}
+function mirrorSideCommission(out, side) {
+  var key = (side === 'buyer' || side === 'tenant') ? 'buyerBrokerComp' : (side === 'seller' || side === 'landlord' || side === 'both') ? 'listingCommission' : '';
+  if (!key || !Object.prototype.hasOwnProperty.call(out, key)) return;
+  var v = out[key];
+  if (v === undefined || v === null || String(v).trim() === '') return;
+  out.commission = v;
+  out.commissionType = out[key + 'Type'] === 'amount' ? 'amount' : 'percent';
 }
 function fieldHtml(f, v, pre, all) {
   var id = (pre || 'f') + '_' + f.k, req = f.r ? ' <span class="req">*</span>' : '';
@@ -316,7 +375,8 @@ function formHtml(type, intake, pre, skip) {
 }
 function wireForm(root) {
   if (qs('.oah', root)) oaRelabel(root);
-  root.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.f[data-k="side"]')) oaRelabel(root); });
+  syncCommReq(root);
+  root.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.f[data-k="side"]')) { oaRelabel(root); syncCommReq(root); } });
   root.addEventListener('click', function (e) {
     if (e.target.classList.contains('addp')) { var l = e.target.closest('.people').querySelector('.plist'); l.insertAdjacentHTML('beforeend', personRow()); }
     if (e.target.classList.contains('x') && e.target.closest('.prow')) { var pl = e.target.closest('.plist'); if (pl.children.length > 1) e.target.closest('.prow').remove(); else qsa('input', e.target.closest('.prow')).forEach(function (i) { i.value = ''; }); }
@@ -373,6 +433,7 @@ function partyIntake(ii) {
   return o;
 }
 function readForm(root) {
+  syncCommReq(root);
   var out = {}, missing = [];
   qsa('.f[data-k]', root).forEach(function (el) {
     var k = el.getAttribute('data-k'), v;
@@ -389,9 +450,108 @@ function readForm(root) {
     el.classList.toggle('bad', !!bad); if (bad) missing.push(qs('label', el).textContent.replace(/\s*\*.*$/, '').replace(/ · name.*$/, ''));
   });
   if (out.listingDate && out.expirationDate && out.expirationDate <= out.listingDate) missing.push('Expiration must be after the listing contract date');
+  mirrorSideCommission(out, formSide(root));
   return { intake: out, missing: missing };
 }
 
+
+/* ---------- CRM client picker on the New Transaction form ----------
+   Represented client sections only. Picking a CRM client fills name, phone and email; the backend
+   Transaction-to-CRM sync then matches that client by email, phone or full name and links it. */
+var CRM_PICK = { cache: {}, seq: 0 };
+function crmPickName(c) { return [c.firstName, c.lastName].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' '); }
+function crmPickSpouse(c) { return [c.spouseFirstName, c.spouseLastName].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(' '); }
+function crmPickOwner(form) {
+  var sel = qs('#agentId', form);
+  if (isAdmin() && sel) return sel.value || (S.user && S.user.id) || '';
+  return (S.user && S.user.id) || '';
+}
+function crmPickLoad(owner) {
+  if (!owner) return Promise.resolve([]);
+  if (!CRM_PICK.cache[owner]) {
+    CRM_PICK.cache[owner] = api('crmBoot', isAdmin() ? { agentId: owner } : {}).then(function (d) {
+      return ((d && d.clients) || []).filter(function (c) { return !c.ownerId || c.ownerId === owner; });
+    }, function () { delete CRM_PICK.cache[owner]; return []; });
+  }
+  return CRM_PICK.cache[owner];
+}
+/* Which sections hold the represented client(s) for this type and "We represent" choice. */
+function crmPickTargets(form) {
+  var type = form.getAttribute('data-type'), side = formSide(form), keys = [];
+  if (type === 'listing') keys = ['sellers'];
+  else if (type === 'lease_listing') keys = ['landlords'];
+  else if (type === 'referral') keys = ['clientName'];
+  else if (type === 'purchase') keys = side === 'buyer' ? ['buyers'] : side === 'seller' ? ['sellers'] : side === 'both' ? ['buyers', 'sellers'] : [];
+  else if (type === 'lease') keys = side === 'tenant' ? ['tenants'] : side === 'landlord' ? ['landlords'] : side === 'both' ? ['landlords', 'tenants'] : [];
+  return keys.map(function (k) { return form.querySelector('.f[data-k="' + k + '"]'); }).filter(Boolean);
+}
+function crmPickHtml(id) {
+  return '<div class="f crmpick" data-crmpick="1"><label for="' + id + '">CRM client</label><select id="' + id + '"><option value="">Select…</option></select></div>';
+}
+function crmPickFill(target, people) {
+  if (!target.classList.contains('people')) {
+    var card = target.closest('.card') || target.parentNode;
+    var set = function (k, v) { var i = card.querySelector('.f[data-k="' + k + '"] input'); if (i) i.value = v || ''; };
+    set('clientName', people[0].name); set('clientPhone', people[0].phone); set('clientEmail', people[0].email);
+    return;
+  }
+  var list = target.querySelector('.plist');
+  people.forEach(function (p) {
+    if (!p.name) return;
+    var rows = qsa('.prow', list), dup = rows.some(function (r) { return qs('[data-p="name"]', r).value.trim().toLowerCase() === p.name.toLowerCase(); });
+    if (dup) return;
+    var empty = rows.filter(function (r) { return !qs('[data-p="name"]', r).value.trim() && !qs('[data-p="phone"]', r).value.trim() && !qs('[data-p="email"]', r).value.trim(); })[0];
+    if (!empty) { list.insertAdjacentHTML('beforeend', personRow()); empty = list.lastElementChild; }
+    qs('[data-p="name"]', empty).value = p.name; qs('[data-p="phone"]', empty).value = p.phone || ''; qs('[data-p="email"]', empty).value = p.email || '';
+  });
+}
+function crmPickRefresh(form) {
+  var seq = ++CRM_PICK.seq, targets = crmPickTargets(form);
+  qsa('.crmpick', form).forEach(function (p) { if (targets.indexOf(p.parentNode) < 0 && !(p.nextElementSibling && targets.indexOf(p.nextElementSibling) >= 0)) p.remove(); });
+  if (!targets.length) return;
+  var owner = crmPickOwner(form);
+  crmPickLoad(owner).then(function (clients) {
+    if (seq !== CRM_PICK.seq || !form.isConnected) return;
+    targets = crmPickTargets(form);
+    targets.forEach(function (t, n) {
+      var isPeople = t.classList.contains('people');
+      var pick = isPeople ? t.querySelector(':scope > .crmpick') : (t.previousElementSibling && t.previousElementSibling.classList.contains('crmpick') ? t.previousElementSibling : null);
+      if (!pick) {
+        var html = crmPickHtml('crmpick_' + n + '_' + seq);
+        if (isPeople) t.querySelector('label').insertAdjacentHTML('afterend', html); else t.insertAdjacentHTML('beforebegin', html);
+        pick = isPeople ? t.querySelector(':scope > .crmpick') : t.previousElementSibling;
+        pick._clients = null;
+      }
+      var s = qs('select', pick), cur = s.value;
+      pick._clients = clients;
+      s.innerHTML = '<option value="">Select…</option>' + clients.map(function (c) {
+        var nm = crmPickName(c); if (!nm) return '';
+        var extra = [c.phone, c.email].filter(Boolean).join(' · ');
+        return '<option value="' + h(c.id) + '">' + h(nm + (extra ? ' · ' + extra : '')) + '</option>';
+      }).join('');
+      if (cur && clients.some(function (c) { return c.id === cur; })) s.value = cur;
+      s.onchange = function () {
+        var id = s.value; s.value = '';
+        var c = (pick._clients || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
+        var people = [{ name: crmPickName(c), phone: c.phone || '', email: c.email || '' }];
+        var sp = crmPickSpouse(c);
+        if (sp && isPeople) people.push({ name: sp, phone: c.spousePhone || '', email: c.spouseEmail || '' });
+        crmPickFill(isPeople ? t : t, people);
+      };
+    });
+  });
+}
+function wireCrmPick(form) {
+  if (!canCrm() || form.getAttribute('data-crmpick-wired')) return;
+  form.setAttribute('data-crmpick-wired', '1');
+  CRM_PICK.cache = {};
+  form.addEventListener('change', function (e) {
+    if (e.target.closest && (e.target.closest('.f[data-k="side"]') || e.target.id === 'agentId')) crmPickRefresh(form);
+  });
+  var ag = qs('#agentId', form);
+  if (ag) ag.addEventListener('change', function () { crmPickRefresh(form); });
+  crmPickRefresh(form);
+}
 /* ---------------- shell ---------------- */
 /* Title lockup: TRANSACTION (Michroma, wide tracking) over CENTER (smaller, wider tracking, Aztec Gold gradient). Live text, no image. */
 /* Shared title lockup: the ONE source for the product name. Used by the sign-in screen, the header, the page <title>,
@@ -1172,7 +1332,7 @@ function newView(type) {
     page('new', inner, function () {
       qsa('.type').forEach(function (b) { b.onclick = function () { newView(b.getAttribute('data-t')); }; });
       var form = qs('#nf'); if (!form) return;
-      form.setAttribute('data-type', type); wireForm(form);
+      form.setAttribute('data-type', type); wireForm(form); wireCrmPick(form);
       form.onsubmit = function (e) {
         e.preventDefault(); var r = readForm(form);
         if (tcMode && qs('#agentId') && !qs('#agentId').value) r.missing.unshift('Agent');
@@ -1264,8 +1424,9 @@ function addrLines(t) {
 }
 function addrHtml(t, tag, cls) { var a = addrLines(t); return '<' + tag + ' class="' + cls + '" title="' + h(a.join(', ')) + '">' + h(a[0]) + '</' + tag + '>' + (a[1] ? '<div class="addr2" title="' + h(a[1]) + '">' + h(a[1]) + '</div>' : ''); }
 function names(arr) { return (arr || []).map(function (x) { return x.name; }).join(', '); }
-function drawTxn() {
-  var d = S.txn, t = d.txn, i = t.intake || {}, p = t.progress, pct = p.required ? Math.round(p.approved / p.required * 100) : 0;
+/* Summary card on every transaction page (Side, Price, parties, agents, escrow, and whatever else that card shows). */
+function txnCardFields(t) {
+  var i = t.intake || {};
   var sideTxt = { buyer: 'Buyer side', seller: 'Seller side', both: 'Both sides', tenant: 'Tenant side', landlord: 'Landlord side' }[t.side] || '';
   var who = [];
   if (sideTxt) who.push(['Side', sideTxt.replace(/ side$/, '')]);
@@ -1282,6 +1443,116 @@ function drawTxn() {
   if (i.escrowNumber) who.push(['Escrow #', i.escrowNumber]);
   if ((isAdmin() || isTC() || t.readOnly) && t.agentName) who.push([agentRole(t), t.agentName]);
   if (t.tcName) who.push(['TC', t.tcName]);
+  return who;
+}
+/* Details tab, same labels and values as the on-screen card. */
+function intakePrintRows(t) {
+  var ii = withSideCommission(partyIntake(t.intake), t.side, t.type);
+  var defs = F[t.type] || [], rows = [], secOpen = false;
+  defs.forEach(function (f) {
+    if (f.h) { rows.push({ h: f.h === 'Other Agent' ? oaLabel(t.type, t.side) : f.h }); secOpen = true; return; }
+    var v = ii[f.k];
+    if (f.k === 'state' && !v && ii.address) v = 'CA';
+    var fl = f.k === 'otherAgentName' ? oaLabel(t.type, t.side).replace(/ \/ .*/, '') + ' name' : f.l;
+    if (f.people) v = (v || []).map(function (pp) { return [pp.name, pp.phone, pp.email].filter(Boolean).join(' · '); }).filter(Boolean).join('\n');
+    else if (f.radio) v = (f.radio.filter(function (o) { return o[0] === (f.k === 'side' ? t.side : v); })[0] || [])[1] || '';
+    else if (f.t === 'date') v = fmtDate(v);
+    else if (f.t === 'money' && v) v = money(v);
+    else if (f.comm) v = fmtComm(v, ii[f.k + 'Type'], ii);
+    rows.push({ l: fl, v: v ? String(v) : '—' });
+  });
+  if (secOpen) rows.push({ h: 'File' });
+  if (ii.otherAgent && t.intake && t.intake.otherAgent) rows.push({ l: oaLabel(t.type, t.side) + ' (original entry)', v: String(t.intake.otherAgent) });
+  if (ii.finalPrice) rows.push({ l: 'Final Sales Price', v: money(ii.finalPrice) });
+  if (t.closedAt) rows.push({ l: 'Closed', v: fmtDate(t.closedAt) });
+  if (t.retentionUntil) rows.push({ l: 'Keep Records Until', v: fmtDate(t.retentionUntil) });
+  if (S.tcApi) rows.push({ l: 'Transaction Coordinator', v: t.tcName ? t.tcName : 'None' });
+  rows.push({ l: 'File ID', v: String(t.id) });
+  return rows;
+}
+function printFieldRows(t) {
+  var detail = intakePrintRows(t), labels = {};
+  detail.forEach(function (r) { if (r.l) labels[r.l] = 1; });
+  var rows = [];
+  txnCardFields(t).forEach(function (x) {
+    if (labels[x[0]]) return;
+    if (x[0] === 'TC' && labels['Transaction Coordinator']) return;
+    rows.push({ l: x[0], v: x[1] });
+  });
+  return rows.concat(detail);
+}
+function printVal(v) { return h(v).replace(/\n/g, '<br>'); }
+function printFieldsHtml(rows) {
+  var html = '<table class="tcp-fields"><tbody>', buf = [];
+  function cell(r) { return '<span class="k">' + h(r.l) + '</span> ' + printVal(r.v); }
+  function flush() {
+    if (!buf.length) return;
+    if (buf.length === 1) html += '<tr><td colspan="2">' + cell(buf[0]) + '</td></tr>';
+    else html += '<tr><td>' + cell(buf[0]) + '</td><td>' + cell(buf[1]) + '</td></tr>';
+    buf = [];
+  }
+  rows.forEach(function (r) {
+    if (r.h) { flush(); html += '<tr class="tcp-sec"><td colspan="2">' + h(r.h) + '</td></tr>'; return; }
+    if (/\n/.test(String(r.v || ''))) { flush(); html += '<tr><td colspan="2">' + cell(r) + '</td></tr>'; return; }
+    buf.push(r);
+    if (buf.length === 2) flush();
+  });
+  flush();
+  return html + '</tbody></table>';
+}
+function printItemStatus(it) {
+  var s = it.status || 'Missing';
+  if (s === 'Pending') return 'Uploaded – Pending Review';
+  return s;
+}
+function printChecklistHtml(items) {
+  var act = (items || []).filter(function (it) { return it.active; });
+  act = act.filter(function (it) { return !it.cancel; }).concat(act.filter(function (it) { return it.cancel; }));
+  var rows = '', lastPhase = null;
+  act.forEach(function (it) {
+    var ph = it.cancel && lastPhase ? lastPhase : phaseLabel(it.phase);
+    if (ph !== lastPhase) {
+      if (ph) rows += '<tr class="tcp-group"><td colspan="3">' + h(ph + ' Checklist') + '</td></tr>';
+      lastPhase = ph;
+    }
+    rows += '<tr><td>' + h(it.title) + '</td><td>' + (it.req ? 'Yes' : 'No') + '</td><td>' + h(printItemStatus(it)) + '</td></tr>';
+  });
+  return '<table class="tcp-check"><thead><tr><th>Checklist Items</th><th>Required?</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+function txnPrintHtml() {
+  var d = S.txn, t = d.txn, a = addrLines(t);
+  var badges = [t.status, t.typeLabel].filter(Boolean);
+  if (t.convertedFrom) badges.push(t.convertedFrom === 'listing' ? 'Accepted Contract · from Listing' : 'Converted from ' + (TYPE_LABEL[t.convertedFrom] || t.convertedFrom));
+  return '<section class="tcp-sheet"><div class="tcp-brand">ENESMA Realty Transaction Center</div><h1>' + h(a[0]) + '</h1>' +
+    (a[1] ? '<p class="tcp-city">' + h(a[1]) + '</p>' : '') +
+    (badges.length ? '<p class="tcp-badges">' + badges.map(function (x) { return h(x); }).join(' · ') + '</p>' : '') +
+    printFieldsHtml(printFieldRows(t)) + '</section><section class="tcp-sheet tcp-next">' + printChecklistHtml(d.items) + '</section>';
+}
+function printTxn() {
+  var old = qs('#tcprint'); if (old) old.remove();
+  var node = document.createElement('div');
+  node.id = 'tcprint';
+  node.setAttribute('aria-hidden', 'true');
+  node.innerHTML = txnPrintHtml();
+  document.body.appendChild(node);
+  document.documentElement.classList.add('tcprinting');
+  document.body.classList.add('tcprinting');
+  var cleaned = false;
+  var cleanup = function () {
+    if (cleaned) return;
+    cleaned = true;
+    document.documentElement.classList.remove('tcprinting');
+    document.body.classList.remove('tcprinting');
+    if (node.parentNode) node.remove();
+    window.removeEventListener('afterprint', onAfter);
+  };
+  var onAfter = function () { setTimeout(cleanup, 200); };
+  window.addEventListener('afterprint', onAfter);
+  window.print();
+}
+function drawTxn() {
+  var d = S.txn, t = d.txn, p = t.progress, pct = p.required ? Math.round(p.approved / p.required * 100) : 0;
+  var who = txnCardFields(t);
   var open = t.status === 'Active' || t.status === 'In Escrow';
   var cr = t.cancelRequest, crPending = cr && cr.state === 'pending';
   var acts = '';
@@ -1289,6 +1560,7 @@ function drawTxn() {
   if (open && !t.readOnly && (t.type === 'listing' || t.type === 'lease_listing') && !crPending) acts += '<button class="ub" id="aConv">' + (t.type === 'listing' ? 'Accepted Contract' : 'Convert to Lease') + '</button>';
   if (open && !crPending && !t.readOnly) acts += '<button class="ub red" id="aCancel">Request Cancellation</button>';
   if (isAdmin() || canEdit()) acts += '<button class="ub" id="aStatus">Set Status</button>';
+  acts += '<button type="button" class="ub" id="aPrint">Print</button>';
   var banner = '';
   var closeAsk = t.closeRequest && t.closeRequest.state === 'pending';
   if (closeAsk) banner += '<div class="err"><b>Close Requested</b> by ' + h(t.closeRequest.requestedByName || 'the file') + ' for ' + h(fmtDate(t.closeRequest.closeDate)) + (t.closeRequest.finalPrice ? ' · final price ' + h(money(t.closeRequest.finalPrice)) : '') + '. The file stays open until an admin approves it and archives it as closed. E-Books does not see these amounts yet.' + (isAdmin() ? ' <button type="button" class="btn sm" id="aCloseOk">Approve and Archive</button> <button type="button" class="ub" id="aCloseNo">Decline Close</button>' : '') + '</div>';
@@ -1310,6 +1582,7 @@ function drawTxn() {
     if (qs('#aConv')) qs('#aConv').onclick = convertModal;
     if (qs('#aCancel')) qs('#aCancel').onclick = cancelModal;
     if (qs('#aStatus')) qs('#aStatus').onclick = statusModal;
+    if (qs('#aPrint')) qs('#aPrint').onclick = printTxn;
     if (qs('#aCloseOk')) qs('#aCloseOk').onclick = function () { var b = this; b.disabled = true; api('approveClose', { id: t.id }).then(function () { toast('Closed and archived.'); refresh(); }).catch(function (e) { b.disabled = false; toast(e.message, 1); }); };
     if (qs('#aCloseNo')) qs('#aCloseNo').onclick = function () { declineCloseModal(t); };
     drawTab();
@@ -1381,7 +1654,7 @@ function drawTab() {
     qsa('.rm', c).forEach(function (b) { b.onclick = function () { if (S.v150) return delDocModal(b.getAttribute('data-doc')); promptModal('Remove Document (Admin)', 'The file leaves the checklist but stays in the Drive archive, flagged for Enrique. Nothing is deleted. Give a reason.', 'Remove', function (txt) { return api('removeDocument', { docId: b.getAttribute('data-doc'), reason: txt }); }); }; });
     qsa('.rst', c).forEach(function (b) { b.onclick = function () { api('restoreDocument', { docId: b.getAttribute('data-doc') }).then(function () { toast('Restored.'); refresh(); }).catch(function (e) { toast(e.message, 1); }); }; });
   } else if (S.tab === 'details') {
-    var ii = partyIntake(t.intake), defs = F[t.type], secOpen = false, secTitle = '';
+    var ii = withSideCommission(partyIntake(t.intake), t.side, t.type), defs = F[t.type], secOpen = false, secTitle = '';
     c.innerHTML = '<div class="card gb dsec"><div class="kv">' + defs.map(function (f) {
       if (f.h) { var hh = (secOpen ? '</div>' : '') + '<h3 class="dh">' + h(f.h === 'Other Agent' ? oaLabel(t.type, t.side) : f.h) + '</h3><div class="kv">'; secOpen = true; return hh; }
       var v = ii[f.k];
@@ -1390,14 +1663,14 @@ function drawTab() {
       if (f.oa && !v) return '<div><span>' + h(fl) + '</span><b class="miss">Missing · required</b></div>';
       if (f.people) v = (v || []).map(function (pp) { return [pp.name, pp.phone, pp.email].filter(Boolean).join(' · '); }).join('\n');
       else if (f.radio) v = (f.radio.filter(function (o) { return o[0] === (f.k === 'side' ? t.side : v); })[0] || [])[1];
-      else if (f.t === 'date') v = fmtDate(v); else if (f.t === 'money' && v) v = money(v); else if (f.comm) v = fmtComm(v, ii[f.k + 'Type']);
+      else if (f.t === 'date') v = fmtDate(v); else if (f.t === 'money' && v) v = money(v); else if (f.comm) v = fmtComm(v, ii[f.k + 'Type'], ii);
       return '<div' + (f.w === 3 || f.people ? ' style="grid-column:1/-1"' : '') + '><span>' + h(fl) + '</span><b style="white-space:pre-line">' + (v ? h(v) : '—') + '</b></div>';
     }).join('') + (secOpen ? '</div><h3 class="dh">File</h3><div class="kv">' : '') + (ii.otherAgent && t.intake && t.intake.otherAgent ? '<div style="grid-column:1/-1"><span>' + h(oaLabel(t.type, t.side)) + ' (original entry)</span><b>' + h(t.intake.otherAgent) + '</b></div>' : '') + (ii.finalPrice ? '<div><span>Final Sales Price</span><b>' + money(ii.finalPrice) + '</b></div>' : '') + (t.closedAt ? '<div><span>Closed</span><b>' + fmtDate(t.closedAt) + '</b></div>' : '') +
       (t.retentionUntil ? '<div><span>Keep Records Until</span><b>' + fmtDate(t.retentionUntil) + '</b></div>' : '') + (S.tcApi ? '<div><span>Transaction Coordinator</span><b>' + (t.tcName ? h(t.tcName) : 'None') + '</b></div>' : '') + '<div><span>File ID</span><b>' + h(t.id) + '</b></div></div>' +
       (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub' + (tcRemoveOnly() ? ' red' : '') + '" id="editTc">' + (tcRemoveOnly() ? 'Remove TC' : t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
     if (qs('#editTc')) qs('#editTc').onclick = tcModal;
     if (qs('#editI')) qs('#editI').onclick = function () {
-      c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, partyIntake(t.intake), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
+      c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, withSideCommission(partyIntake(t.intake), t.side, t.type), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
       var f = qs('#ef'); f.setAttribute('data-side', t.side || ''); f.setAttribute('data-type', t.type); wireForm(f); qs('#ecan').onclick = drawTab;
       qsa('.f[data-oa]', f).forEach(function (el) { var x = qs('input', el); if (x && !x.value) el.classList.add('bad'); });
       f.onsubmit = function (e) { e.preventDefault(); var r = readForm(f); if (r.missing.length) { qs('#ee').innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; return; }
@@ -1785,12 +2058,13 @@ function splitModal(existingDocId) {
 }
 function convertModal() {
   var t = S.txn.txn, to = t.type === 'listing' ? 'purchase' : 'lease';
-  var pre = Object.assign({}, t.intake); pre.side = to === 'purchase' ? 'seller' : 'landlord';
+  var pre = withSideCommission(Object.assign({}, t.intake), to === 'purchase' ? 'seller' : 'landlord', t.type);
+  pre.side = to === 'purchase' ? 'seller' : 'landlord';
   var sideField = { k: 'side', l: 'We represent', r: 1, w: 3, radio: to === 'purchase' ? [['seller', 'Seller Only'], ['both', 'Both Sides (We Also Have the Buyer)']] : [['landlord', 'Landlord Only'], ['both', 'Both Sides (We Also Have the Tenant)']] };
   var m = modal('<h2>' + (to === 'purchase' ? 'Accepted Contract' : 'Convert to Lease') + '</h2><p class="sub">' + (to === 'purchase' ? 'Offer accepted? Add the escrow details. The listing information is already filled in, and the purchase checklist items are added to this file.' : 'Tenant found? Add the lease details. The listing information is already filled in, and the lease checklist items are added to this file.') + '</p><div id="ce"></div><form id="cf" novalidate>' +
     '<div class="card gb"><h3>Who We Represent</h3><div class="fgrid">' + fieldHtml(sideField, pre.side, 'c') + '</div></div>' +
     formHtml(to, pre, 'c', { side: 1 }) + '<div class="actions"><button class="btn" id="cb">' + (to === 'purchase' ? 'Save Accepted Contract' : 'Convert') + '</button></div></form>', true);
-  var f = qs('#cf', m); f.setAttribute('data-type', to); wireForm(f);
+  var f = qs('#cf', m); f.setAttribute('data-type', to); f.setAttribute('data-side', pre.side); wireForm(f);
   f.onsubmit = function (e) {
     e.preventDefault(); var r = readForm(f);
     if (r.missing.length) { qs('#ce', m).innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; m.scrollTop = 0; return; }
@@ -1850,21 +2124,55 @@ function statusModal() {
 }
 
 /* ---------------- admin: review ---------------- */
+/* Street on line 1 (with the unit when the file has one). City, state, and ZIP on line 2.
+   The review queue title is only "street, city", so the full lines come from the transaction. */
+function reviewAddrHtml(t, tag) {
+  var a = addrLines(t || {});
+  tag = tag || 'span';
+  var city = a[1] ? '<span class="rvcity">' + h(a[1]) + '</span>' : '';
+  return '<' + tag + ' class="rvaddr">' + h(a[0] || '') + '</' + tag + '>' + city;
+}
+function reviewAddrSource(row, map) {
+  var txn = row && map && map[row.txnId];
+  if (txn) return txn;
+  return { title: (row && (row.txnTitle || row.title)) || '' };
+}
+function reviewIds(rows, cancels) {
+  var ids = {}, add = function (id) { if (id) ids[id] = 1; };
+  (rows || []).forEach(function (r) { add(r.txnId); });
+  (cancels || []).forEach(function (c) { add(c.txnId); });
+  return Object.keys(ids);
+}
+function loadReviewTxns(ids) {
+  if (!ids || !ids.length) return Promise.resolve({});
+  return Promise.all(ids.map(function (id) {
+    return api('getTransaction', { id: id }).then(function (pack) {
+      return { id: id, txn: pack && pack.txn };
+    }, function (e) {
+      if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+      return { id: id, txn: null };
+    });
+  })).then(function (rows) {
+    var map = {};
+    rows.forEach(function (r) { if (r.txn) map[r.id] = r.txn; });
+    return map;
+  });
+}
 function reviewView() {
   loading('review');
+  var my = NAVSEQ;
   api('reviewQueue').then(function (d) {
+    if (my !== NAVSEQ) return;
     S.badges.review = d.items.length + d.cancellations.length;
-    if (S.batchReview && d.groups) return batchQueue(d);
+    var ids = (S.batchReview && d.groups) ? reviewIds(d.groups, d.cancellations) : reviewIds(d.items, d.cancellations);
+    return loadReviewTxns(ids).then(function (map) {
+    if (my !== NAVSEQ) return;
+    if (S.batchReview && d.groups) return batchQueue(d, map);
     var inner = '<h1>Review</h1><p class="sub">Admin only. Approve each submitted checklist item, or reject it with a note that goes back to the agent.</p>' +
-      (d.cancellations.length ? '<h2>Cancellation Requests</h2>' + d.cancellations.map(function (c) {
-        var r = c.request || {};
-        return '<div class="rb card" style="padding:18px"><div class="top"><div><b>' + h(c.title) + '</b><p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
-          (r.relist === true ? '<div class="note"><b class="gt">Back on market: yes</b> · approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: no</div>' : '') + '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="ub" href="#/t/' + h(c.txnId) + '">Open File</a><button class="btn sm cdec" data-id="' + h(c.txnId) + '" data-a="1">Approve</button><button class="btn red sm cdec" data-id="' + h(c.txnId) + '" data-a="">Deny</button></div></div></div>';
-      }).join('') : '') +
+      cancelCards(d.cancellations, map) +
       '<h2>Checklist Items Waiting (' + d.items.length + ')</h2>' +
       (d.items.length ? '<div class="gb" style="padding:4px 0">' + d.items.map(function (it) {
-        return '<div class="row" style="align-items:flex-start"><div class="n"><b>' + h(it.itemTitle) + '</b><small>' + h(it.forms) + '</small><div class="note"><a href="#/t/' + h(it.txnId) + '">' + h(it.txnTitle) + '</a> · ' + h(it.typeLabel) + ' · ' + h(it.agentName) + ' · ' + h(fmtTs(it.submittedAt)) + '</div>' +
+        return '<div class="row" style="align-items:flex-start"><div class="n"><b>' + h(it.itemTitle) + '</b><small>' + h(it.forms) + '</small><a class="rvfile" href="#/t/' + h(it.txnId) + '">' + reviewAddrHtml(reviewAddrSource(it, map), 'span') + '</a><div class="note">' + h(it.typeLabel) + ' · ' + h(it.agentName) + ' · ' + h(fmtTs(it.submittedAt)) + '</div>' +
           '<div class="docs">' + it.docs.map(function (x) { return '<button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (pages ' + h(x.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
           (it.notes || []).map(function (n) { return '<div class="note">' + (n.kind === 'rejection' ? '<span class="rt">Earlier rejection</span> ' : n.kind === 'resubmit' ? '<span class="gt">Agent resubmitted</span> ' : '') + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('') + '</div>' +
           '<div class="acts" style="flex-direction:column;align-items:stretch;min-width:240px"><textarea class="rn" placeholder="Note (required to reject)" style="min-height:60px;margin:0"></textarea><div style="display:flex;gap:8px"><button class="btn sm rv" data-item="' + h(it.itemId) + '" data-d="approve">Approve</button><button class="btn red sm rv" data-item="' + h(it.itemId) + '" data-d="reject">Reject</button></div></div></div>';
@@ -1888,7 +2196,8 @@ function reviewView() {
         };
       });
     });
-  }).catch(function (e) { failView('review', e); });
+    });
+  }).catch(function (e) { if (my !== NAVSEQ) return; failView('review', e); });
 }
 
 /* ---------------- admin: batch review (backend 1.4.4+) ----------------
@@ -1896,10 +2205,10 @@ function reviewView() {
    each approve or reject (draft only), then one Submit Review applies them all and sends ONE update email to the file's
    agent and TC. Nothing is final until Submit Review. */
 S.reviewDraft = S.reviewDraft || {};
-function cancelCards(cs) {
+function cancelCards(cs, map) {
   return cs.length ? '<h2>Cancellation Requests</h2>' + cs.map(function (c) {
     var r = c.request || {};
-    return '<div class="rb card" style="padding:18px"><div class="top"><div><b>' + h(c.title) + '</b><p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
+    return '<div class="rb card" style="padding:18px"><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(c, map), 'b') + '<p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
       (r.relist === true ? '<div class="note"><b class="gt">Back on market: yes</b> · approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: no</div>' : '') + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="ub" href="#/t/' + h(c.txnId) + '">Open File</a><button class="btn sm cdec" data-id="' + h(c.txnId) + '" data-a="1">Approve</button><button class="btn red sm cdec" data-id="' + h(c.txnId) + '" data-a="">Deny</button></div></div></div>';
   }).join('') : '';
@@ -1914,13 +2223,13 @@ function wireCancelCards() {
     };
   });
 }
-function batchQueue(d) {
+function batchQueue(d, map) {
   var inner = '<h1>Review</h1><p class="sub">Admin only. New uploads are grouped by transaction. Open one to review everything waiting on it, then submit once. The agent and TC get one email with all your decisions.</p>' +
-    cancelCards(d.cancellations) +
+    cancelCards(d.cancellations, map) +
     '<h2>Transactions Waiting (' + d.groups.length + ')</h2>' +
     (d.groups.length ? '<div class="gb" style="padding:4px 0">' + d.groups.map(function (g) {
       var dr = S.reviewDraft[g.txnId] || {}, drafted = Object.keys(dr).filter(function (k) { return dr[k] && dr[k].decision; }).length;
-      return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit"><div class="n"><b>' + h(g.txnTitle) + '</b><small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
+      return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit;align-items:flex-start"><div class="n">' + reviewAddrHtml(reviewAddrSource(g, map), 'b') + '<small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
         '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
         '<div class="acts"><span class="btn sm">Review ' + g.items.length + '</span></div></a>';
     }).join('') + '</div>' : '<div class="card gb">Nothing is waiting for review.</div>');
@@ -1928,14 +2237,18 @@ function batchQueue(d) {
 }
 function batchReviewView(txnId) {
   loading('review');
+  var my = NAVSEQ;
   api('reviewQueue').then(function (d) {
+    if (my !== NAVSEQ) return;
     S.badges.review = d.items.length + d.cancellations.length;
     var g = (d.groups || []).filter(function (x) { return x.txnId === txnId; })[0];
     if (!g) { page('review', '<p><a href="#/review">← Review</a></p><div class="card gb">Nothing is waiting for review on this transaction.</div>'); return; }
+    return loadReviewTxns([txnId]).then(function (map) {
+    if (my !== NAVSEQ) return;
     var dr = S.reviewDraft[txnId] = S.reviewDraft[txnId] || {};
     var live = {}; g.items.forEach(function (it) { live[it.itemId] = 1; });
     Object.keys(dr).forEach(function (k) { if (!live[k]) delete dr[k]; });
-    var inner = '<p style="margin:0 0 8px"><a href="#/review">← Review</a></p><div class="top"><div><h1 style="margin-bottom:2px">' + h(g.txnTitle) + '</h1><p class="sub" style="margin:0">' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + ' · <a href="#/t/' + h(txnId) + '">Open File</a></p></div></div>' +
+    var inner = '<p style="margin:0 0 8px"><a href="#/review">← Review</a></p><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(g, map), 'h1') + '<p class="sub" style="margin:0">' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + ' · <a href="#/t/' + h(txnId) + '">Open File</a></p></div></div>' +
       '<p class="sub">Mark each item Approve or Reject. These are drafts until you press <b>Submit Review</b>. Items you leave unmarked stay waiting.</p>' +
       g.items.map(function (it) {
         var x = dr[it.itemId] || {};
@@ -1988,7 +2301,8 @@ function batchReviewView(txnId) {
         }).catch(function (e) { b.disabled = false; b.textContent = 'Submit Review'; toast(e.message, 1); });
       };
     });
-  }).catch(function (e) { failView('review', e); });
+    });
+  }).catch(function (e) { if (my !== NAVSEQ) return; failView('review', e); });
 }
 
 /* ---------------- admin: users ---------------- */
@@ -2060,6 +2374,8 @@ function usersView() {
           : '<h2>Password Reset</h2><div class="ok">' + h(b.getAttribute('data-n')) + ' was signed out and emailed a code to set a new password.</div><p class="sub">The code expires in 30 minutes and works once. Nobody else ever sees their password.</p>'); usersView(); }).catch(function (e) { toast(e.message, 1); }); }; });
       qsa('.eu').forEach(function (b) { b.onclick = function () {
         var u = users.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0]; if (!u) return; var nm = splitNm(u);
+        var split0 = u.splitPct != null && u.splitPct !== '' ? String(u.splitPct) : '';
+        var cap0 = u.capAmount != null && u.capAmount !== '' ? String(u.capAmount) : '';
         var canRoles = S.tcApi && !u.owner && u.id !== S.user.id && (rolesOf(u).indexOf('admin') < 0 || S.user.owner);
         var m = modal('<h2>Edit User</h2><p class="sub">' + h(u.email || u.username) + '</p><div id="ee"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="ef" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="el" maxlength="50" required></div>' +
           '<div class="f"><label>Phone *</label><input type="tel" id="ep" inputmode="tel" placeholder="000-000-0000" required></div>' +
@@ -2068,6 +2384,8 @@ function usersView() {
           '<p class="sub" style="grid-column:1/-1;margin:0">Leave split blank to keep what is already saved. 90 / 10 is the Enrique Esparza example.</p>' +
           (canRoles ? rolePicker(rolesOf(u), !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="eb">Save</button></div>');
         qs('#ef', m).value = nm.f; qs('#el', m).value = nm.l; qs('#ep', m).value = u.phone || '';
+        if (split0) qs('#eSp', m).value = split0;
+        if (cap0) qs('#eCap', m).value = cap0;
         var dre0 = null;   // null = this backend has no DRE yet (field stays optional)
         api('getUserDres', {}).then(function (r) { dre0 = (r && r.dres && r.dres[u.id]) || ''; if (!qs('#eDre', m).value) qs('#eDre', m).value = dre0; }).catch(function () {});
         if (canRoles) wireRolePicker(m);
@@ -2087,7 +2405,7 @@ function usersView() {
           api('updateUser', body).then(function (r) {
             return dre0 !== null && dre !== dre0 ? saveDre(u.id, dre).then(function () { return r; }) : r;
           }).then(function (r) {
-            if (spRaw === '') return r;
+            if (spRaw === '' || (spRaw === split0 && capRaw === cap0 && qs('#eCapN', m).value.trim() === '')) return r;
             return api('setAgentSplit', { userId: u.id, splitPct: spRaw, capAmount: capRaw, capNote: qs('#eCapN', m).value.trim() }).then(function () { return r; }, function (e) {
               if (/unknown action/i.test(e.message || '')) return r;
               throw e;

@@ -251,9 +251,9 @@ function checklistTemplate_(type, side) {
 /** Intake field definitions (server-side validation; the frontend renders the same keys). */
 var INTAKE_REQUIRED = {
   listing: ['address', 'city', 'zip', 'listingDate', 'expirationDate', 'listPrice', 'sellers', 'listingCommission'],
-  purchase: ['address', 'city', 'zip', 'side', 'contractDate', 'estCloseDate', 'purchasePrice', 'emdAmount', 'buyers', 'sellers', 'otherAgentName', 'otherAgentBrokerage', 'escrowCompany', 'commission'],
+  purchase: ['address', 'city', 'zip', 'side', 'contractDate', 'estCloseDate', 'purchasePrice', 'emdAmount', 'buyers', 'sellers', 'otherAgentName', 'otherAgentBrokerage', 'escrowCompany'],
   lease_listing: ['address', 'city', 'zip', 'listingDate', 'expirationDate', 'monthlyRent', 'landlords', 'listingCommission'],
-  lease: ['address', 'city', 'zip', 'side', 'leaseStart', 'monthlyRent', 'landlords', 'tenants', 'otherAgentName', 'otherAgentBrokerage', 'commission'],
+  lease: ['address', 'city', 'zip', 'side', 'leaseStart', 'monthlyRent', 'landlords', 'tenants', 'otherAgentName', 'otherAgentBrokerage'],
   referral: ['clientName', 'referredTo', 'referralFee', 'location']
 };
 
@@ -274,6 +274,7 @@ var DB = { users: [], txns: [], items: [], docs: [], notes: [], audit: [], sessi
 DB.users.push({ id: 'U1', username: 'admin@demo.test', pw: 'demo', name: 'Enrique Esparza', firstName: 'Enrique', lastName: 'Esparza', email: 'admin@demo.test', phone: '', dre: '01926362', role: 'admin', owner: true, active: true, mustChange: false, lastLogin: daysAgo(1), locked: false });
 DB.users.push({ id: 'U2', username: 'agent@demo.test', pw: 'demo', name: 'Alex Rivera', firstName: 'Alex', lastName: 'Rivera', email: 'agent@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: daysAgo(2), locked: false });
 DB.users.push({ id: 'U3', username: 'sample@demo.test', pw: '', name: 'Sample Agent', firstName: 'Sample', lastName: 'Agent', email: 'sample@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: true, lastLogin: '', locked: false });
+DB.users.push({ id: 'U4', username: 'nosplit@demo.test', pw: 'demo', name: 'Casey Blank', firstName: 'Casey', lastName: 'Blank', email: 'nosplit@demo.test', phone: '951-555-0199', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: '', locked: false });
 
 function user(id) { return DB.users.filter(function (u) { return u.id === id; })[0]; }
 function mName(v, label) { var s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim(); if (!s) Fail(label + ' is required.'); if (s.length > 50) Fail(label + ' must be 50 characters or fewer.'); return s; }
@@ -337,7 +338,15 @@ function validSide(type, side) {
   return type === 'listing' ? 'seller' : type === 'lease_listing' ? 'landlord' : 'referral';
 }
 function requireIntake(type, intake) {
-  var miss = INTAKE_REQUIRED[type].filter(function (k) { var v = intake[k]; return Array.isArray(v) ? !v.length : !String(v || '').trim(); });
+  var keys = INTAKE_REQUIRED[type].slice();
+  if (type === 'purchase' || type === 'lease') {
+    var side = intake.side;
+    if (side === 'buyer' || side === 'tenant') keys.push('buyerBrokerComp');
+    else if (side === 'both') { keys.push('listingCommission'); keys.push('buyerBrokerComp'); }
+    else keys.push('listingCommission');
+    keys.push('commission');
+  }
+  var miss = keys.filter(function (k) { var v = intake[k]; return Array.isArray(v) ? !v.length : !String(v || '').trim(); });
   if (miss.length) Fail('Please complete: ' + miss.join(', '), 'INTAKE');
 }
 function mkTxn(type, intake, agentId, extra) {
@@ -354,38 +363,39 @@ function addDoc(t, item, name, by, status, extra) {
 function seedApprove(t, n, by) { itemsOf(t.id).filter(function (i) { return i.active && i.req; }).slice(0, n).forEach(function (i) { addDoc(t, i, i.title + '.pdf', by, 'Approved'); }); }
 function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
 (function seed() {
-  var a = mkTxn('listing', { address: '1420 Vista Del Mar', city: 'Riverside', zip: '92506', propertyType: 'Single Family', listingDate: day(-20), expirationDate: day(160), listPrice: '849000', sellers: [P('Maria Lopez', '951-555-0101')], listingCommission: '2.5', listingCommissionType: 'percent', mlsNumber: 'IV26100001' }, 'U2');
+  var a = mkTxn('listing', { address: '1420 Vista Del Mar', unit: '2', city: 'Riverside', state: 'CA', zip: '92506', propertyType: 'Single Family', listingDate: day(-20), expirationDate: day(160), listPrice: '849000', sellers: [P('Maria Lopez', '951-555-0101')], listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2', buyerBrokerCompType: 'percent', mlsNumber: 'IV26100001' }, 'U2');
   seedApprove(a, 6, 'U2');
   var it = itemsOf(a.id); addDoc(a, it[6], 'Seller questionnaire signed.pdf', 'U2', 'Pending');
   var rj = it[7]; var rd = addDoc(a, rj, 'Disclosure.pdf', 'U2', 'Rejected'); rd.reviewNote = 'Page 3 is missing the seller initials.'; recompute(rj); rj.reviewNote = rd.reviewNote;
   DB.notes.push({ id: nid('N'), txnId: a.id, itemId: rj.id, userId: 'U1', kind: 'rejection', text: 'Page 3 is missing the seller initials.', createdAt: daysAgo(1) });
   addDoc(a, null, 'Listing packet (full).pdf', 'U2', '', { kind: 'packet', pages: 14 });
-  var b = mkTxn('purchase', { address: '88 Canyon Crest Dr', city: 'Corona', zip: '92882', side: 'buyer', contractDate: day(-12), estCloseDate: day(18), purchasePrice: '615000', buyers: [P('James & Ana Rivera')], sellers: [P('Owner of record')], escrowCompany: 'Inland Escrow', escrowNumber: 'IE-44821', commission: '2.5', commissionType: 'percent' }, 'U2');
+  var b = mkTxn('purchase', { address: '88 Canyon Crest Dr', unit: '5', city: 'Corona', state: 'CA', zip: '92882', side: 'buyer', contractDate: day(-12), estCloseDate: day(18), purchasePrice: '615000', emdAmount: '10000', buyers: [P('James & Ana Rivera')], sellers: [P('Owner of record')], otherAgentName: 'Dana Cho', otherAgentBrokerage: 'Corona Homes', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-44821', commission: '2.5', commissionType: 'percent' }, 'U2');
   seedApprove(b, 9, 'U2'); addDoc(b, itemsOf(b.id)[9], 'Inspection report.pdf', 'U2', 'Pending');
-  var c = mkTxn('purchase', { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', side: 'seller', contractDate: day(-50), estCloseDate: day(-20), purchasePrice: '730000', finalPrice: '725000', buyers: [P('K. Nguyen')], sellers: [P('Robert Hall')], escrowCompany: 'Inland Escrow', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-20), retentionUntil: addYears(day(-20), 7) });
+  var c = mkTxn('purchase', { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', side: 'seller', contractDate: day(-50), estCloseDate: day(-20), purchasePrice: '730000', finalPrice: '725000', emdAmount: '15000', buyers: [P('K. Nguyen')], sellers: [P('Robert Hall')], otherAgentName: 'Sam Ortiz', otherAgentBrokerage: 'Mission Realty', escrowCompany: 'Inland Escrow', listingCommission: '2.5', listingCommissionType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-20), retentionUntil: addYears(day(-20), 7) });
   seedApprove(c, 40, 'U1');
-  var d = mkTxn('purchase', { address: '9 Orchard Ln', city: 'Fontana', zip: '92335', side: 'both', contractDate: day(-140), estCloseDate: day(-110), purchasePrice: '540000', finalPrice: '540000', buyers: [P('L. Chen')], sellers: [P('S. Patel')], escrowCompany: 'First Escrow', commission: '5', commissionType: 'percent' }, 'U2', { status: 'Closed', closedAt: day(-110), retentionUntil: addYears(day(-110), 7) });
+  var d = mkTxn('purchase', { address: '9 Orchard Ln', city: 'Fontana', zip: '92335', side: 'both', contractDate: day(-140), estCloseDate: day(-110), purchasePrice: '540000', finalPrice: '540000', emdAmount: '8000', buyers: [P('L. Chen')], sellers: [P('S. Patel')], otherAgentName: 'Riley Chen', otherAgentBrokerage: 'Orchard Realty', escrowCompany: 'First Escrow', listingCommission: '2.5', listingCommissionType: 'percent', buyerBrokerComp: '2.5', buyerBrokerCompType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U2', { status: 'Closed', closedAt: day(-110), retentionUntil: addYears(day(-110), 7) });
   seedApprove(d, 40, 'U2');
-  var e = mkTxn('purchase', { address: '510 Lemon St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-260), estCloseDate: day(-230), purchasePrice: '480000', finalPrice: '475000', buyers: [P('D. Morales')], sellers: [P('T. King')], escrowCompany: 'Inland Escrow', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-230), retentionUntil: addYears(day(-230), 7) });
+  var e = mkTxn('purchase', { address: '510 Lemon St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-260), estCloseDate: day(-230), purchasePrice: '480000', finalPrice: '475000', emdAmount: '5000', buyers: [P('D. Morales')], sellers: [P('T. King')], otherAgentName: 'Alex Kim', otherAgentBrokerage: 'Lemon Realty', escrowCompany: 'Inland Escrow', buyerBrokerComp: '2.5', buyerBrokerCompType: 'percent', commission: '2.5', commissionType: 'percent' }, 'U1', { status: 'Closed', closedAt: day(-230), retentionUntil: addYears(day(-230), 7) });
   seedApprove(e, 40, 'U1');
   var f = mkTxn('lease_listing', { address: '77 Magnolia Ave #4', city: 'Riverside', zip: '92506', listingDate: day(-8), expirationDate: day(80), monthlyRent: '2400', landlords: [P('Westside Holdings LLC')], listingCommission: '2400', listingCommissionType: 'amount' }, 'U2');
   seedApprove(f, 2, 'U2');
-  var g = mkTxn('lease', { address: '12 Arlington Ave', city: 'Riverside', zip: '92503', side: 'landlord', leaseStart: day(-30), monthlyRent: '2900', landlords: [P('A. Gomez')], tenants: [P('M. Brooks')], commission: '2900', commissionType: 'amount' }, 'U1', { status: 'Closed', closedAt: day(-30), retentionUntil: addYears(day(-30), 7) });
+  var g = mkTxn('lease', { address: '12 Arlington Ave', city: 'Riverside', zip: '92503', side: 'landlord', leaseStart: day(-30), monthlyRent: '2900', landlords: [P('A. Gomez')], tenants: [P('M. Brooks')], otherAgentName: 'Jordan Hale', otherAgentBrokerage: 'Arlington Leasing', listingCommission: '2900', listingCommissionType: 'amount', commission: '2900', commissionType: 'amount' }, 'U1', { status: 'Closed', closedAt: day(-30), retentionUntil: addYears(day(-30), 7) });
   seedApprove(g, 40, 'U1');
   var hh = mkTxn('referral', { clientName: 'Paula Diaz', referredTo: 'Agent in Phoenix, AZ', referralFee: '25%', location: 'Phoenix, AZ', expectedClose: day(45) }, 'U2');
   var i2 = mkTxn('listing', { address: '450 Palm Dr', city: 'Moreno Valley', zip: '92553', listingDate: day(-200), expirationDate: day(-20), listPrice: '520000', sellers: [P('Grace Kim')], listingCommission: '2.5', listingCommissionType: 'percent' }, 'U1', { status: 'Expired Contract', retentionUntil: addYears(day(-20), 7) });
   seedApprove(i2, 5, 'U1');
-  var j = mkTxn('purchase', { address: '2205 Sunset Ridge', city: 'Norco', zip: '92860', side: 'seller', contractDate: day(-6), estCloseDate: day(24), purchasePrice: '1150000', buyers: [P('B. Allen')], sellers: [P('C. Ortiz')], escrowCompany: 'First Escrow', commission: '2', commissionType: 'percent' }, 'U2', { convertedFrom: 'listing' });
+  var j = mkTxn('purchase', { address: '2205 Sunset Ridge', city: 'Norco', zip: '92860', side: 'seller', contractDate: day(-6), estCloseDate: day(24), purchasePrice: '1150000', emdAmount: '20000', buyers: [P('B. Allen')], sellers: [P('C. Ortiz')], otherAgentName: 'Morgan Blake', otherAgentBrokerage: 'Sunset Realty', escrowCompany: 'First Escrow', listingCommission: '2', listingCommissionType: 'percent', commission: '2', commissionType: 'percent' }, 'U2', { convertedFrom: 'listing' });
   seedApprove(j, 12, 'U2');
   var ci = itemsOf(j.id).filter(function (x) { return x.cancel && x.active; })[0]; addDoc(j, ci, 'Cancellation of Contract signed.pdf', 'U2', 'Pending');
   j.cancelRequest = { state: 'pending', requestedAt: daysAgo(0), requestedBy: 'U2', requestedByName: 'Zina (sample agent)', reason: 'Buyer could not qualify for the loan.', relist: true };
+  mkTxn('purchase', { address: '15 Blank St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-3), estCloseDate: day(21), purchasePrice: '400000', emdAmount: '5000', buyers: [P('Casey Client')], sellers: [P('Seller of record')], otherAgentName: 'Pat Lee', otherAgentBrokerage: 'Other Co', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-15', commission: '2.5', commissionType: 'percent' }, 'U4');
   DB.txns.forEach(function (t, k) { t.updatedAt = daysAgo(k); audit(t.id, (user(t.agentId) || {}).username, 'transaction_created'); });
 })();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -420,7 +430,7 @@ A.changePassword = function (b, u) {
   Object.keys(DB.sessions).forEach(function (t) { if (DB.sessions[t] === u.id) delete DB.sessions[t]; }); // sign out everywhere
   var tok = nid('S') + nid('S'); DB.sessions[tok] = u.id; return { user: pub(u), token: tok };
 };
-A.listUsers = function (b, u) { needAdmin(u); return DB.users.map(function (x) { return { id: x.id, username: x.username, name: x.name, firstName: x.firstName || '', lastName: x.lastName || '', email: x.email, phone: x.phone, role: x.role, owner: !!x.owner, active: x.active, mustChange: x.mustChange, lastLogin: x.lastLogin, locked: x.locked }; }); };
+A.listUsers = function (b, u) { needAdmin(u); return DB.users.map(function (x) { var p = (EBD.agents && EBD.agents[x.id]) || {}; return { id: x.id, username: x.username, name: x.name, firstName: x.firstName || '', lastName: x.lastName || '', email: x.email, phone: x.phone, role: x.role, owner: !!x.owner, active: x.active, mustChange: x.mustChange, lastLogin: x.lastLogin, locked: x.locked, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount }; }); };
 A.createUser = function (b, u) {
   needAdmin(u); var em = String(b.email || b.username || '').trim().toLowerCase();
   var fn = mName(b.firstName, 'First name'), ln = mName(b.lastName, 'Last name');
@@ -535,8 +545,20 @@ A.reviewQueue = function (b, u) {
       submittedAt: docs.reduce(function (m, d) { return d.uploadedAt > m ? d.uploadedAt : m; }, ''), docs: docs.map(function (d) { return { id: d.id, name: d.name, status: d.status, uploadedAt: d.uploadedAt, pageRange: d.pageRange, size: d.size }; }),
       notes: DB.notes.filter(function (n) { return n.itemId === i.id; }).slice(-5).map(function (n) { return { kind: n.kind, text: n.text, by: (user(n.userId) || {}).name, createdAt: n.createdAt }; }) };
   });
+  var byTxn = {}, groups = [];
+  items.forEach(function (it) {
+    var g = byTxn[it.txnId];
+    if (!g) {
+      var t = txn(it.txnId);
+      g = { txnId: it.txnId, txnTitle: it.txnTitle, typeLabel: it.typeLabel, agentName: it.agentName, tcName: t && t.tcId ? ((user(t.tcId) || {}).name || '') : '', newest: it.submittedAt || '', items: [] };
+      byTxn[it.txnId] = g; groups.push(g);
+    }
+    if ((it.submittedAt || '') > g.newest) g.newest = it.submittedAt;
+    g.items.push(it);
+  });
+  groups.sort(function (a, c) { return String(c.newest).localeCompare(String(a.newest)); });
   var cancels = DB.txns.filter(function (t) { return t.cancelRequest && t.cancelRequest.state === 'pending'; }).map(function (t) { return { txnId: t.id, title: title(t), typeLabel: TYPE_LABELS[t.type], side: t.side, agentName: (user(t.agentId) || {}).name, request: t.cancelRequest }; });
-  return { items: items, cancellations: cancels };
+  return { items: items, groups: groups, cancellations: cancels };
 };
 A.reviewItem = function (b, u) {
   needAdmin(u); var i = DB.items.filter(function (x) { return x.id === b.itemId; })[0]; if (!i) Fail('Item not found.');
@@ -689,7 +711,8 @@ function ebLive() { return EBD.entries.filter(function (e) { return !e.deleted; 
 function ebNum(v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/[$,\s]/g, '')); return isNaN(n) ? NaN : Math.round(n * 100) / 100; }
 function ebN0(v) { var n = parseFloat(String(v || '').replace(/[$,%\s]/g, '')); return isNaN(n) ? 0 : n; }
 function ebGrossM(t) {
-  var i = t.intake || {}, base = ebN0(i.purchasePrice) || ebN0(i.listPrice) || ebN0(i.monthlyRent), tot = 0;
+  if (window.TCCda && window.TCCda.headerFromTxn) return window.TCCda.grossOf(window.TCCda.headerFromTxn(t));
+  var i = t.intake || {}, base = ebN0(i.finalPrice) || ebN0(i.purchasePrice) || ebN0(i.listPrice) || ebN0(i.monthlyRent), tot = 0;
   ['commission', 'listingCommission', 'buyerBrokerComp'].some(function (k) { if (i[k] === undefined || i[k] === '') return false; var v = ebN0(i[k]); tot = i[k + 'Type'] === 'amount' ? v : base * v / 100; return true; });
   return Math.round(tot * 100) / 100;
 }
@@ -839,16 +862,38 @@ function cdaPayeeIds(t, rec) {
   return Object.keys(ids);
 }
 function cdaAgents() { return cdaAgentBrief(); }
-function cdaPack(t) {
-  var M = window.TCCda, header = M.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' }));
+function cdaSplitNum(v) { if (v === '' || v == null) return null; var n = Number(v); return isFinite(n) ? n : null; }
+function cdaApplyHeader(header, ov) {
+  if (!ov) return header;
+  var out = Object.assign({}, header, { overrides: ov });
+  ['address', 'street', 'city', 'state', 'zip', 'price', 'commission', 'commissionType', 'totalGross', 'escrowNumber', 'escrowCompany', 'escrowOfficer', 'escrowEmail', 'agentName', 'side', 'date'].forEach(function (k) {
+    if (ov[k] !== undefined && ov[k] !== null && ov[k] !== '') out[k] = ov[k];
+  });
+  return out;
+}
+function cdaPack(t, u) {
+  var M = window.TCCda, base = M.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' }));
   var rec = DB.cda[t.id] || {};
+  var ov = (rec.cda && rec.cda.overrides) || null;
+  var header = cdaApplyHeader(base, ov);
   var details = {}, fileAgent = null;
   cdaPayeeIds(t, rec).forEach(function (id) { var d = cdaAgentDetails(id); if (d) { details[id] = d; if (id === t.agentId) fileAgent = d; } });
   var ag = fileAgent || cdaAgentDetails(t.agentId);
-  return { cda: rec.cda || null, executed: rec.executed || null, versions: rec.versions || [], header: header, suggested: M.fallbackSuggest(header, ag, M.ADMIN_FEE).lines, adminFee: M.ADMIN_FEE, agents: cdaAgentBrief(), agentDetails: details, fileAgent: fileAgent, escrowCheck: rec.escrowCheck || null, lineKinds: M.KINDS, eBooksKinds: M.EBOOKS_KINDS };
+  var fee = ov && cdaSplitNum(ov.adminFee) != null ? ov.adminFee : M.ADMIN_FEE;
+  if (ov && cdaSplitNum(ov.splitPct) != null) ag = Object.assign({}, ag || { id: t.agentId, name: header.agentName || '' }, { splitPct: Number(ov.splitPct), splitSource: 'override' });
+  var sug = M.fallbackSuggest(header, ag, fee);
+  var missing = sug.split == null;
+  return {
+    cda: rec.cda || null, executed: rec.executed || null, versions: rec.versions || [], header: header, suggested: sug.lines, adminFee: fee,
+    agents: cdaAgentBrief(), agentDetails: details, fileAgent: fileAgent, escrowCheck: rec.escrowCheck || null, lineKinds: M.KINDS, eBooksKinds: M.EBOOKS_KINDS,
+    splitMissing: missing, splitSource: missing ? 'missing' : (ag && ag.splitSource === 'override' ? 'override' : (sug.source || 'profile')),
+    agentSplitPct: missing ? null : sug.split,
+    capAmount: ov && ov.capAmount !== undefined && ov.capAmount !== null && ov.capAmount !== '' ? ov.capAmount : (ag && ag.capAmount !== undefined && ag.capAmount !== null ? ag.capAmount : ''),
+    overrides: ov, canOverride: !!(u && u.role === 'admin')
+  };
 }
 function cdaTxn(b, u) { return access(u, b.txnId); }
-A.cdaGet = function (b, u) { return cdaPack(cdaTxn(b, u)); };
+A.cdaGet = function (b, u) { return cdaPack(cdaTxn(b, u), u); };
 A.cdaLookupAgent = function (b, u) {
   var t = cdaTxn(b, u);
   var id = String(b.userId || b.agentId || '');
@@ -863,14 +908,27 @@ A.cdaLookupAgent = function (b, u) {
 A.cdaSaveDraft = function (b, u) {
   var t = cdaTxn(b, u), rec = DB.cda[t.id] = DB.cda[t.id] || { versions: [] };
   if (rec.cda && (rec.cda.status === 'sent' || rec.cda.status === 'executed')) Fail('This CDA is out for signature or already signed. Choose Revise CDA first.', 'CONFLICT');
-  var header = cdaPack(t).header, version = rec.cda ? rec.cda.version : 1;
-  rec.cda = { txnId: t.id, version: version || 1, status: 'draft', lines: window.TCCda.ensureSkeleton(b.lines || [], header, window.TCCda.ADMIN_FEE), envelopeId: '', reason: (rec.cda && rec.cda.reason) || '', updatedAt: now(), header: header };
+  if (b.overrides != null && !(u && u.role === 'admin')) Fail('Only an admin can override a CDA.', 'FORBIDDEN');
+  var base = window.TCCda.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' }));
+  var ov = b.overrides != null ? b.overrides : ((rec.cda && rec.cda.overrides) || null);
+  var header = cdaApplyHeader(base, ov);
+  var fee = ov && cdaSplitNum(ov.adminFee) != null ? ov.adminFee : window.TCCda.ADMIN_FEE;
+  var version = rec.cda ? rec.cda.version : 1;
+  rec.cda = { txnId: t.id, version: version || 1, status: 'draft', lines: window.TCCda.ensureSkeleton(b.lines || [], header, fee), envelopeId: '', reason: (rec.cda && rec.cda.reason) || '', updatedAt: now(), header: header };
+  if (ov) rec.cda.overrides = ov;
   return { cda: rec.cda };
 };
 A.cdaMarkSent = function (b, u) {
   var t = cdaTxn(b, u), rec = DB.cda[t.id];
   if (!rec || !rec.cda || rec.cda.status !== 'draft') Fail(rec && rec.cda && rec.cda.status === 'sent' ? 'This CDA is already out for signature. Revise it to send again.' : 'Save a draft before sending.', rec && rec.cda && rec.cda.status === 'sent' ? 'CONFLICT' : 'ERR');
-  var diff = window.TCCda.round2(window.TCCda.sumLines(rec.cda.lines) - window.TCCda.grossOf(rec.cda.header || cdaPack(t).header));
+  if (b.overrides != null && !(u && u.role === 'admin')) Fail('Only an admin can override a CDA.', 'FORBIDDEN');
+  if (b.overrides != null) {
+    rec.cda.overrides = b.overrides;
+    rec.cda.header = cdaApplyHeader(window.TCCda.headerFromTxn(Object.assign({}, t, { agentName: (user(t.agentId) || {}).name || '' })), b.overrides);
+  }
+  var ov = rec.cda.overrides || {}, profile = cdaAgentDetails(t.agentId);
+  if (cdaSplitNum(ov.splitPct) == null && cdaSplitNum(profile && profile.splitPct) == null) Fail('Split is missing for this agent.', 'SPLIT_MISSING');
+  var diff = window.TCCda.round2(window.TCCda.sumLines(rec.cda.lines) - window.TCCda.grossOf(rec.cda.header || cdaPack(t, u).header));
   if (diff !== 0 && !b.allowMismatch) Fail('The lines do not add up to total gross.', 'MISMATCH');
   if (!b.envelopeId) Fail('Missing envelope.');
   rec.cda.status = 'sent'; rec.cda.envelopeId = String(b.envelopeId); rec.cda.updatedAt = now();
@@ -881,7 +939,9 @@ A.cdaRevise = function (b, u) {
   var reason = String(b.reason || '').trim(); if (!reason) Fail('Enter a reason.');
   rec.versions = rec.versions || [];
   rec.versions.push({ version: rec.cda.version, status: rec.cda.status === 'executed' || rec.cda.status === 'sent' ? (rec.cda.status === 'executed' ? 'superseded' : 'void') : rec.cda.status, at: now(), reason: reason });
+  var prevOv = rec.cda.overrides;
   rec.cda = { txnId: t.id, version: (rec.cda.version || 1) + 1, status: 'draft', lines: rec.cda.lines, envelopeId: '', reason: reason, updatedAt: now(), header: rec.cda.header };
+  if (prevOv) rec.cda.overrides = prevOv;
   return { cda: rec.cda };
 };
 function cdaQueue(t, lines) {
@@ -1330,7 +1390,7 @@ function msgApi(u) {
       if (!to || to.indexOf(',') >= 0 || to.indexOf(';') >= 0) Fail('Each email goes to one person.');
       if (DB.msg.failTo && DB.msg.failTo[to]) Fail(DB.msg.failTo[to], 'UPSTREAM');
       DB.msg.sent = DB.msg.sent || [];
-      DB.msg.sent.push({ to: to, cc: '', bcc: '' });
+      DB.msg.sent.push({ to: to, cc: '', bcc: '', subject: mail.subject || '', imageUrl: mail.imageUrl || '', imageAlt: mail.imageAlt || '', text: mail.text || '' });
       return { id: 'EM' + nid('') };
     }
   });
@@ -1355,14 +1415,20 @@ if (window.TCCampServer) {
     badEmail: function (c) {
       return !!(c && c.emailBad && (!c.emailBadAddress || String(c.emailBadAddress).trim().toLowerCase() === String(c.email || '').trim().toLowerCase()));
     },
-    sendEmail: function (actor, client, subject, body) {
-      return msgApi(actor).msgSendEmail({ clientId: client.id, subject: subject, body: body, confirmed: true }, actor);
+    sendEmail: function (actor, client, subject, body, imageUrl, imageAlt) {
+      return msgApi(actor).msgSendEmail({ clientId: client.id, subject: subject, body: body, confirmed: true, imageUrl: imageUrl || '', imageAlt: imageAlt || '' }, actor);
+    },
+    sendTest: function (actor, to, subject, body, imageUrl, imageAlt) {
+      var st = msgStore();
+      st.sent = st.sent || [];
+      st.sent.push({ to: to, cc: '', bcc: '', subject: subject, imageUrl: imageUrl || '', imageAlt: imageAlt || '', text: body, test: true });
+      return { id: 'TEST' };
     },
     addNote: function (actor, client, text) {
       DB.crmNotes.push({ id: nid('CN'), clientId: client.id, userId: actor.id, text: text, createdAt: now(), deleted: false });
     }
   });
-  ['crmCampaignBoot', 'crmCampaignGet', 'crmCampaignSave', 'crmCampaignDelete', 'crmCampaignPause', 'crmCampaignCopy', 'crmCampaignEnroll', 'crmCampaignMembers', 'crmCampaignTick', 'crmCampaignApprove'].forEach(function (name) {
+  ['crmCampaignBoot', 'crmCampaignGet', 'crmCampaignSave', 'crmCampaignDelete', 'crmCampaignPause', 'crmCampaignCopy', 'crmCampaignEnroll', 'crmCampaignMembers', 'crmCampaignTick', 'crmCampaignApprove', 'crmCampaignSendTest'].forEach(function (name) {
     A[name] = function (b, u) { crmGate(u); return window.TCCampApi[name](b, u); };
   });
 }

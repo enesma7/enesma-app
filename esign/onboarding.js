@@ -28,6 +28,11 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
     function roleLabel(r) { var m = ROLES.filter(function (x) { return x[0] === r; })[0]; return m ? m[1] : 'Agent'; }
     function pill(st, test) { return [h('span', { class: 'obp obp-' + st }, STATUS[st] || st), test ? h('span', { class: 'obp obp-test' }, 'TEST') : null]; }
     function money(n) { n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+    function adminNow() { return !!(A.isAdmin && A.isAdmin()); }
+    function planText(f) {
+      if (!adminNow() || !f || f.staff) return '';
+      return (f.planMode === 'manual' ? 'Manual ' : 'Standard ') + f.splitPct + '/' + (100 - Number(f.splitPct)) + ' · cap ' + money(f.capEffective || f.capBase);
+    }
     function fld(label, input) { return h('div', { class: 'f' }, h('label', null, label), input); }
     function inp(v, attrs) { return h('input', Object.assign({ type: 'text', value: v == null ? '' : v }, attrs || {})); }
     var SUFFIXES = ['', 'Jr', 'Sr', 'II', 'III', 'IV'];
@@ -62,11 +67,12 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       ob('obList').then(function (d) {
         A.clear($app);
         var test = d.files.filter(function (f) { return f.isTest; });
-        var rows = d.files.length ? h('div', { class: 'ob-wrap obt-wrap' }, h('table', { class: 'ob-table obt' }, h('thead', null, h('tr', null, ['Name', 'Role', 'Status', 'Plan', 'Started', 'Updated', ''].map(function (x) { return h('th', null, x); }))),
+        var heads = ['Name', 'Role', 'Status'].concat(adminNow() ? ['Plan'] : [], ['Started', 'Updated', '']);
+        var rows = d.files.length ? h('div', { class: 'ob-wrap obt-wrap' }, h('table', { class: 'ob-table obt' }, h('thead', null, h('tr', null, heads.map(function (x) { return h('th', null, x); }))),
           h('tbody', null, d.files.map(function (f) {
             return h('tr', { onclick: function () { A.go('#/onboarding/' + f.id); }, tabindex: 0, onkeydown: function (e) { if (e.key === 'Enter') A.go('#/onboarding/' + f.id); } },
               h('td', { 'data-l': 'Name' }, h('div', null, h('b', null, tileName(f)), h('div', { class: 'm' }, f.email))), h('td', { 'data-l': 'Role' }, f.roleLabel || roleLabel(f.role)), h('td', { 'data-l': 'Status' }, pill(f.status, f.isTest)),
-              h('td', { 'data-l': 'Plan' }, f.staff ? '' : (f.planMode === 'manual' ? 'Manual ' : 'Standard ') + f.splitPct + '/' + (100 - Number(f.splitPct)) + ' · cap ' + money(f.capEffective || f.capBase)),
+              adminNow() ? h('td', { 'data-l': 'Plan' }, planText(f)) : null,
               h('td', { 'data-l': 'Started' }, A.fmt(f.createdAt, false)), h('td', { 'data-l': 'Updated' }, A.fmt(f.updatedAt, false)),
               h('td', { 'data-l': '', class: 'obt-act', onclick: function (e) { e.stopPropagation(); } }, resendBtn(f, 'btn plain sm')));
           })))) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'None yet')));
@@ -133,8 +139,9 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       function drawLook() { clear(look); if (dreOk(T.dre.value)) look.appendChild(dreLink(T.dre.value, 'DRE License Lookup')); }
       T.dre.oninput = drawLook; drawLook();
       T.verified = h('input', { type: 'checkbox', checked: !!f.licenseVerifiedAt, disabled: locked });
-      T.split = inp(f.splitPct != null && f.splitPct !== '' ? f.splitPct : 80, { type: 'number', min: 1, max: 100, step: '0.5', disabled: locked });
-      T.cap = inp(f.capBase != null && f.capBase !== '' ? f.capBase : 10000, { type: 'number', min: 0, step: 50, disabled: locked });
+      var showSplit = adminNow();
+      T.split = showSplit ? inp(f.splitPct != null && f.splitPct !== '' ? f.splitPct : 80, { type: 'number', min: 1, max: 100, step: '0.5', disabled: locked }) : null;
+      T.cap = showSplit ? inp(f.capBase != null && f.capBase !== '' ? f.capBase : 10000, { type: 'number', min: 0, step: 50, disabled: locked }) : null;
       T.team = teamSelect(d.teams, d.agents, f.teamId, locked);
       T.eff = inp(f.effectiveDate || today(), { type: 'date', disabled: locked });
       T.ref = h('select', { disabled: locked }, h('option', { value: '' }, 'None'), (d.agents || []).filter(function (a) { return a.id !== f.userId; }).map(function (a) { return h('option', { value: a.id, selected: a.id === f.referredById }, a.name); }));
@@ -144,22 +151,24 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       T.ref.onchange = function () { tiers.classList.toggle('hidden', !T.ref.value); };
       T.notes = h('textarea', { rows: 3, maxlength: 2000}); T.notes.value = f.brokerNotes || '';
       T.values = function () {
-        return { dre: T.dre.value.replace(/[\s-]/g, ''), licenseVerified: T.verified.checked, splitPct: T.split.value, capBase: T.cap.value, teamId: T.team.dataset.v || '', effectiveDate: T.eff.value,
+        var v = { dre: T.dre.value.replace(/[\s-]/g, ''), licenseVerified: T.verified.checked, teamId: T.team.dataset.v || '', effectiveDate: T.eff.value,
           referredById: T.ref.value, referralTier: T.ref.value ? (T.t750.checked ? '750' : T.t1500.checked ? '1500' : '') : '', brokerNotes: T.notes.value };
+        if (showSplit) { v.splitPct = T.split.value; v.capBase = T.cap.value; }
+        return v;
       };
       T.check = function (test) {
         var v = T.values();
         if (!dreOk(v.dre)) return 'The DRE license # is 8 digits (leading zeros included).';
         if (!test && !v.licenseVerified) return 'Look up the license on the DRE public lookup and check “Verified”.';
-        if (!(Number(v.splitPct) > 0 && Number(v.splitPct) <= 100)) return 'Agent split is a percent from 1 to 100.';
-        if (v.capBase === '' || Number(v.capBase) < 0) return 'Enter the annual cap.';
+        if (showSplit && !(Number(v.splitPct) > 0 && Number(v.splitPct) <= 100)) return 'Agent split is a percent from 1 to 100.';
+        if (showSplit && (v.capBase === '' || Number(v.capBase) < 0)) return 'Enter the annual cap.';
         if (!v.effectiveDate) return 'Choose the effective date.';
         return '';
       };
       T.dom = [
         h('div', { class: 'obdre-box' }, fld('Agent DRE license #', T.dre),
           h('div', { class: 'obdre-row' }, look, h('label', { class: 'check' }, T.verified, h('span', null, 'Verified')))),
-        h('div', { class: 'row2' }, fld('Agent split %', T.split), fld('Annual cap ($)', T.cap)),
+        showSplit ? h('div', { class: 'row2' }, fld('Agent split %', T.split), fld('Annual cap ($)', T.cap)) : null,
         h('div', { class: 'row2' }, fld('Team (optional)', T.team), fld('Effective date', T.eff)),
         h('div', { class: 'obref' }, fld('Referred by (optional)', T.ref), tiers),
         fld('Other Terms', T.notes)];

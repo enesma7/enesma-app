@@ -4,8 +4,8 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.21'/.test(tc) && /ES\.VERSION = '1\.7\.30'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=26') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
+assert(/TC\.VERSION = '1\.13\.21'/.test(tc) && /ES\.VERSION = '1\.7\.31'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=27') && R('esign/index.html').includes('onboarding.css?v=8'), 'cache bust');
 assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
 assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
@@ -15,7 +15,7 @@ assert(rec.includes("['agent', 'Agent'], ['team', 'Team'], ['tc', 'TC'], ['admin
 assert(rec.includes('shownName(a).localeCompare(shownName(b)'), 'alphabetical within the selected role');
 assert(rec.includes("'aria-expanded': 'false'") && rec.includes('arec-chev'), 'rows start collapsed');
 assert(rec.includes("(shownName(g) + ' ' + (g.email || '')).toLowerCase()"), 'search matches name and email inside the role');
-assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=33'), 'sign open cache bust');
+assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=34'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
@@ -38,6 +38,9 @@ assert(js.includes("/^\\d{8}$/") && tc.includes("/^\\d{8}$/"), '8-digit DRE vali
 assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') && tc.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id='), 'DRE public lookup URL');
 // Setup form fields
 ['Agent DRE license #', 'Agent split %', 'Annual cap ($)', 'Team (optional)', 'Effective date', 'Referred by (optional)', 'Other Terms', 'None / No team', '+ Add a team…'].forEach(t => assert(js.includes(t), 'setup form: ' + t));
+assert(/function adminNow\(\)/.test(js) && /adminNow\(\) \? \['Plan'\]/.test(js) && /adminNow\(\) \? h\('td', \{ 'data-l': 'Plan' \}, planText\(f\)\)/.test(js), 'plan column renders only for an admin');
+assert(/var showSplit = adminNow\(\)/.test(js) && /showSplit \? h\('div', \{ class: 'row2' \}, fld\('Agent split %', T\.split\), fld\('Annual cap \(\$\)', T\.cap\)\)/.test(js), 'split and cap fields render only for an admin');
+assert(/if \(showSplit\) \{ v\.splitPct = T\.split\.value; v\.capBase = T\.cap\.value; \}/.test(js), 'a non-admin save does not send a blank split');
 // Intake: referral only when the broker left it blank; DRE read-only
 assert(/!f\.referredById \? section\('Who referred you\? \(optional\)'/.test(js), 'intake referral question');
 assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 'referral saved only when blank');
@@ -133,4 +136,5 @@ assert(tc.includes('function obApplyHeadshot_') && tc.includes("mime !== 'image/
 assert(es.includes('obUploadHeadshot: 1') && es.includes('ACTIONS.obIntakeHeadshot'), 'esign proxies the headshot upload');
 require(path.join(__dirname, '..', 'transactions/onboarding-backend/dre-reminder.test.js'));
 require(path.join(__dirname, '..', 'transactions/onboarding-backend/profile-syndication.test.js'));
+require(path.join(__dirname, 'onboarding-backend/sign-link.test.js'));
 console.log('onboarding.test.js: all checks passed');

@@ -2,7 +2,7 @@ import * as pdfjsLib from "./pdfjs/pdf.min.mjs";
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFScriptingManager } = await import("./pdfjs/web/pdf_viewer.mjs");
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("./pdfjs/pdf.worker.min.mjs", import.meta.url).href;
-const FORMS = { cda: ["cda.pdf", "Commission_Disbursement_Authorization"], invoice: ["invoice.pdf", "General_Invoice"] };
+const FORMS = { cda: ["cda.pdf", "Commission_Disbursement_Authorization"], invoice: ["invoice.pdf?v=2", "General_Invoice"] };
 const key = document.body.dataset.form || new URLSearchParams(location.search).get("f") || "cda";
 const [file, outName] = FORMS[key] || FORMS.cda;
 const container = document.getElementById("viewerContainer");
@@ -27,3 +27,69 @@ document.getElementById("dl").onclick = async () => {
 document.getElementById("pr").onclick = async () => {
   const u = URL.createObjectURL(await blob()); const w = window.open(u, "_blank");
   if (!w) location.href = u; };
+
+/* Invoice only: hand the filled PDF to the existing E-Sign new-envelope screen. */
+const INTAKE_KEY = "es_new_pdf";
+function bytesToB64(bytes) {
+  let s = "";
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(s);
+}
+function viewerToast(message) {
+  let el = document.getElementById("docToast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "docToast";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(viewerToast._t);
+  viewerToast._t = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function loadPdfLib() {
+  if (globalThis.PDFLib) return Promise.resolve(globalThis.PDFLib);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = new URL("../esign/vendor/pdf-lib.min.js", import.meta.url).href;
+    s.onload = () => (globalThis.PDFLib ? resolve(globalThis.PDFLib) : reject(new Error("pdf")));
+    s.onerror = () => reject(new Error("pdf"));
+    document.head.appendChild(s);
+  });
+}
+async function esignBytes() {
+  const raw = new Uint8Array(await (await blob()).arrayBuffer());
+  try {
+    const PDFLib = await loadPdfLib();
+    const doc = await PDFLib.PDFDocument.load(raw);
+    doc.getForm().updateFieldAppearances();
+    return new Uint8Array(await doc.save());
+  } catch (e) {
+    return raw;
+  }
+}
+function goEsign(url) {
+  try {
+    if (window.top && window.top !== window) window.top.location.href = url;
+  } catch (e) { /* framed by another origin */ }
+  location.href = url;
+}
+const esignBtn = document.getElementById("esign");
+if (esignBtn) {
+  esignBtn.addEventListener("click", () => {
+    if (esignBtn.disabled) return;
+    esignBtn.disabled = true;
+    esignBytes().then((bytes) => {
+      const heading = document.querySelector("header h1");
+      const name = (heading && heading.textContent ? heading.textContent : "General Invoice").trim() || "General Invoice";
+      localStorage.setItem(INTAKE_KEY, JSON.stringify({ name, pdf: bytesToB64(bytes), at: Date.now() }));
+      goEsign(new URL("/esign/#/new", location.origin).href);
+      setTimeout(() => { esignBtn.disabled = false; }, 4000);
+    }).catch(() => {
+      esignBtn.disabled = false;
+      viewerToast("Could not open E-Sign.");
+    });
+  });
+}
