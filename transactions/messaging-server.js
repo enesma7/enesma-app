@@ -176,12 +176,14 @@
       var d = directSend(b, u, 'email');
       var conn = connOf(u, 'email');
       if (!conn || !conn.enabled) fail('Connect your mailbox first.');
-      var text = withSig(u, d.body.text) + L.footer(unsubUrl(u, d.address), agentName(u));
+      var imageUrl = String(b.imageUrl || '').trim();
+      if (imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl)) fail('Use an https image address.');
+      var text = withSig(u, d.body.text + (imageUrl ? '\n\n' + imageUrl : '')) + L.footer(unsubUrl(u, d.address), agentName(u));
       var to = L.soloEmail(d.address);
       if (!to) fail('Add one valid email address first.');
       var res;
       try {
-        res = deps.sendEmail(conn, secret(conn.id), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text });
+        res = deps.sendEmail(conn, secret(conn.id), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text, imageUrl: imageUrl, imageAlt: String(b.imageAlt || '') });
       } catch (sendErr) {
         markBounced(d.c.id, to, sendErr && sendErr.message);
         throw sendErr;

@@ -1,6 +1,6 @@
 # Email campaigns — paste into the live Transaction Center script
 
-Do not create a second Apps Script project. Do not run `setup()`. Do not paste over `Code.gs`, `Crm.gs`, `Cda.gs`, or `Messaging.gs`.
+Do not create a second Apps Script project. Do not run `setup()`. Do not paste over `Code.gs`, `Crm.gs`, or `Cda.gs`. Replace the existing `Messaging.gs` with `transactions/messaging-backend/Messaging.gs` from this pull request. That file now keeps the plain-text body escaped, places an optional https image under the body and above the signature, and keeps a stored HTML signature from being escaped.
 
 Nothing in this folder enrolls contacts or sends email until the three functions below are run by hand, after Enrique approves. Deploying the web app alone does not backfill and does not start the timer.
 
@@ -32,6 +32,8 @@ Ping should include `crm_campaigns`. The Campaigns page loads. Starter campaigns
 
 In the script editor, select **crmCampaignSeed** and run it once.
 
+If the eight campaigns already exist, running it again does not duplicate them. It does refresh the Christmas and New Year emails on the Holidays starters to the approved copy and image addresses.
+
 It creates these eight campaigns on every active agent and admin account, plus the same eight as brokerage templates:
 
 - Holidays (English) — new contacts whose primary language is English or blank, approval required before each send
@@ -53,7 +55,9 @@ Running it again adds nobody who already has a Holidays row. The log line is `Ad
 
 Select **crmCampaignInstallTrigger** and run it once.
 
-It adds one time-driven trigger, `crmCampaignTick`, every 15 minutes. The trigger sends due drip and monthly steps from each agent’s connected mailbox, one person per email, no CC and no BCC. Holidays are queued for that agent’s approval instead of sending. Opted-out addresses, missing addresses, and bad addresses are skipped and not retried. A step that already sent is not sent again. Each send is also written as a note on the contact (the mailbox send writes one, and the campaign name is written as well).
+It adds one time-driven trigger, `crmCampaignTick`, every 15 minutes. The trigger sends due drip and monthly steps from each agent’s connected mailbox, one person per email, no CC and no BCC. Holidays are queued for that agent’s approval instead of sending. Opted-out addresses, missing addresses, and bad addresses are skipped and not retried. A step that already sent is not sent again. Each run sends at most 40 emails, then stops so the script stays inside the 6 minute limit. The next 15 minute run continues the approved emails that are still waiting, without sending a row twice. A batch of about 640 finishes across those later runs.
+
+**Send test** on a step emails only the address in the test box. The subject starts with `[TEST]`. It does not enroll a contact and it does not email anyone in the CRM. Each send is also written as a note on the contact (the mailbox send writes one, and the campaign name is written as well).
 
 ## What “live” means
 
@@ -69,4 +73,4 @@ After steps 3–6:
 ## Do not
 
 - Do not run `crmCampaignSeed`, `crmCampaignBackfill`, or `crmCampaignInstallTrigger` until Enrique approves this pull request.
-- Do not merge this branch to `main` as part of that approval unless he asks. The website and the script are deployed separately. The website can ship first; the buttons stay quiet until the script is deployed.
+- The website and the script are deployed separately. The website can ship first; the buttons stay quiet until the script is deployed.

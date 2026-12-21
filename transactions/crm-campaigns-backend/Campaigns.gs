@@ -6,9 +6,9 @@
  */
 var CRM_CAMP_TABLES_ = {
   CrmEmailCampaigns: ['id', 'ownerId', 'scope', 'templateKey', 'name', 'type', 'lang', 'autoNew', 'requireApproval', 'stopOnReply', 'stopOnClosed', 'status', 'deleted', 'createdAt', 'updatedAt'],
-  CrmEmailSteps: ['id', 'campaignId', 'ord', 'whenKind', 'month', 'day', 'floatKey', 'onceDate', 'delayDays', 'anchor', 'dayOfMonth', 'subject', 'body', 'subjectEs', 'bodyEs', 'deleted'],
+  CrmEmailSteps: ['id', 'campaignId', 'ord', 'whenKind', 'month', 'day', 'floatKey', 'onceDate', 'delayDays', 'anchor', 'dayOfMonth', 'subject', 'body', 'subjectEs', 'bodyEs', 'deleted', 'imageUrl', 'imageAlt'],
   CrmEmailEnroll: ['id', 'campaignId', 'clientId', 'ownerId', 'status', 'stopReason', 'source', 'enrolledAt', 'updatedAt'],
-  CrmEmailSends: ['id', 'enrollmentId', 'campaignId', 'stepId', 'clientId', 'ownerId', 'occurrenceKey', 'dueAt', 'status', 'approved', 'subject', 'body', 'sentAt', 'error'],
+  CrmEmailSends: ['id', 'enrollmentId', 'campaignId', 'stepId', 'clientId', 'ownerId', 'occurrenceKey', 'dueAt', 'status', 'approved', 'subject', 'body', 'sentAt', 'error', 'imageUrl', 'imageAlt'],
   CrmContactLang: ['id', 'language', 'updatedAt']
 };
 
@@ -17,8 +17,27 @@ function crmCampaignSeed() {
   var n = crmCampEnsureAll_();
   props_().setProperty('CRM_CAMP_SEEDED', '1');
   if (!props_().getProperty('CRM_CAMP_SEEDED_AT')) props_().setProperty('CRM_CAMP_SEEDED_AT', crmCampNow_());
-  Logger.log('Email campaign starters are on every agent account (' + n + ' new campaigns). Backfill has not run.');
-  return { ok: true, created: n };
+  var refreshed = crmCampRefreshHolidayCopy_();
+  Logger.log('Email campaign starters are on every agent account (' + n + ' new campaigns). Christmas and New Year copy refreshed on ' + refreshed + ' steps. Backfill has not run.');
+  return { ok: true, created: n, refreshed: refreshed };
+}
+function crmCampRefreshHolidayCopy_() {
+  var n = 0;
+  crmCampCamps_().forEach(function (c) {
+    if (c.deleted === '1' || (c.templateKey !== 'holidays_en' && c.templateKey !== 'holidays_es')) return;
+    var def = TCCampLogic.findDef(c.templateKey);
+    if (!def) return;
+    crmCampSteps_(c.id).forEach(function (s) {
+      var want = null;
+      def.steps.forEach(function (d) {
+        if (d.whenKind === 'fixed' && +s.month === d.month && +s.day === d.day && (d.month === 1 || d.month === 12) && (d.day === 1 || d.day === 25)) want = d;
+      });
+      if (!want) return;
+      update_('CrmEmailSteps', s, { subject: want.subject, body: want.body, imageUrl: want.imageUrl || '', imageAlt: want.imageAlt || '' });
+      n++;
+    });
+  });
+  return n;
 }
 function crmCampaignBackfill() {
   crmCampReady_();
@@ -196,7 +215,7 @@ function crmCampAdd_(ownerId, def, scope) {
     insert_('CrmEmailSteps', {
       id: crmCampId_('CS'), campaignId: c.id, ord: String(i), whenKind: s.whenKind || '', month: String(s.month || ''), day: String(s.day || ''),
       floatKey: s.floatKey || '', onceDate: s.onceDate || '', delayDays: String(s.delayDays || 0), anchor: s.anchor || 'enroll', dayOfMonth: String(s.dayOfMonth || 1),
-      subject: s.subject || '', body: s.body || '', subjectEs: s.subjectEs || '', bodyEs: s.bodyEs || '', deleted: ''
+      subject: s.subject || '', body: s.body || '', subjectEs: s.subjectEs || '', bodyEs: s.bodyEs || '', imageUrl: s.imageUrl || '', imageAlt: s.imageAlt || '', deleted: ''
     });
   });
   return c;
@@ -309,7 +328,8 @@ function crmCampTick_(ctx) {
   crmCampReady_();
   if (!crmCampSeeded_()) return { sent: 0, queued: 0, skipped: 0, failed: 0, day: TCCampLogic.todayPT(crmCampNow_()) };
   var today = TCCampLogic.todayPT(crmCampNow_());
-  var sent = 0, queued = 0, skipped = 0, failed = 0;
+  var sent = 0, queued = 0, skipped = 0, failed = 0, remaining = 0;
+  var cap = TCCampLogic.SEND_CAP || 40;
   all_('CrmEmailEnroll').forEach(function (row) {
     if (row.status !== 'active') return;
     var camp = crmCampById_(row.campaignId);
@@ -322,6 +342,8 @@ function crmCampTick_(ctx) {
     if (!owner) return;
     crmCampDue_(camp, row, raw, today).forEach(function (send) {
       if (send.status === 'sent' || send.status === 'skipped') return;
+      var needsSend = !(crmCampOn_(camp.requireApproval) && !crmCampOn_(send.approved));
+      if (needsSend && sent >= cap) { remaining++; return; }
       crmCampDeliver_(owner, raw, camp, send);
       if (send.status === 'sent') sent++;
       else if (send.status === 'queued') queued++;
@@ -329,7 +351,7 @@ function crmCampTick_(ctx) {
       else failed++;
     });
   });
-  return { sent: sent, queued: queued, skipped: skipped, failed: failed, day: today };
+  return { sent: sent, queued: queued, skipped: skipped, failed: failed, remaining: remaining, day: today };
 }
 function crmCampSendRow_(enrollId, stepId, key) {
   var rows = all_('CrmEmailSends');
@@ -338,18 +360,19 @@ function crmCampSendRow_(enrollId, stepId, key) {
 }
 function crmCampUpsert_(row, step, key, due, subject, body) {
   var s = crmCampSendRow_(row.id, step.id, key);
+  var imageUrl = step.imageUrl || '', imageAlt = step.imageAlt || '';
   if (s && (s.status === 'sent' || s.status === 'skipped')) return s;
   if (!s) {
-    s = insert_('CrmEmailSends', { id: crmCampId_('CQ'), enrollmentId: row.id, campaignId: row.campaignId, stepId: step.id, clientId: row.clientId, ownerId: row.ownerId, occurrenceKey: key, dueAt: due, status: 'scheduled', approved: '', subject: subject, body: body, sentAt: '', error: '' });
+    s = insert_('CrmEmailSends', { id: crmCampId_('CQ'), enrollmentId: row.id, campaignId: row.campaignId, stepId: step.id, clientId: row.clientId, ownerId: row.ownerId, occurrenceKey: key, dueAt: due, status: 'scheduled', approved: '', subject: subject, body: body, imageUrl: imageUrl, imageAlt: imageAlt, sentAt: '', error: '' });
     return s;
   }
-  update_('CrmEmailSends', s, { dueAt: due, subject: subject, body: body });
-  s.dueAt = due; s.subject = subject; s.body = body;
+  update_('CrmEmailSends', s, { dueAt: due, subject: subject, body: body, imageUrl: imageUrl, imageAlt: imageAlt });
+  s.dueAt = due; s.subject = subject; s.body = body; s.imageUrl = imageUrl; s.imageAlt = imageAlt;
   return s;
 }
 function crmCampDue_(camp, row, raw, today) {
   var steps = crmCampSteps_(camp.id).map(function (s) {
-    return { id: s.id, whenKind: s.whenKind, month: +s.month, day: +s.day, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: +s.delayDays || 0, anchor: s.anchor, dayOfMonth: +s.dayOfMonth || 1, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs };
+    return { id: s.id, whenKind: s.whenKind, month: +s.month, day: +s.day, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: +s.delayDays || 0, anchor: s.anchor, dayOfMonth: +s.dayOfMonth || 1, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs, imageUrl: s.imageUrl || '', imageAlt: s.imageAlt || '' };
   });
   var enrolled = TCCampLogic.todayPT(row.enrolledAt || crmCampNow_()), out = [], prev = '', i;
   var lang = crmCampLangOf_(raw);
@@ -388,7 +411,7 @@ function crmCampDeliver_(owner, raw, camp, send) {
   if (crmCampOn_(camp.requireApproval) && !crmCampOn_(send.approved)) { update_('CrmEmailSends', send, { status: 'queued' }); send.status = 'queued'; return; }
   try {
     if (typeof MSG_ACTIONS === 'undefined' || !MSG_ACTIONS.msgSendEmail) throw new Error('Mailbox send is not installed.');
-    MSG_ACTIONS.msgSendEmail({ user: owner, body: { clientId: raw.id, subject: send.subject, body: send.body, confirmed: true }, cache: {} });
+    MSG_ACTIONS.msgSendEmail({ user: owner, body: { clientId: raw.id, subject: send.subject, body: send.body, confirmed: true, imageUrl: send.imageUrl || '', imageAlt: send.imageAlt || '' }, cache: {} });
     update_('CrmEmailSends', send, { status: 'sent', sentAt: crmCampNow_(), error: '' });
     send.status = 'sent';
     if (typeof crmAddNoteRow_ === 'function') crmAddNoteRow_({ user: owner }, raw, 'Campaign "' + camp.name + '" email sent: ' + String(send.subject || '').slice(0, 120));
@@ -485,6 +508,7 @@ function crmCampInstall_() {
   CRM_ACTIONS.crmCampaignMembers = function (ctx) { crmCampReady_(); return crmCampMembers_(ctx); };
   CRM_ACTIONS.crmCampaignTick = function (ctx) { return crmCampTick_(ctx); };
   CRM_ACTIONS.crmCampaignApprove = function (ctx) { crmCampReady_(); return crmCampApprove_(ctx); };
+  CRM_ACTIONS.crmCampaignSendTest = function (ctx) { crmCampReady_(); return crmCampSendTest_(ctx); };
   if (typeof ACTIONS !== 'undefined' && ACTIONS.ping && !ACTIONS.ping._camp) {
     var ping = ACTIONS.ping;
     ACTIONS.ping = function () { var r = ping(); r.features = (r.features || []).concat(['crm_campaigns']); return r; };
@@ -514,7 +538,7 @@ function crmCampGet_(ctx) {
   var c = crmCampById_((ctx.body || {}).id);
   if (!crmCampSee_(ctx, c)) fail_('Campaign not found.', 'NOT_FOUND');
   var steps = crmCampSteps_(c.id).map(function (s) {
-    return { id: s.id, ord: +s.ord, whenKind: s.whenKind, month: +s.month || 0, day: +s.day || 0, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: +s.delayDays || 0, anchor: s.anchor, dayOfMonth: +s.dayOfMonth || 1, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs };
+    return { id: s.id, ord: +s.ord, whenKind: s.whenKind, month: +s.month || 0, day: +s.day || 0, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: +s.delayDays || 0, anchor: s.anchor, dayOfMonth: +s.dayOfMonth || 1, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs, imageUrl: s.imageUrl || '', imageAlt: s.imageAlt || '' };
   });
   var queue = all_('CrmEmailSends').filter(function (s) { return s.campaignId === c.id && s.status === 'queued'; }).map(function (s) {
     var client = null; try { client = get_('CRM_Clients', s.clientId); } catch (e) { client = null; }
@@ -540,7 +564,9 @@ function crmCampSave_(ctx) {
     if (id) { try { prev = get_('CrmEmailSteps', id); } catch (e) { prev = null; } }
     if (!prev || prev.campaignId !== c.id) { id = crmCampId_('CS'); prev = null; }
     keep[id] = 1;
-    var row = { campaignId: c.id, ord: String(i), whenKind: s.whenKind || 'fixed', month: String(s.month || ''), day: String(s.day || ''), floatKey: s.floatKey || '', onceDate: s.onceDate || '', delayDays: String(s.delayDays || 0), anchor: s.anchor === 'previous' ? 'previous' : 'enroll', dayOfMonth: String(s.dayOfMonth || 1), subject: String(s.subject || '').slice(0, 200), body: String(s.body || '').slice(0, 5000), subjectEs: String(s.subjectEs || '').slice(0, 200), bodyEs: String(s.bodyEs || '').slice(0, 5000), deleted: '' };
+    var imageUrl = TCCampLogic.httpsUrl(s.imageUrl);
+    if (imageUrl === null) fail_('Use an https image address.');
+    var row = { campaignId: c.id, ord: String(i), whenKind: s.whenKind || 'fixed', month: String(s.month || ''), day: String(s.day || ''), floatKey: s.floatKey || '', onceDate: s.onceDate || '', delayDays: String(s.delayDays || 0), anchor: s.anchor === 'previous' ? 'previous' : 'enroll', dayOfMonth: String(s.dayOfMonth || 1), subject: String(s.subject || '').slice(0, 200), body: String(s.body || '').slice(0, 5000), subjectEs: String(s.subjectEs || '').slice(0, 200), bodyEs: String(s.bodyEs || '').slice(0, 5000), imageUrl: imageUrl || '', imageAlt: String(s.imageAlt || '').slice(0, 160), deleted: '' };
     if (prev) update_('CrmEmailSteps', prev, row);
     else insert_('CrmEmailSteps', Object.assign({ id: id }, row));
   });
@@ -566,7 +592,7 @@ function crmCampPause_(ctx) {
 function crmCampCopy_(ctx) {
   var src = crmCampById_((ctx.body || {}).id);
   if (!crmCampSee_(ctx, src)) fail_('Campaign not found.', 'NOT_FOUND');
-  var copy = crmCampAdd_(ctx.user.id, { key: '', name: String(src.name).slice(0, 74) + ' copy', type: src.type, lang: src.lang, autoNew: false, requireApproval: crmCampOn_(src.requireApproval), stopOnReply: crmCampOn_(src.stopOnReply), stopOnClosed: crmCampOn_(src.stopOnClosed), steps: crmCampSteps_(src.id).map(function (s) { return { whenKind: s.whenKind, month: +s.month, day: +s.day, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: +s.delayDays, anchor: s.anchor, dayOfMonth: +s.dayOfMonth, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs }; }) }, 'agent');
+  var copy = crmCampAdd_(ctx.user.id, { key: '', name: String(src.name).slice(0, 74) + ' copy', type: src.type, lang: src.lang, autoNew: false, requireApproval: crmCampOn_(src.requireApproval), stopOnReply: crmCampOn_(src.stopOnReply), stopOnClosed: crmCampOn_(src.stopOnClosed), steps: crmCampSteps_(src.id).map(function (s) { return { whenKind: s.whenKind, month: +s.month, day: +s.day, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: +s.delayDays, anchor: s.anchor, dayOfMonth: +s.dayOfMonth, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs, imageUrl: s.imageUrl || '', imageAlt: s.imageAlt || '' }; }) }, 'agent');
   update_('CrmEmailCampaigns', copy, { templateKey: '' });
   ctx.body = { id: copy.id };
   return { campaign: crmCampSummary_(get_('CrmEmailCampaigns', copy.id), ctx) };
@@ -620,6 +646,31 @@ function crmCampApprove_(ctx) {
   var ran = crmCampTick_(ctx);
   ran.approved = n;
   return ran;
+}
+function crmCampSendTest_(ctx) {
+  var b = ctx.body || {};
+  var to = String(b.to || (ctx.user && ctx.user.email) || '').trim();
+  if (!to) fail_('Enter the test email address.');
+  var subject = String(b.subject || '').trim();
+  var body = String(b.body || '');
+  if (!subject || !body.trim()) fail_('Add a subject and a message first.');
+  var imageUrl = TCCampLogic.httpsUrl(b.imageUrl);
+  if (imageUrl === null) fail_('Use an https image address.');
+  var first = String((ctx.user && (ctx.user.firstName || ctx.user.name)) || 'Alex').split(' ')[0];
+  var fields = { first_name: first, firstName: first, last_name: (ctx.user && ctx.user.lastName) || '', full_name: first, agent_name: first, agent_phone: '', agent_email: (ctx.user && ctx.user.email) || '' };
+  if (typeof msgFields_ === 'function') {
+    try { fields = msgFields_(ctx.user.id, { firstName: first, lastName: (ctx.user && ctx.user.lastName) || '', email: to }, {}, 'email'); fields.firstName = first; } catch (e) {}
+  }
+  function fill(text) {
+    if (typeof msgFill_ === 'function') {
+      var r = msgFill_(text, fields, {});
+      return r && r.text != null ? r.text : String(text || '');
+    }
+    return String(text || '').replace(/\{\{\s*first_name\s*\}\}/g, first).replace(/\{\{\s*firstName\s*\}\}/g, first);
+  }
+  if (typeof msgSendCampaignMail_ !== 'function') fail_('Mailbox send is not installed.');
+  var sent = msgSendCampaignMail_(ctx.user, { to: to, subject: fill(subject), body: fill(body), imageUrl: imageUrl || '', imageAlt: String(b.imageAlt || '').slice(0, 160), test: true });
+  return { ok: true, to: sent.to, subject: sent.subject, test: true };
 }
 function crmCampaignOnReply(clientId) {
   crmCampReady_();

@@ -35,7 +35,37 @@ assert.strictEqual(L.catalog().map(function (c) { return c.name; }).join('|'), '
 assert.ok(L.catalog().filter(function (c) { return c.autoNew; }).every(function (c) { return c.key.indexOf('holidays_') === 0 && c.requireApproval; }));
 assert.ok(L.catalog().filter(function (c) { return c.key.indexOf('nurture_') === 0 || c.key.indexOf('open_houses_') === 0; }).every(function (c) { return !c.autoNew; }));
 assert.ok(app.indexOf('Primary language') >= 0 && app.indexOf('id="cfCamps"') >= 0 && app.indexOf('id="cCamp"') >= 0);
-assert.ok(ui.indexOf('Add email') >= 0 && ui.indexOf('Require my approval') >= 0);
+assert.ok(ui.indexOf('Add email') >= 0 && ui.indexOf('Require my approval') >= 0 && ui.indexOf('Send test') >= 0 && ui.indexOf('imageUrl') >= 0);
+assert.strictEqual(L.SEND_CAP, 40);
+assert.strictEqual(L.httpsUrl('https://lh3.googleusercontent.com/d/1nR4vMNrZHQ5KVV0r5jX32SzkchIh1zk9'), 'https://lh3.googleusercontent.com/d/1nR4vMNrZHQ5KVV0r5jX32SzkchIh1zk9');
+assert.strictEqual(L.httpsUrl('http://example.com/x.png'), null);
+L.catalog().filter(function (c) { return c.key.indexOf('holidays_') === 0; }).forEach(function (c) {
+  c.steps.forEach(function (s) {
+    assert.ok(!/[-–—]/.test(s.subject + '\n' + s.body), c.name + ' ' + s.subject);
+  });
+});
+(function () {
+  var en = L.catalog().filter(function (c) { return c.key === 'holidays_en'; })[0];
+  var es = L.catalog().filter(function (c) { return c.key === 'holidays_es'; })[0];
+  var xmas = en.steps.filter(function (s) { return s.month === 12 && s.day === 25; })[0];
+  var nye = en.steps.filter(function (s) { return s.month === 1 && s.day === 1; })[0];
+  var xmasEs = es.steps.filter(function (s) { return s.month === 12 && s.day === 25; })[0];
+  var nyeEs = es.steps.filter(function (s) { return s.month === 1 && s.day === 1; })[0];
+  assert.strictEqual(xmas.subject, 'Merry Christmas, {{first_name}}');
+  assert.ok(xmas.body.indexOf('Wishing you and your loved ones an amazing Christmas!') >= 0);
+  assert.strictEqual(xmas.imageUrl, 'https://lh3.googleusercontent.com/d/1nR4vMNrZHQ5KVV0r5jX32SzkchIh1zk9');
+  assert.strictEqual(xmas.imageAlt, 'Merry Christmas');
+  assert.strictEqual(nye.subject, 'Happy New Year, {{first_name}}');
+  assert.ok(nye.body.indexOf('I hope 2027 brings you lots of happiness, health, and wonderful new memories.') >= 0);
+  assert.strictEqual(nye.imageUrl, 'https://lh3.googleusercontent.com/d/1LUyx7TIwJTx5mnfOHNIwx675AOZVSpRD');
+  assert.strictEqual(xmasEs.imageAlt, 'Feliz Navidad');
+  assert.strictEqual(nyeEs.subject, 'Feliz Año Nuevo, {{first_name}}');
+  assert.ok(xmasEs.body.indexOf('¡Te deseo una Navidad increíble') >= 0);
+})();
+var gs = fs.readFileSync(__dirname + '/crm-campaigns-backend/Campaigns.gs', 'utf8');
+var msg = fs.readFileSync(__dirname + '/messaging-backend/Messaging.gs', 'utf8');
+assert.ok(gs.indexOf('SEND_CAP') >= 0 && gs.indexOf('crmCampaignSendTest') >= 0);
+assert.ok(msg.indexOf('msgHtmlCampaign_') >= 0 && msg.indexOf('width="560"') >= 0 && msg.indexOf('msgEsc_(bodyText)') >= 0);
 assert.ok(app.indexOf('data-bc=') < 0);
 
 function raw(body) { return mock.call(body); }
@@ -130,6 +160,24 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     return call({ action: 'crmCampaignMembers', token: admin.token, name: 'Holidays (English)', agentId: admin.user.id });
   }).then(function (mem) {
     assert.ok(!mem.contacts.some(function (c) { return c.id === 'M3' || c.id === 'C1'; }));
-    console.log('campaign checks passed');
+    return call({ action: 'crmCampaignBoot', token: admin.token });
+  }).then(function (boot) {
+    var hol = boot.campaigns.filter(function (c) { return c.ownerId === admin.user.id && c.templateKey === 'holidays_en'; })[0];
+    return call({ action: 'crmCampaignGet', token: admin.token, id: hol.id }).then(function (pack) {
+      var xmas = pack.steps.filter(function (s) { return +s.month === 12 && +s.day === 25; })[0];
+      assert.ok(xmas && xmas.imageUrl.indexOf('https://') === 0);
+      return call({ action: 'crmGetClient', token: admin.token, id: 'M1' }).then(function (before) {
+        return call({ action: 'crmCampaignSendTest', token: admin.token, to: 'admin@demo.test', subject: xmas.subject, body: xmas.body, imageUrl: xmas.imageUrl, imageAlt: xmas.imageAlt }).then(function (test) {
+          return { test: test, before: names(before.client) };
+        });
+      });
+    });
+  }).then(function (pack) {
+    assert.strictEqual(pack.test.test, true);
+    assert.ok(pack.test.subject.indexOf('[TEST]') === 0);
+    return call({ action: 'crmGetClient', token: admin.token, id: 'M1' }).then(function (after) {
+      assert.strictEqual(names(after.client), pack.before);
+      console.log('campaign checks passed');
+    });
   });
 }).catch(function (e) { console.error(e); process.exit(1); });

@@ -166,25 +166,32 @@
     return { activate: activate, stop: stop };
   }
 
-  function fixed(month, day, subject, body) {
-    return { whenKind: 'fixed', month: month, day: day, floatKey: '', onceDate: '', delayDays: 0, anchor: 'enroll', dayOfMonth: 1, subject: subject, body: body, subjectEs: '', bodyEs: '' };
+  function fixed(month, day, subject, body, imageUrl, imageAlt) {
+    return { whenKind: 'fixed', month: month, day: day, floatKey: '', onceDate: '', delayDays: 0, anchor: 'enroll', dayOfMonth: 1, subject: subject, body: body, subjectEs: '', bodyEs: '', imageUrl: imageUrl || '', imageAlt: imageAlt || '' };
   }
   function floated(key, subject, body) {
-    return { whenKind: 'float', month: 0, day: 0, floatKey: key, onceDate: '', delayDays: 0, anchor: 'enroll', dayOfMonth: 1, subject: subject, body: body, subjectEs: '', bodyEs: '' };
+    return { whenKind: 'float', month: 0, day: 0, floatKey: key, onceDate: '', delayDays: 0, anchor: 'enroll', dayOfMonth: 1, subject: subject, body: body, subjectEs: '', bodyEs: '', imageUrl: '', imageAlt: '' };
   }
   function drip(days, anchor, subject, body) {
-    return { whenKind: '', month: 0, day: 0, floatKey: '', onceDate: '', delayDays: days, anchor: anchor, dayOfMonth: 1, subject: subject, body: body, subjectEs: '', bodyEs: '' };
+    return { whenKind: '', month: 0, day: 0, floatKey: '', onceDate: '', delayDays: days, anchor: anchor, dayOfMonth: 1, subject: subject, body: body, subjectEs: '', bodyEs: '', imageUrl: '', imageAlt: '' };
   }
   function monthly(day, subject, body) {
-    return { whenKind: '', month: 0, day: 0, floatKey: '', onceDate: '', delayDays: 0, anchor: 'enroll', dayOfMonth: day, subject: subject, body: body, subjectEs: '', bodyEs: '' };
+    return { whenKind: '', month: 0, day: 0, floatKey: '', onceDate: '', delayDays: 0, anchor: 'enroll', dayOfMonth: day, subject: subject, body: body, subjectEs: '', bodyEs: '', imageUrl: '', imageAlt: '' };
   }
+  function httpsUrl(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (!/^https:\/\/[^\s]+$/i.test(s) || /["'<>]/.test(s)) return null;
+    return s;
+  }
+  var SEND_CAP = 40;
   function hi(name, line) { return 'Hi {{first_name}},\n\n' + line + '\n\n' + name + '\n{{agent_name}}\nENESMA Realty'; }
   function hola(name, line) { return 'Hola {{first_name}}:\n\n' + line + '\n\n' + name + '\n{{agent_name}}\nENESMA Realty'; }
 
   /* The only seeded campaigns. Holidays auto-enrolls by primary language. The other six are manual. */
   var CATALOG = [
     { key: 'holidays_en', name: 'Holidays (English)', type: 'holiday', lang: 'en', autoNew: true, requireApproval: true, stopOnReply: false, stopOnClosed: false, steps: [
-      fixed(1, 1, 'Happy New Year, {{first_name}}', hi('Happy New Year', 'Wishing you a bright start to the year. If a move is on your mind, I am here to help whenever you are ready.')),
+      fixed(1, 1, 'Happy New Year, {{first_name}}', 'Hi {{first_name}},\n\nWishing you and your loved ones an amazing New Year!\n\nI hope 2027 brings you lots of happiness, health, and wonderful new memories.', 'https://lh3.googleusercontent.com/d/1LUyx7TIwJTx5mnfOHNIwx675AOZVSpRD', 'Happy New Year'),
       fixed(2, 14, 'Happy Valentine’s Day, {{first_name}}', hi('Happy Valentine’s Day', 'Hope your day is a good one. When you want a second opinion on the market, just reply to this note.')),
       floated('easter', 'Happy Easter, {{first_name}}', hi('Happy Easter', 'Wishing you a peaceful Easter. I am glad to be your real estate resource whenever a question comes up.')),
       floated('mothers', 'Happy Mother’s Day, {{first_name}}', hi('Happy Mother’s Day', 'Sending a warm note today. If you are thinking about a home for your family, I would love to help.')),
@@ -193,10 +200,10 @@
       fixed(7, 4, 'Happy Fourth of July, {{first_name}}', hi('Happy Fourth', 'Wishing you a safe and fun Fourth of July. I am here when you want a clear read on the local market.')),
       floated('labor', 'Happy Labor Day, {{first_name}}', hi('Happy Labor Day', 'Hope you get a real break this weekend. If fall is when you want to move, we can start with a simple plan.')),
       floated('thanksgiving', 'Happy Thanksgiving, {{first_name}}', hi('Happy Thanksgiving', 'Thank you for trusting me with your real estate questions. I am grateful to be a resource for you.')),
-      fixed(12, 25, 'Merry Christmas, {{first_name}}', hi('Merry Christmas', 'Wishing you a peaceful Christmas. Whenever you are ready to talk about a home, I am here.'))
+      fixed(12, 25, 'Merry Christmas, {{first_name}}', 'Hi {{first_name}},\n\nWishing you and your loved ones an amazing Christmas!\n\nI hope your day is filled with joy, warmth, and time with the people you love.', 'https://lh3.googleusercontent.com/d/1nR4vMNrZHQ5KVV0r5jX32SzkchIh1zk9', 'Merry Christmas')
     ] },
     { key: 'holidays_es', name: 'Holidays (Spanish)', type: 'holiday', lang: 'es', autoNew: true, requireApproval: true, stopOnReply: false, stopOnClosed: false, steps: [
-      fixed(1, 1, 'Feliz Año Nuevo, {{first_name}}', hola('Feliz Año Nuevo', 'Le deseo un excelente comienzo de año. Si está pensando en mudarse, con gusto le ayudo cuando usted guste.')),
+      fixed(1, 1, 'Feliz Año Nuevo, {{first_name}}', 'Hola {{first_name}},\n\n¡Te deseo un Año Nuevo increíble a ti y a tus seres queridos!\n\nEspero que 2027 te traiga mucha alegría, salud y nuevos momentos inolvidables.', 'https://lh3.googleusercontent.com/d/1LUyx7TIwJTx5mnfOHNIwx675AOZVSpRD', 'Feliz Año Nuevo'),
       fixed(2, 14, 'Feliz Día de San Valentín, {{first_name}}', hola('Feliz Día de San Valentín', 'Espero que pase un día muy agradable. Si quiere una opinión del mercado, solo responda a esta nota.')),
       floated('easter', 'Felices Pascuas, {{first_name}}', hola('Felices Pascuas', 'Le deseo una Pascua en paz. Cuento con usted para cualquier pregunta de bienes raíces.')),
       floated('mothers', 'Feliz Día de las Madres, {{first_name}}', hola('Feliz Día de las Madres', 'Un saludo cariñoso en este día. Si busca un hogar para su familia, con gusto le oriento.')),
@@ -205,7 +212,7 @@
       fixed(7, 4, 'Feliz 4 de julio, {{first_name}}', hola('Feliz 4 de julio', 'Le deseo un 4 de julio seguro y alegre. Estoy para darle una lectura clara del mercado local.')),
       floated('labor', 'Feliz Día del Trabajo, {{first_name}}', hola('Feliz Día del Trabajo', 'Espero que descanse de verdad este fin de semana. Si el otoño es su momento para mudarse, armamos un plan sencillo.')),
       floated('thanksgiving', 'Feliz Día de Acción de Gracias, {{first_name}}', hola('Feliz Día de Acción de Gracias', 'Gracias por confiar en mí para sus preguntas de bienes raíces. Me alegra ser un recurso para usted.')),
-      fixed(12, 25, 'Feliz Navidad, {{first_name}}', hola('Feliz Navidad', 'Le deseo una Navidad en paz. Cuando quiera hablar de una casa, aquí estoy.'))
+      fixed(12, 25, 'Feliz Navidad, {{first_name}}', 'Hola {{first_name}},\n\n¡Te deseo una Navidad increíble a ti y a tus seres queridos!\n\nEspero que tu día esté lleno de alegría, paz y momentos con las personas que más quieres.', 'https://lh3.googleusercontent.com/d/1nR4vMNrZHQ5KVV0r5jX32SzkchIh1zk9', 'Feliz Navidad')
     ] },
     { key: 'open_houses_en', name: 'Open Houses (English)', type: 'drip', lang: 'en', autoNew: false, requireApproval: false, stopOnReply: false, stopOnClosed: false, steps: [
       drip(0, 'enroll', 'Open houses near you, {{first_name}}', hi('Open houses', 'I host open houses and would like you to have the details first. Reply with the areas you care about and I will send the next ones that fit.')),
@@ -241,6 +248,6 @@
     FLOATS: FLOATS, pad: pad, ymd: ymd, parts: parts, addDays: addDays, addMonths: addMonths, todayPT: todayPT,
     easter: easter, floatDate: floatDate, occurrenceInYear: occurrenceInYear, nextYearly: nextYearly, nextFixed: nextFixed,
     nextMonthly: nextMonthly, dripDate: dripDate, inWindow: inWindow, normLang: normLang, langLabel: langLabel, readLang: readLang,
-    holidayKey: holidayKey, isHolidayKey: isHolidayKey, stepCopy: stepCopy, planHolidays: planHolidays, catalog: catalog, findDef: findDef
+    holidayKey: holidayKey, isHolidayKey: isHolidayKey, stepCopy: stepCopy, planHolidays: planHolidays, catalog: catalog, findDef: findDef, httpsUrl: httpsUrl, SEND_CAP: SEND_CAP
   };
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

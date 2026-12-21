@@ -19,6 +19,9 @@
 .camp-when input,.camp-when select{min-height:40px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--k);font-size:14px}
 .camp-es{margin-top:8px}
 .camp-es summary{cursor:pointer;font-weight:600;margin-bottom:8px}
+.camp-prev{display:block;max-width:560px;width:100%;height:auto;border-radius:8px;margin:8px 0 10px}
+.camp-test{margin:0 0 14px}
+.camp-testrow{margin:4px 0 8px}
 .camp-queue{margin-top:12px}
 .camp-q{display:flex;gap:8px;align-items:center;padding:6px 0;font-weight:600;text-transform:none;letter-spacing:0}
 .campicks{display:flex;flex-direction:column;gap:8px}

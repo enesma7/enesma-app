@@ -400,11 +400,13 @@ MSG_ACTIONS.msgSendEmail = function (ctx) {
   var cfg = conn.config || {};
   if (!String(d.subject.text).trim()) fail_('Add a subject first.');
   msgCapCheck_(ctx.user.id, cfg);
-  var full = msgWithSig_(ctx.user.id, d.body.text) + msgFooter_(msgUnsubUrl_(ctx, d.address), ctx.user.id);
+  var imageUrl = msgCampaignImage_(ctx.body && ctx.body.imageUrl);
+  var imageAlt = String((ctx.body && ctx.body.imageAlt) || '').slice(0, 160);
+  var full = msgWithSig_(ctx.user.id, d.body.text + (imageUrl ? '\n\n' + imageUrl : '')) + msgFooter_(msgUnsubUrl_(ctx, d.address), ctx.user.id);
   var to = msgSoloEmail_(d.address);
   if (!to) fail_('Add one valid email address first.');
   var res;
-  try { res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: msgHtml_(ctx.user.id, full) }); }
+  try { res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: imageUrl ? msgHtmlCampaign_(ctx.user.id, d.body.text, imageUrl, imageAlt, msgUnsubUrl_(ctx, d.address)) : msgHtml_(ctx.user.id, full) }); }
   catch (sendErr) { msgMarkBounce_(d.c.id, to, sendErr && sendErr.message); throw sendErr; }
   var row = msgLogRow_({ userId: ctx.user.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: d.body.text, status: 'sent', extId: res.id || '', sentAt: nowIso_() });
   msgActivity_(ctx, d.c, 'email', 'sent', d.subject.text, d.body.text);
@@ -990,11 +992,65 @@ function msgSigHtml_(sig) {
   var img = sig.imageUrl ? '<div style="margin-top:8px"><img src="' + msgEsc_(sig.imageUrl) + '" alt="' + msgEsc_(e.name || '') + '" style="display:block;max-width:300px;height:auto;border:0"></div>' : '';
   return '<div style="border-left:3px solid #D5BE87;padding-left:10px;margin:4px 0">' + bits.join('<br>') + img + '</div>';
 }
+function msgCampaignImage_(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (!/^https:\/\/[^\s]+$/i.test(s) || /["'<>]/.test(s)) fail_('Use an https image address.');
+  return s;
+}
+function msgSafeSigHtml_(html) {
+  var s = String(html == null ? '' : html);
+  s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta)[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+  s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta)[^>]*>/gi, '');
+  s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/javascript:/gi, '');
+  return s;
+}
+function msgStoredSigHtml_(userId) {
+  var row = msgSigRow_(userId);
+  if (row && typeof row.emailSig === 'string' && /<[a-z]/i.test(row.emailSig)) return msgSafeSigHtml_(row.emailSig);
+  return '';
+}
+function msgSigBlockHtml_(userId) {
+  return msgStoredSigHtml_(userId) || msgSigHtml_(msgSignature_(userId));
+}
+/* Campaign HTML: escaped body, then the step image, then the signature, then the unsubscribe footer. */
+function msgHtmlCampaign_(userId, bodyText, imageUrl, imageAlt, unsubUrl) {
+  var body = msgEsc_(bodyText).replace(/\n/g, '<br>');
+  var img = imageUrl ? '<img src="' + msgEsc_(imageUrl) + '" alt="' + msgEsc_(imageAlt || '') + '" width="560" style="max-width:560px;width:100%;height:auto;border-radius:8px;display:block;margin:16px 0 6px 0">' : '';
+  var logo = '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:8px 0 6px 0">';
+  var unsub = unsubUrl ? '<a href="' + msgEsc_(unsubUrl) + '" style="font-size:12px;color:#888888;text-decoration:underline">Unsubscribe</a>' : '';
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + body + img + msgSigBlockHtml_(userId) + '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>' + logo + unsub + '</div>';
+}
+/* One mailbox send used by campaign steps and by Send test. testTo skips the CRM client and does not write a client note. */
+function msgSendCampaignMail_(user, mail) {
+  mail = mail || {};
+  var ctx = { user: user, body: {}, cache: {} };
+  msgReady_(); msgPhase_('email');
+  var conn = msgConn_(user.id, 'email');
+  if (!conn || !msgOn_(conn.enabled)) fail_('Connect your mailbox first.');
+  if (msgBlockedSender_(conn.sender)) fail_('This personal address cannot be used for a business mailbox. Connect your business email instead.');
+  var to = msgSoloEmail_(mail.to);
+  if (!to) fail_('Enter one valid email address.');
+  var subject = String(mail.subject || '').trim();
+  if (!subject) fail_('Add a subject first.');
+  if (mail.test && subject.indexOf('[TEST]') !== 0) subject = '[TEST] ' + subject;
+  var imageUrl = msgCampaignImage_(mail.imageUrl);
+  var imageAlt = String(mail.imageAlt || '').slice(0, 160);
+  var body = String(mail.body || '');
+  if (!body.trim()) fail_('Write a message first.');
+  msgCapCheck_(user.id, conn.config || {});
+  var unsub = msgUnsubUrl_(ctx, to);
+  var full = msgWithSig_(user.id, body + (imageUrl ? '\n\n' + imageUrl : '')) + msgFooter_(unsub, user.id);
+  var html = msgHtmlCampaign_(user.id, body, imageUrl, imageAlt, unsub);
+  var res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: subject, text: full, html: html });
+  return { id: res && res.id || '', to: to, subject: subject, html: html, text: full };
+}
 function msgHtml_(userId, text) {
   text = String(text == null ? '' : text);
   var sig = msgSignature_(userId), lines = msgSigLines_(sig), i = lines ? text.lastIndexOf(lines) : -1;
   function br(x) { return msgEsc_(x).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#555">$1</a>'); }
-  var html = i >= 0 ? br(text.slice(0, i)) + msgSigHtml_(sig) + br(text.slice(i + lines.length)) : br(text);
+  var html = i >= 0 ? br(text.slice(0, i)) + msgSigBlockHtml_(userId) + br(text.slice(i + lines.length)) : br(text);
   var brand = '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>Unsubscribe: <a href="', k = html.lastIndexOf(brand), m = k >= 0 ? /^(https:\/\/[^"<\s]+)" style="color:#555">[^<]*<\/a>$/.exec(html.slice(k + brand.length)) : null;   // footer: logo under the DRE# / signature, then masked Unsubscribe
   if (m) {
     var logo = '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:8px 0 6px 0">';

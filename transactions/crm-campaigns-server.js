@@ -31,7 +31,7 @@
           id: deps.nid('CS'), campaignId: campId, ord: i, deleted: false,
           whenKind: d.whenKind || '', month: d.month || 0, day: d.day || 0, floatKey: d.floatKey || '', onceDate: d.onceDate || '',
           delayDays: d.delayDays || 0, anchor: d.anchor || 'enroll', dayOfMonth: d.dayOfMonth || 1,
-          subject: d.subject || '', body: d.body || '', subjectEs: d.subjectEs || '', bodyEs: d.bodyEs || ''
+          subject: d.subject || '', body: d.body || '', subjectEs: d.subjectEs || '', bodyEs: d.bodyEs || '', imageUrl: d.imageUrl || '', imageAlt: d.imageAlt || ''
         });
       });
     }
@@ -248,7 +248,7 @@
     }
     function outSteps(camp) {
       return stepsOf(camp.id).map(function (s) {
-        return { id: s.id, ord: s.ord, whenKind: s.whenKind, month: s.month, day: s.day, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: s.delayDays, anchor: s.anchor, dayOfMonth: s.dayOfMonth, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs };
+        return { id: s.id, ord: s.ord, whenKind: s.whenKind, month: s.month, day: s.day, floatKey: s.floatKey, onceDate: s.onceDate, delayDays: s.delayDays, anchor: s.anchor, dayOfMonth: s.dayOfMonth, subject: s.subject, body: s.body, subjectEs: s.subjectEs, bodyEs: s.bodyEs, imageUrl: s.imageUrl || '', imageAlt: s.imageAlt || '' };
       });
     }
 
@@ -277,6 +277,8 @@
     function cleanStep(raw, i) {
       raw = raw || {};
       var kind = raw.whenKind === 'float' || raw.whenKind === 'once' || raw.whenKind === 'fixed' ? raw.whenKind : 'fixed';
+      var imageUrl = L.httpsUrl(raw.imageUrl);
+      if (imageUrl === null) fail('Use an https image address.');
       return {
         id: raw.id || deps.nid('CS'), ord: i, deleted: false, whenKind: kind,
         month: Math.min(12, Math.max(0, parseInt(raw.month, 10) || 0)),
@@ -289,7 +291,9 @@
         subject: String(raw.subject || '').slice(0, 200),
         body: String(raw.body || '').slice(0, 5000),
         subjectEs: String(raw.subjectEs || '').slice(0, 200),
-        bodyEs: String(raw.bodyEs || '').slice(0, 5000)
+        bodyEs: String(raw.bodyEs || '').slice(0, 5000),
+        imageUrl: imageUrl || '',
+        imageAlt: String(raw.imageAlt || '').slice(0, 160)
       };
     }
     function crmCampaignSave(b, u) {
@@ -401,10 +405,10 @@
       var s = sendRow(row.id, step.id, key);
       if (s && (s.status === 'sent' || s.status === 'skipped')) return s;
       if (!s) {
-        s = { id: deps.nid('CQ'), enrollmentId: row.id, campaignId: row.campaignId, stepId: step.id, clientId: row.clientId, ownerId: row.ownerId, occurrenceKey: key, dueAt: due, status: 'scheduled', approved: false, subject: subject, body: body, sentAt: '', error: '' };
+        s = { id: deps.nid('CQ'), enrollmentId: row.id, campaignId: row.campaignId, stepId: step.id, clientId: row.clientId, ownerId: row.ownerId, occurrenceKey: key, dueAt: due, status: 'scheduled', approved: false, subject: subject, body: body, imageUrl: step.imageUrl || '', imageAlt: step.imageAlt || '', sentAt: '', error: '' };
         store.sends.push(s);
       }
-      s.dueAt = due; s.subject = subject; s.body = body;
+      s.dueAt = due; s.subject = subject; s.body = body; s.imageUrl = step.imageUrl || ''; s.imageAlt = step.imageAlt || '';
       return s;
     }
     function dueWork(camp, row, today) {
@@ -453,7 +457,7 @@
       if (!client.email) { send.status = 'skipped'; send.error = 'No email'; return; }
       if (camp.requireApproval && !send.approved) { send.status = 'queued'; return; }
       try {
-        deps.sendEmail(user, client, send.subject, send.body);
+        deps.sendEmail(user, client, send.subject, send.body, send.imageUrl || '', send.imageAlt || '');
         send.status = 'sent'; send.sentAt = now(); send.error = '';
         if (deps.addNote) deps.addNote(user, client, 'Campaign "' + camp.name + '" email sent: ' + send.subject);
       } catch (e) {
@@ -465,7 +469,8 @@
     function crmCampaignTick(b, u) {
       ensureAll();
       var today = ymdOf(now());
-      var sent = 0, queued = 0, skipped = 0, failed = 0, errors = [];
+      var sent = 0, queued = 0, skipped = 0, failed = 0, remaining = 0, errors = [];
+      var cap = L.SEND_CAP || 40;
       store.enrollments.forEach(function (row) {
         if (row.status !== 'active') return;
         var camp = byId(row.campaignId);
@@ -475,6 +480,8 @@
         if (!owner) return;
         dueWork(camp, row, today).forEach(function (send) {
           if (send.status === 'sent' || send.status === 'skipped') return;
+          var needsSend = !(camp.requireApproval && !send.approved);
+          if (needsSend && sent >= cap) { remaining++; return; }
           var client = deps.getClient(send.clientId);
           deliver(owner, client, camp, send);
           if (send.status === 'sent') sent++;
@@ -483,7 +490,24 @@
           else { failed++; if (send.error && errors.indexOf(send.error) < 0) errors.push(send.error); }
         });
       });
-      return { sent: sent, queued: queued, skipped: skipped, failed: failed, errors: errors, day: today };
+      return { sent: sent, queued: queued, skipped: skipped, failed: failed, remaining: remaining, errors: errors, day: today };
+    }
+    function fillSample(text, user) {
+      var first = String((user && (user.firstName || user.name)) || 'Alex').split(' ')[0];
+      return String(text || '').replace(/\{\{\s*first_name\s*\}\}/g, first).replace(/\{\{\s*firstName\s*\}\}/g, first).replace(/\{\{\s*agent_name\s*\}\}/g, (user && user.name) || first);
+    }
+    function crmCampaignSendTest(b, u) {
+      var to = String(b.to || u.email || '').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) fail('Enter one valid test email address.');
+      var imageUrl = L.httpsUrl(b.imageUrl);
+      if (imageUrl === null) fail('Use an https image address.');
+      var subject = fillSample(b.subject, u);
+      var body = fillSample(b.body, u);
+      if (!String(subject).trim() || !String(body).trim()) fail('Add a subject and a message first.');
+      if (subject.indexOf('[TEST]') !== 0) subject = '[TEST] ' + subject;
+      if (!deps.sendTest) fail('Mailbox send is not installed.');
+      deps.sendTest(u, to, subject, body, imageUrl || '', String(b.imageAlt || '').slice(0, 160));
+      return { ok: true, to: to, subject: subject, test: true };
     }
     function crmCampaignApprove(b, u) {
       var ids = b.ids || (b.id ? [b.id] : []);
@@ -513,7 +537,7 @@
       crmCampaignBoot: crmCampaignBoot, crmCampaignGet: crmCampaignGet, crmCampaignSave: crmCampaignSave,
       crmCampaignDelete: crmCampaignDelete, crmCampaignPause: crmCampaignPause, crmCampaignCopy: crmCampaignCopy,
       crmCampaignEnroll: crmCampaignEnroll, crmCampaignMembers: crmCampaignMembers, crmCampaignTick: crmCampaignTick,
-      crmCampaignApprove: crmCampaignApprove
+      crmCampaignApprove: crmCampaignApprove, crmCampaignSendTest: crmCampaignSendTest
     };
   }
 

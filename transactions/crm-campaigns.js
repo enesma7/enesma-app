@@ -90,9 +90,9 @@
   }
 
   function blankStep(type) {
-    if (type === 'drip') return { delayDays: 0, anchor: 'enroll', subject: '', body: '', subjectEs: '', bodyEs: '', whenKind: 'fixed', month: 1, day: 1, floatKey: '', onceDate: '', dayOfMonth: 1 };
-    if (type === 'recurring') return { dayOfMonth: 1, subject: '', body: '', subjectEs: '', bodyEs: '', whenKind: 'fixed', month: 1, day: 1, floatKey: '', onceDate: '', delayDays: 0, anchor: 'enroll' };
-    return { whenKind: 'fixed', month: 12, day: 25, floatKey: 'easter', onceDate: '', subject: '', body: '', subjectEs: '', bodyEs: '', delayDays: 0, anchor: 'enroll', dayOfMonth: 1 };
+    if (type === 'drip') return { delayDays: 0, anchor: 'enroll', subject: '', body: '', subjectEs: '', bodyEs: '', imageUrl: '', imageAlt: '', whenKind: 'fixed', month: 1, day: 1, floatKey: '', onceDate: '', dayOfMonth: 1 };
+    if (type === 'recurring') return { dayOfMonth: 1, subject: '', body: '', subjectEs: '', bodyEs: '', imageUrl: '', imageAlt: '', whenKind: 'fixed', month: 1, day: 1, floatKey: '', onceDate: '', delayDays: 0, anchor: 'enroll' };
+    return { whenKind: 'fixed', month: 12, day: 25, floatKey: 'easter', onceDate: '', subject: '', body: '', subjectEs: '', bodyEs: '', imageUrl: '', imageAlt: '', delayDays: 0, anchor: 'enroll', dayOfMonth: 1 };
   }
   function editor(id) {
     var load = id ? A().api('crmCampaignGet', { id: id }) : Promise.resolve({ campaign: { name: '', type: 'drip', lang: '', autoNew: false, requireApproval: false, stopOnReply: false, stopOnClosed: false, status: 'active' }, steps: [blankStep('drip'), blankStep('drip'), blankStep('drip')], queue: [] });
@@ -101,6 +101,8 @@
   function draw(pack) {
     var c = pack.campaign || {}, steps = (pack.steps && pack.steps.length ? pack.steps : [blankStep(c.type || 'drip')]).map(function (s) { return Object.assign({}, s); });
     var type = c.type || 'drip';
+    var me = (A().S && A().S.user) || {};
+    var myEmail = me.email || me.username || '';
     shell('<div class="top"><div><h1>' + (c.id ? h(c.name) : 'New campaign') + '</h1><p class="sub">Each step is one email to one person, from your connected mailbox, with the same merge fields as Email All.</p></div></div>' +
       '<div id="ce"></div><form id="cfC" class="card gb camp-edit" novalidate>' +
       '<div class="fgrid"><div class="f w2"><label for="ccN">Name</label><input id="ccN" maxlength="80" value="' + h(c.name || '') + '"></div>' +
@@ -110,6 +112,7 @@
       '<label><input type="checkbox" id="ccAp"' + (c.requireApproval ? ' checked' : '') + '> Require my approval before each send</label>' +
       '<label><input type="checkbox" id="ccRe"' + (c.stopOnReply ? ' checked' : '') + '> Stop this drip when the contact replies</label>' +
       '<label><input type="checkbox" id="ccCl"' + (c.stopOnClosed ? ' checked' : '') + '> Stop this drip when status is Closed or Inactive</label></div>' +
+      '<div class="f camp-test"><label for="ccTestTo">Send test to</label><input id="ccTestTo" type="email" value="' + h(myEmail) + '"><p class="cmuted">A test goes only to this address, with [TEST] on the subject. It does not enroll anyone and does not email CRM contacts.</p></div>' +
       '<div id="ccSteps"></div><button type="button" class="ub" id="ccAdd">Add email</button>' +
       '<div class="camp-queue" id="ccQ"></div>' +
       '<div class="actions"><button class="btn" id="ccSave" type="submit">Save</button></div></form>');
@@ -119,6 +122,10 @@
           '<div class="camp-when">' + whenFields(s, i) + '</div>' +
           '<div class="f"><label for="csS' + i + '">Subject</label><input id="csS' + i + '" data-f="subject" maxlength="200" value="' + h(s.subject || '') + '"></div>' +
           '<div class="f"><label for="csB' + i + '">Message</label><textarea id="csB' + i + '" data-f="body" rows="5">' + h(s.body || '') + '</textarea>' + chips() + '</div>' +
+          '<div class="f"><label for="csImg' + i + '">Image address</label><input id="csImg' + i + '" data-f="imageUrl" maxlength="500" placeholder="https://" value="' + h(s.imageUrl || '') + '"></div>' +
+          '<div class="f"><label for="csAlt' + i + '">Image description</label><input id="csAlt' + i + '" data-f="imageAlt" maxlength="160" value="' + h(s.imageAlt || '') + '"></div>' +
+          (s.imageUrl && /^https:\/\//i.test(s.imageUrl) ? '<img class="camp-prev" src="' + h(s.imageUrl) + '" alt="' + h(s.imageAlt || '') + '">' : '') +
+          '<div class="camp-testrow"><button type="button" class="ub" data-test="' + i + '">Send test</button></div>' +
           '<details class="camp-es"><summary>Spanish version of this email</summary><div class="f"><label for="csSe' + i + '">Spanish subject</label><input id="csSe' + i + '" data-f="subjectEs" maxlength="200" value="' + h(s.subjectEs || '') + '"></div><div class="f"><label for="csBe' + i + '">Spanish message</label><textarea id="csBe' + i + '" data-f="bodyEs" rows="4">' + h(s.bodyEs || '') + '</textarea></div><p class="cmuted">Used only when the contact’s primary language is Spanish and this version is filled in. The Spanish starter campaigns already send Spanish copy as the main message.</p></details></section>';
       }).join('');
       qsa('[data-rm]').forEach(function (b) {
@@ -131,8 +138,28 @@
       if (ok) ok.onclick = function () {
         var ids = qsa('[data-qid]').filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-qid'); });
         ok.disabled = true;
-        A().api('crmCampaignApprove', { ids: ids }).then(function (r) { A().toast((r.sent || 0) + ' sent.'); editor(c.id); }).catch(function (e) { ok.disabled = false; A().toast(e.message, 1); });
+        A().api('crmCampaignApprove', { ids: ids }).then(function (r) {
+          var left = r.remaining || 0;
+          A().toast((r.sent || 0) + ' sent' + (left ? '. ' + left + ' approved emails will go out on the next runs.' : '.'));
+          editor(c.id);
+        }).catch(function (e) { ok.disabled = false; A().toast(e.message, 1); });
       };
+      qsa('[data-test]').forEach(function (b) {
+        b.onclick = function () {
+          read();
+          var s = steps[+b.getAttribute('data-test')];
+          if (!s) return;
+          var to = qs('#ccTestTo').value.trim();
+          b.disabled = true;
+          A().api('crmCampaignSendTest', { to: to, subject: s.subject, body: s.body, imageUrl: s.imageUrl || '', imageAlt: s.imageAlt || '' }).then(function (r) {
+            b.disabled = false;
+            A().toast('Test sent to ' + (r.to || to) + '.');
+          }).catch(function (e) { b.disabled = false; A().toast(e.message, 1); });
+        };
+      });
+      qsa('[data-f="imageUrl"]').forEach(function (el) {
+        el.onchange = function () { read(); paint(); };
+      });
     }
     function whenFields(s, i) {
       if (type === 'drip') return '<label>Days <input type="number" min="0" max="365" data-f="delayDays" value="' + h(s.delayDays || 0) + '"></label><label><select data-f="anchor"><option value="enroll"' + (s.anchor !== 'previous' ? ' selected' : '') + '>After the contact is enrolled</option><option value="previous"' + (s.anchor === 'previous' ? ' selected' : '') + '>After the previous email</option></select></label>';
