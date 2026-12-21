@@ -46,7 +46,7 @@
   function nameOf(c) { return A().cName(c); }
   function chip(k, label) { return '<button type="button" class="msg-chip" data-key="' + k + '">' + h(label) + '</button>'; }
   function chips(ch) {
-    var more = boot && boot.agent ? chip('agent_name', 'Your name') + chip('agent_phone', 'Your phone') + (ch === 'email' ? '' : chip('signature', 'Signature')) + chip('property_address', 'Address') + (ch === 'email' ? chip('city', 'City') : '') : '';
+    var more = boot && boot.agent ? chip('agent_name', 'Your name') + chip('agent_phone', 'Your phone') + (ch === 'email' ? '' : chip('signature', 'Signature')) + chip('property_address', 'Address') + chip('city', 'City') : '';
     return '<div class="msg-tools">' + chip('first_name', 'First name') + chip('last_name', 'Last name') + chip('full_name', 'Full name') + chip('company', 'Company') + more + '</div>';
   }
   /* Sender fields: the server sends them in boot (agent + signature); older servers fall back to the signed-in profile. */
@@ -58,7 +58,7 @@
   function fieldsFor(c, x, ch) {
     var f = L().person(c, x), a = agentFields(ch), k;
     for (k in a) f[k] = a[k];
-    if (ch === 'email' && c && L().placeOf) {
+    if (c && L().placeOf) {
       var p = L().placeOf(c);
       if (p.property_address) f.property_address = p.property_address;
       if (p.city) f.city = p.city;
@@ -354,10 +354,10 @@
   }
   function consentHtml(x) {
     function sel(id, val, email) {
-      return '<select id="' + id + '">' + ['unknown', 'yes', 'no'].map(function (v) { return '<option value="' + v + '"' + (v === (val || 'unknown') ? ' selected' : '') + '>' + (v === 'unknown' ? (email ? 'Unknown (counts as yes)' : 'Unknown') : v === 'yes' ? 'Yes' : 'No') + '</option>'; }).join('') + '</select>';
+      return '<select id="' + id + '">' + ['unknown', 'yes', 'no'].map(function (v) { return '<option value="' + v + '"' + (v === (val || 'unknown') ? ' selected' : '') + '>' + (v === 'unknown' ? 'Unknown (counts as yes)' : v === 'yes' ? 'Yes' : 'No') + '</option>'; }).join('') + '</select>';
     }
     return '<div class="msg-consent"><div class="f"><label for="msgCo">Company</label><input id="msgCo" maxlength="80" value="' + h(x.company || '') + '"></div>' +
-      '<div class="f"><label for="msgCs">Text consent ' + info('Text consent', 'Yes means they agreed to receive texts. Unknown is not a yes. Bulk texts skip anyone who is not Yes.') + '</label>' + sel('msgCs', x.smsConsent) + '</div>' +
+      '<div class="f"><label for="msgCs">Text consent ' + info('Text consent', 'Everyone in your CRM counts as yes for a mass text, including Unknown. No, Opt out text, and STOP stay out of Text All.') + '</label>' + sel('msgCs', x.smsConsent) + '</div>' +
       '<div class="f"><label for="msgCe">Email consent ' + info('Email consent', 'Everyone in your CRM counts as yes for email, including Unknown. No, Opt out email, and Unsubscribe stay out of Email All.') + '</label>' + sel('msgCe', x.emailConsent, true) + '</div>' +
       '<div class="msg-checks"><label><input type="checkbox" id="msgOs"' + (x.smsOptOut ? ' checked' : '') + '> Opt out text</label><label><input type="checkbox" id="msgOe"' + (x.emailOptOut ? ' checked' : '') + '> Opt out email</label></div></div>';
   }
@@ -612,7 +612,7 @@
     var tpls = boot.templates || [];
     shell('', '<div class="msg-steps"><span class="on"><em>1</em> Channel</span><span><em>2</em> People</span><span><em>3</em> Message</span><span><em>4</em> Approve</span></div>' +
       '<div class="card gb msg-sec"><h2>Channel</h2><div class="f"><label for="cn">Name</label><input id="cn" maxlength="80" value="' + h(c.name || '') + '"></div><div class="msg-picks" id="chP"><button type="button" class="ub' + (c.channel !== 'email' ? ' on' : '') + '" data-ch="sms">Text</button><button type="button" class="ub' + (c.channel === 'email' ? ' on' : '') + '" data-ch="email">Email</button></div><div class="msg-picks" id="pvP"></div></div>' +
-      '<div class="card gb msg-sec"><h2>People ' + info('People', 'Uses your groups, type, status, and tags. Someone in two groups is counted once. Opted-out people are left out. Email includes Unknown consent. Texts still need Yes.') + '</h2><div class="msg-picks" id="grP">' + groups.map(function (g) { return '<button type="button" class="msg-pick" data-g="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') + '</div><div class="msg-count" id="cCount"><div><b id="elN">–</b><span id="elS">Counting…</span></div><div><b id="exN">–</b><span id="exS">Counting…</span></div></div><div class="msg-out" id="exL"></div></div>' +
+      '<div class="card gb msg-sec"><h2>People ' + info('People', 'Uses your groups, type, status, and tags. Someone in two groups is counted once. Opted-out people are left out. Email and texts include Unknown consent. No stays out.') + '</h2><div class="msg-picks" id="grP">' + groups.map(function (g) { return '<button type="button" class="msg-pick" data-g="' + h(g.id) + '">' + h(g.name) + '</button>'; }).join('') + '</div><div class="msg-count" id="cCount"><div><b id="elN">–</b><span id="elS">Counting…</span></div><div><b id="exN">–</b><span id="exS">Counting…</span></div></div><div class="msg-out" id="exL"></div></div>' +
       '<div class="card gb msg-sec"><h2>Message</h2>' + (tpls.length ? '<div class="f"><label for="ctpl">Template</label><select id="ctpl"><option value="">Choose</option>' + tplOptions(tpls, true) + '</select></div>' : '') +
       '<div class="f" id="csw"><label for="cs">Subject</label><input id="cs" maxlength="200" value="' + h(c.subject || '') + '"></div><div class="f"><label for="cb">Message</label><textarea id="cb">' + h(c.body || '') + '</textarea></div>' + chips(c.channel) + '<div class="msg-det" id="cdet"></div>' +
       '<div class="f" id="cfw"><label for="cfb">If company is empty</label><input id="cfb" value="' + h((c.fallbacks && c.fallbacks.company) || '') + '"></div>' +
@@ -648,7 +648,7 @@
       c.subject = qs('#cs').value; c.body = qs('#cb').value;
       var fb = c.fallbacks = Object.assign({}, c.fallbacks || {}, { company: qs('#cfb').value });
       var detKeys = L().detailKeys(c.body + ' ' + (c.channel === 'email' ? c.subject : ''));
-      if (c.channel === 'email') detKeys = detKeys.filter(function (k) { return k !== 'property_address' && k !== 'city'; });
+      detKeys = detKeys.filter(function (k) { return k !== 'property_address' && k !== 'city'; });
       detailInputs(document, 'cdet', detKeys, fb, paintLocal);
       var fields = sampleFields();
       var body = L().fill(c.body, fields, c.fallbacks);
@@ -674,13 +674,13 @@
     }
     function markCounting() { qs('#elS').textContent = 'Counting…'; qs('#exS').textContent = 'Counting…'; }
     function countKey() {
-      var need = c.channel === 'email' ? L().placeNeeds((c.subject || '') + '\n' + (c.body || '')) : { property_address: 0, city: 0 };
+      var need = L().placeNeeds((c.subject || '') + '\n' + (c.body || ''));
       return (c.channel === 'email' ? 'e' : 's') + ':' + filter.groupIds.slice().sort().join('|') + ':' + need.property_address + need.city;
     }
     function fetchCount() {
       var mine = ++reqN, key = countKey();
       if (countMem[key]) { showCount(countMem[key]); return; }
-      A().api('msgPreview', { channel: c.channel, bulk: true, countsOnly: true, perContact: c.channel === 'email', subject: c.subject || '', body: c.body || '', groupIds: filter.groupIds.slice() }).then(function (p) {
+      A().api('msgPreview', { channel: c.channel, bulk: true, countsOnly: true, perContact: true, subject: c.subject || '', body: c.body || '', groupIds: filter.groupIds.slice() }).then(function (p) {
         if (mine !== reqN) return;
         countMem[key] = p; showCount(p);
       }).catch(function (e) { if (mine !== reqN) return; qs('#cErr').innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
@@ -709,7 +709,7 @@
     qs('#cApp').onclick = function () {
       var btn = this; btn.disabled = true;
       if (c.channel === 'email' && !mailboxOn()) { btn.disabled = false; qs('#cErr').innerHTML = '<div class="err">Connect your business mailbox to send email. ' + lockNote() + '</div>'; return; }
-      A().api('msgSaveCampaign', { id: c.id, name: qs('#cn').value || 'Campaign', channel: c.channel, provider: c.channel === 'email' ? 'email_connector' : (c.provider || 'native_device'), subject: qs('#cs').value, body: qs('#cb').value, fallbacks: c.fallbacks || { company: qs('#cfb').value }, groupIds: filter.groupIds, perContact: c.channel === 'email' }).then(function (s) {
+      A().api('msgSaveCampaign', { id: c.id, name: qs('#cn').value || 'Campaign', channel: c.channel, provider: c.channel === 'email' ? 'email_connector' : (c.provider || 'native_device'), subject: qs('#cs').value, body: qs('#cb').value, fallbacks: c.fallbacks || { company: qs('#cfb').value }, groupIds: filter.groupIds, perContact: true }).then(function (s) {
         return A().api('msgApprove', { id: s.campaign.id });
       }).then(function (s) { boot = null; location.hash = '#/crm/messages/s/' + s.campaign.id; }).catch(function (e) { btn.disabled = false; qs('#cErr').innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
     };
@@ -883,7 +883,7 @@
         (ch === 'email' ? '<div class="f"><label for="bkS">Subject</label><input type="text" id="bkS" maxlength="200"></div>' : '') +
         '<div class="f"><label for="bkB">Message</label><textarea id="bkB" rows="6" maxlength="' + (ch === 'email' ? 5000 : 640) + '"></textarea>' + chips(ch) + '</div>' +
         '<div class="msg-det" id="bkD"></div>' +
-        (ch === 'email' ? '<p class="msg-metrics">Each person gets their own email. Address and city come from that contact. You are not CC\'d or BCC\'d, and recipients do not see each other.</p>' : '') +
+        '<p class="msg-metrics">' + (ch === 'email' ? 'Each person gets their own email. Address and city come from that contact. You are not CC\'d or BCC\'d, and recipients do not see each other.' : 'Each person gets their own text. Address and city come from that contact. Recipients do not see each other.') + '</p>' +
         '<div class="msg-live"><small>Preview</small><p id="bkP" class="msg-sig-msg"></p><small class="msg-metrics" id="bkM"></small></div>' +
         '<div class="msg-dock"><button class="btn" id="bkGo" type="button" disabled>Send</button><span class="msg-metrics" id="bkC"></span></div>', true);
       m.classList.add('msg-bulk');
@@ -895,11 +895,11 @@
       }
       function fields() {
         var list = own.filter(function (c) { return ids().indexOf(c.id) >= 0; });
-        var pool = ch === 'email' ? list.filter(function (c) { return L().soloEmail(c.email); }) : list;
+        var pool = ch === 'email' ? list.filter(function (c) { return L().soloEmail(c.email); }) : list.filter(function (c) { return L().e164(c.phone); });
         if (!pool.length) pool = list;
         var bodyNow = qs('#bkB', m) ? qs('#bkB', m).value : '';
         var subNow = ch === 'email' && qs('#bkS', m) ? qs('#bkS', m).value : '';
-        var need = ch === 'email' ? L().placeNeeds(subNow + '\n' + bodyNow) : {};
+        var need = L().placeNeeds(subNow + '\n' + bodyNow);
         var x = pool.filter(function (c) {
           var p = L().placeOf(c);
           if (need.property_address && !p.property_address) return false;
@@ -912,7 +912,7 @@
         var list = ids(), body = qs('#bkB', m).value, sub = ch === 'email' ? qs('#bkS', m).value : '';
         qs('#bkWho', m).textContent = (picked.length ? picked.length + ' checked client' + (picked.length === 1 ? '' : 's') : 'No clients checked') + (groups.length ? ' + ' + groups.length + ' group' + (groups.length === 1 ? '' : 's') : '') + ' · ' + list.length + ' total';
         var keys = L().detailKeys(sub + '\n' + body);
-        if (ch === 'email') keys = keys.filter(function (k) { return k !== 'property_address' && k !== 'city'; });
+        keys = keys.filter(function (k) { return k !== 'property_address' && k !== 'city'; });
         detailInputs(m, 'bkD', keys, vals, paint);
         var f = L().fill(body, fields(), vals), fs = L().fill(sub, fields(), vals);
         var shown = ch === 'email' ? (fs.text ? fs.text + '\n\n' : '') + withSig(f.text) : smsText(f.text);
@@ -928,25 +928,25 @@
         timer = setTimeout(function () {
           var subNow = ch === 'email' && qs('#bkS', m) ? qs('#bkS', m).value : '';
           var bodyNow = qs('#bkB', m) ? qs('#bkB', m).value : '';
-          A().api('msgPreview', { channel: ch, bulk: true, countsOnly: true, includeIds: list, perContact: ch === 'email', subject: subNow, body: bodyNow }).then(function (p) {
+          A().api('msgPreview', { channel: ch, bulk: true, countsOnly: true, includeIds: list, perContact: true, subject: subNow, body: bodyNow }).then(function (p) {
             if (mine !== reqN) return;
             count = p.count != null ? p.count : (p.rows || []).length;
             var ex = p.excludedCount != null ? p.excludedCount : (p.excluded || []).length;
-            qs('#bkC', m).textContent = count + ' will get it' + (ex ? ' · ' + ex + ' left out (' + (ch === 'email' ? 'opted out, unsubscribed, bad email, or no address' : 'opted out, no consent, or no mobile') + ')' : '');
+            qs('#bkC', m).textContent = count + ' will get it' + (ex ? ' · ' + ex + ' left out (' + (ch === 'email' ? 'opted out, unsubscribed, bad email, or no address' : 'opted out, no consent, no mobile, or no address') + ')' : '');
             paint();
           }).catch(function (e) { if (mine === reqN) qs('#bkC', m).textContent = e.message; });
         }, 250);
       }
       qsa('[data-bg]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-bg'), i = groups.indexOf(id); if (i >= 0) groups.splice(i, 1); else groups.push(id); b.classList.toggle('on', i < 0); b.setAttribute('aria-pressed', String(i < 0)); recount(); }; });
       qs('#bkT', m).onchange = function () { var t = tpls.filter(function (x) { return x.id === this.value; }, this)[0]; if (t) { qs('#bkB', m).value = t.body || ''; if (ch === 'email') qs('#bkS', m).value = t.subject || ''; } paint(); recount(); };
-      ['#bkB', '#bkS'].forEach(function (k) { var el = qs(k, m); if (el) el.oninput = function () { paint(); if (ch === 'email') recount(); }; });
-      qsa('.msg-chip[data-key]', m).forEach(function (b) { b.onclick = function () { insertAt(qs('#bkB', m), '{{' + b.getAttribute('data-key') + '}}'); paint(); if (ch === 'email') recount(); }; });
+      ['#bkB', '#bkS'].forEach(function (k) { var el = qs(k, m); if (el) el.oninput = function () { paint(); recount(); }; });
+      qsa('.msg-chip[data-key]', m).forEach(function (b) { b.onclick = function () { insertAt(qs('#bkB', m), '{{' + b.getAttribute('data-key') + '}}'); paint(); recount(); }; });
       qs('#bkGo', m).onclick = function () {
         var btn = this, list = ids(), err = qs('#bkE', m), body = qs('#bkB', m).value, sub = ch === 'email' ? qs('#bkS', m).value : '';
         if (!list.length) return;
         btn.disabled = true; btn.textContent = 'Sending…'; err.innerHTML = '';
         var day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        A().api('msgSaveCampaign', { name: (ch === 'email' ? 'Bulk email' : 'Bulk text') + ' · ' + day, channel: ch, provider: ch === 'email' ? 'email_connector' : 'twilio_byo', subject: sub, body: body, fallbacks: vals, includeIds: list, perContact: ch === 'email' })
+        A().api('msgSaveCampaign', { name: (ch === 'email' ? 'Bulk email' : 'Bulk text') + ' · ' + day, channel: ch, provider: ch === 'email' ? 'email_connector' : 'twilio_byo', subject: sub, body: body, fallbacks: vals, includeIds: list, perContact: true })
           .then(function (r) { return A().api('msgApprove', { id: r.campaign.id }).then(function () { return A().api('msgCampaignAct', { id: r.campaign.id, op: 'start' }); }).then(function () { return r.campaign.id; }); })
           .then(function (id) { m.close(); A().toast('Sending to ' + count + '. Each message is saved to the client’s history.'); if (o.done) o.done(); location.hash = '#/crm/messages/s/' + id; })
           .catch(function (e) { btn.disabled = false; btn.textContent = 'Send'; err.innerHTML = '<div class="err">' + h(e.message) + '</div>'; });

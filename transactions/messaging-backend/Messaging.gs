@@ -96,6 +96,8 @@ function msgSoloEmail_(v) {
 }
 /* Unknown and blank email consent stay stored that way. Sending treats them as yes because the contact is in the CRM. Explicit No is not. */
 function msgEmailAllows_(extra) { return String(extra && extra.emailConsent || '').trim().toLowerCase() !== 'no'; }
+/* Unknown and blank text consent stay stored that way. A mass text treats them as yes because the contact is in the CRM. Explicit No is not. STOP / opt-out is a separate check. */
+function msgSmsAllows_(extra) { return String(extra && extra.smsConsent || '').trim().toLowerCase() !== 'no'; }
 function msgBounce_(msg) {
   var s = String(msg || '');
   if (!s || /password|daily (mailbox )?limit|relay|not configured|opted out|cap reached/i.test(s)) return false;
@@ -453,7 +455,7 @@ function msgEligible_(ctx, body) {
     if (!address) { excluded.push({ id: c.id, name: name, reason: channel === 'email' ? (msgMail_(c.email) ? 'Bad email' : 'No email') : 'No mobile' }); return; }
     if ((channel === 'email' ? msgOn_(x.emailOptOut) : msgOn_(x.smsOptOut)) || msgSuppressed_(ctx.user.id, channel, address)) { excluded.push({ id: c.id, name: name, reason: 'Opted out' }); return; }
     if (body.bulk !== false && channel === 'email' && !msgEmailAllows_(x)) { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
-    if (body.bulk !== false && channel !== 'email' && x.smsConsent !== 'yes') { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
+    if (body.bulk !== false && channel !== 'email' && !msgSmsAllows_(x)) { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
     eligible.push({ id: c.id, name: name, address: address, client: c, extra: x });
   });
   return { eligible: eligible, excluded: excluded };
@@ -521,7 +523,7 @@ MSG_ACTIONS.msgPreview = function (ctx) {
   var pack = packOf(), fb0 = b.fallbacks || {};
   var rows = pack.eligible.map(function (p) {
     var fields = msgFields_(ctx.user.id, p.client, p.extra, b.channel === 'email' ? 'email' : 'sms');
-    var fb = b.channel === 'email' ? msgStampPlace_(fields, p.client, fb0, per) : fb0;
+    var fb = per ? msgStampPlace_(fields, p.client, fb0, true) : (b.channel === 'email' ? msgStampPlace_(fields, p.client, fb0, false) : fb0);
     var msg = msgFill_(b.body || '', fields, fb);
     var sub = msgFill_(b.subject || '', fields, fb);
     var text = (b.channel === 'email' ? msgWithSig_(ctx.user.id, msg.text) : msgSmsBrand_(msg.text)) + (b.channel === 'email' && b.bulk !== false ? msgFooter_(msgUnsubUrl_(ctx, p.address), ctx.user.id) : '');
@@ -632,9 +634,14 @@ function msgPump_(ctx, c, limit) {
       if (!mailTo) { update_('MsgRecipients', r, { status: 'failed', error: 'Bad email', updatedAt: nowIso_() }); msgWriteSend_(ctx, c, r, 'failed'); continue; }
       r.address = mailTo;
     }
+    if (c.channel === 'sms') {
+      var smsTo = msgE164_(r.address);
+      if (!smsTo) { update_('MsgRecipients', r, { status: 'failed', error: 'No mobile', updatedAt: nowIso_() }); msgWriteSend_(ctx, c, r, 'failed'); continue; }
+      r.address = smsTo;
+    }
     update_('MsgRecipients', r, { status: 'send_initiated', updatedAt: nowIso_() });
     try {
-      /* One RCPT, no cc and no bcc. The agent is not copied and recipients never share a message. */
+      /* One recipient per message. No cc, no bcc, and no group text, so people cannot see each other. */
       var res = c.provider === 'twilio_byo' ? msgTwilioSend_(conn, msgSecret_(conn), r.address, r.body) : msgRelaySend_(conn, msgSecret_(conn), { to: r.address, from: conn.sender, fromName: cfg.fromName || '', subject: r.subject, text: r.body, html: msgHtml_(c.userId, r.body) });
       update_('MsgRecipients', r, { status: 'sent', extId: (res && (res.sid || res.id)) || '', updatedAt: nowIso_() });
       msgWriteSend_(ctx, c, r, 'sent');
@@ -723,6 +730,8 @@ MSG_ACTIONS.msgUnsubscribe = function (ctx) {
 function msgTwilioSend_(conn, token, to, body) {
   var cfg = conn.config || {}, sid = cfg.accountSid;
   if (!sid || !token) fail_('Enter the Twilio Account SID and auth token.');
+  to = msgE164_(to);
+  if (!to) fail_('Each text goes to one mobile number.');
   var payload = { To: to, Body: body };
   if (cfg.serviceSid) payload.MessagingServiceSid = cfg.serviceSid; else payload.From = msgE164_(conn.sender);
   var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', {

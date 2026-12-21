@@ -61,6 +61,10 @@ assert.strictEqual(L.emailAllows({ emailConsent: 'unknown' }), true);
 assert.strictEqual(L.emailAllows({}), true);
 assert.strictEqual(L.emailAllows({ emailConsent: 'yes' }), true);
 assert.strictEqual(L.emailAllows({ emailConsent: 'no' }), false);
+assert.strictEqual(L.smsAllows({ smsConsent: 'unknown' }), true);
+assert.strictEqual(L.smsAllows({}), true);
+assert.strictEqual(L.smsAllows({ smsConsent: 'yes' }), true);
+assert.strictEqual(L.smsAllows({ smsConsent: 'no' }), false);
 assert.strictEqual(L.soloEmail(' A@B.co '), 'a@b.co');
 assert.strictEqual(L.soloEmail('a@b.co, c@d.co'), '');
 assert.strictEqual(L.soloEmail('not-an-email'), '');
@@ -88,17 +92,35 @@ assert.ok(mailBook.excluded.some(function (x) { return x.id === 'N' && x.reason 
 assert.ok(mailBook.excluded.some(function (x) { return x.id === 'O' && x.reason === 'Opted out'; }));
 assert.ok(mailBook.excluded.some(function (x) { return x.id === 'B' && x.reason === 'Bad email'; }));
 assert.ok(mailBook.excluded.some(function (x) { return x.id === 'S' && x.reason === 'Opted out'; }));
-var smsUnknown = L.eligible([{ id: 'U', firstName: 'Una', phone: '951-555-0100', deleted: false }], { channel: 'sms', bulk: true, extras: { U: { smsConsent: 'unknown' } }, suppression: [] });
-assert.strictEqual(smsUnknown.eligible.length, 0);
-assert.strictEqual(smsUnknown.excluded[0].reason, 'No consent');
+var smsBook = L.eligible([
+  { id: 'U', firstName: 'Una', phone: '951-555-0100', deleted: false },
+  { id: 'K', firstName: 'Blank', phone: '951-555-0101', deleted: false },
+  { id: 'N', firstName: 'No', phone: '951-555-0102', deleted: false },
+  { id: 'O', firstName: 'Out', phone: '951-555-0103', deleted: false },
+  { id: 'S', firstName: 'Stop', phone: '951-555-0104', deleted: false },
+  { id: 'M', firstName: 'None', phone: '', deleted: false }
+], { channel: 'sms', bulk: true, extras: { U: { smsConsent: 'unknown' }, N: { smsConsent: 'no' }, O: { smsConsent: 'yes', smsOptOut: true }, S: { smsConsent: 'yes' }, M: { smsConsent: 'unknown' } }, suppression: [{ channel: 'sms', address: '+19515550104', reason: 'sms_stop' }] });
+assert.deepStrictEqual(Array.from(smsBook.eligible.map(function (x) { return x.id; })), ['U', 'K']);
+assert.ok(smsBook.excluded.some(function (x) { return x.id === 'N' && x.reason === 'No consent'; }));
+assert.ok(smsBook.excluded.some(function (x) { return x.id === 'O' && x.reason === 'Opted out'; }));
+assert.ok(smsBook.excluded.some(function (x) { return x.id === 'S' && x.reason === 'Opted out'; }));
+assert.ok(smsBook.excluded.some(function (x) { return x.id === 'M' && x.reason === 'No mobile'; }));
+var smsPlaced = L.applyPlaceList(L.eligible([
+  { id: 'A', firstName: 'Ann', phone: '951-555-0110', address: '1 Oak St, Rialto, CA 92376', deleted: false },
+  { id: 'Z', firstName: 'Zoe', phone: '951-555-0111', address: '9 Pine St', deleted: false }
+], { channel: 'sms', bulk: true, extras: {}, suppression: [] }), 'Hi {{first_name}} in {{city}} at {{property_address}}');
+assert.deepStrictEqual(Array.from(smsPlaced.eligible.map(function (x) { return x.id; })), ['A']);
+assert.strictEqual(smsPlaced.excluded[0].reason, 'No city');
 var placed = L.applyPlaceList(L.eligible([
   { id: 'A', firstName: 'Ann', email: 'ann@e.test', address: '1 Oak St, Rialto, CA 92376', deleted: false },
   { id: 'Z', firstName: 'Zoe', email: 'zoe@e.test', address: '9 Pine St', deleted: false }
 ], { channel: 'email', bulk: true, extras: {}, suppression: [] }), 'Hi {{first_name}} in {{city}} at {{property_address}}');
 assert.deepStrictEqual(Array.from(placed.eligible.map(function (x) { return x.id; })), ['A']);
 assert.strictEqual(placed.excluded[0].reason, 'No city');
-assert.ok(ui.indexOf('perContact: ch === \'email\'') >= 0, 'Email All sends per contact');
-assert.ok(ui.indexOf('k !== \'property_address\' && k !== \'city\'') >= 0, 'Email All has no shared address box');
+assert.ok(ui.indexOf('perContact: true') >= 0, 'Email All and Text All send per contact');
+assert.ok(ui.indexOf('perContact: ch === \'email\'') < 0, 'Text All is not left on the old shared-address path');
+assert.ok(ui.indexOf('k !== \'property_address\' && k !== \'city\'') >= 0, 'Email All and Text All have no shared address box');
+assert.ok(ui.indexOf('Each person gets their own text') >= 0, 'Text All says each text is individual');
 assert.ok(app.indexOf('class="ebad"') >= 0 && app.indexOf('emailMarked(') >= 0, 'bad email mark sits on the address');
 assert.strictEqual(L.footer('u', 'Alex Agent'), '\nENESMA Realty\nUnsubscribe: u');   // brokerage name only, no repeated agent name, no DRE #
 assert.ok(!/Haven Ave|Rancho Cucamonga|Alex Agent|—/.test(L.footer('u', 'Alex Agent')));   // no office address, no dash/name line
@@ -309,6 +331,56 @@ call({ action: 'login', email: 'agent@demo.test', password: 'demo' }).then(funct
       assert.ok(jordan.body.indexOf('400 Sample St') >= 0 && jordan.body.indexOf('10 Sample Ln') < 0, jordan.body);
       assert.ok(sam.body.indexOf('10 Sample Ln') >= 0 && sam.body.indexOf('400 Sample St') < 0, sam.body);
       assert.ok(jordan.body.indexOf('sam.sample.client@example.test') < 0 && sam.body.indexOf('jordan.hale.sample.client@example.test') < 0);
+      return call({ action: 'msgSaveClient', token: t, clientId: 'M1', extra: { smsConsent: 'unknown', smsOptOut: false } });
+    }).then(function () {
+      return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, perContact: true, countsOnly: true, body: 'Hi {{first_name}}', includeIds: ['C1', 'M1'] });
+    }).then(function (smsUnk) {
+      assert.strictEqual(smsUnk.count, 2, 'Unknown text consent is included');
+      return call({ action: 'msgSaveClient', token: t, clientId: 'M1', extra: { smsConsent: 'no' } });
+    }).then(function () {
+      return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, perContact: true, countsOnly: true, body: 'Hi {{first_name}}', includeIds: ['C1', 'M1'] });
+    }).then(function (smsNo) {
+      assert.strictEqual(smsNo.count, 1);
+      assert.ok(smsNo.excluded.some(function (x) { return x.id === 'M1' && x.reason === 'No consent'; }));
+      return call({ action: 'msgSaveClient', token: t, clientId: 'M1', extra: { smsConsent: 'yes', smsOptOut: false } });
+    }).then(function () {
+      return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, perContact: true, body: 'See {{property_address}} in {{city}}', includeIds: ['C1', 'M1'] });
+    }).then(function (smsHomes) {
+      var byId = {};
+      smsHomes.rows.forEach(function (r) { byId[r.id] = r; });
+      assert.ok(!byId.C1, 'a contact with no city is left out when the text uses city');
+      assert.ok(smsHomes.excluded.some(function (x) { return x.id === 'C1' && x.reason === 'No city'; }));
+      assert.ok(byId.M1 && byId.M1.body.indexOf('10 Sample Ln') >= 0 && byId.M1.body.indexOf('Rialto') >= 0, byId.M1 && byId.M1.body);
+      return call({ action: 'msgPreview', token: t, channel: 'sms', bulk: true, perContact: true, body: 'See {{property_address}}', includeIds: ['C1', 'M1'], fallbacks: { property_address: 'SHARED BOX' } });
+    }).then(function (smsStreets) {
+      var byId = {};
+      smsStreets.rows.forEach(function (r) { byId[r.id] = r; });
+      assert.ok(byId.C1 && byId.C1.body.indexOf('400 Sample St') >= 0 && byId.C1.body.indexOf('SHARED BOX') < 0, byId.C1 && byId.C1.body);
+      assert.ok(byId.M1 && byId.M1.body.indexOf('10 Sample Ln') >= 0 && byId.M1.body.indexOf('400 Sample St') < 0, byId.M1 && byId.M1.body);
+      return call({ action: 'msgSaveCampaign', token: t, name: 'Separate texts', channel: 'sms', provider: 'twilio_byo', body: 'See {{property_address}}', includeIds: ['C1', 'M1'], perContact: true, fallbacks: { property_address: 'SHARED BOX' } });
+    }).then(function (saved) {
+      assert.strictEqual(saved.campaign.filter.perContact, true);
+      return call({ action: 'msgApprove', token: t, id: saved.campaign.id });
+    }).then(function (ap) {
+      return call({ action: 'msgCampaignAct', token: t, id: ap.campaign.id, op: 'start' });
+    }).then(function (started) {
+      return call({ action: 'msgCampaignAct', token: t, id: started.campaign.id, op: 'refresh' });
+    }).then(function (one) {
+      return call({ action: 'msgCampaignAct', token: t, id: one.campaign.id, op: 'refresh' });
+    }).then(function (two) {
+      var sent = two.recipients.filter(function (r) { return r.status === 'sent' || r.status === 'delivered'; });
+      assert.strictEqual(sent.length, 2);
+      var tos = Array.from(sent.map(function (r) { return r.address; })).sort();
+      assert.strictEqual(tos.join(','), '+19515550142,+19515550160');
+      sent.forEach(function (r) {
+        assert.ok(r.body.indexOf('SHARED BOX') < 0, r.body);
+        assert.ok(r.address.indexOf(',') < 0 && r.address.indexOf(';') < 0, r.address);
+      });
+      var jordan = sent.filter(function (r) { return r.address === '+19515550142'; })[0];
+      var sam = sent.filter(function (r) { return r.address === '+19515550160'; })[0];
+      assert.ok(jordan.body.indexOf('400 Sample St') >= 0 && jordan.body.indexOf('10 Sample Ln') < 0, jordan.body);
+      assert.ok(sam.body.indexOf('10 Sample Ln') >= 0 && sam.body.indexOf('400 Sample St') < 0, sam.body);
+      assert.ok(jordan.body.indexOf('+19515550160') < 0 && sam.body.indexOf('+19515550142') < 0);
       return call({ action: 'msgSaveClient', token: t, clientId: 'M1', extra: { emailOptOut: true } });
     }).then(function () {
       return call({ action: 'msgPreview', token: t, channel: 'email', bulk: true, perContact: true, countsOnly: true, subject: 'Hi', body: 'Hi', includeIds: ['M1'] });
