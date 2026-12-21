@@ -133,6 +133,6 @@ Sign in, open CRM, open your own client.
 
 1. **Text** opens Messages. Come back and tap **I sent it**. The line shows under Messages and as a note.
 2. **Email** opens Mail the same way.
-3. Set Text consent to Yes on two of your clients in one group. Build a text campaign for that group. People with no mobile number, no Yes, or an opt-out are left out. Approve once, then Start.
+3. Build a text campaign for one group. Unknown and blank text consent count as yes. People with no mobile number, text consent No, or an opt-out / STOP are left out. Each text is filled from that contact and sent to that one number. Approve once, then Start.
 4. Leave Twilio off. **Send test** uses your own Twilio account.
 5. Leave Mailbox off until step 8. Then connect your own Gmail, Yahoo, iCloud, or Outlook app password and send the test to yourself.

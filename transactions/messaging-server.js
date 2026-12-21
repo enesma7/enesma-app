@@ -69,9 +69,9 @@
     }
     function agentOf(u) { var sg = sigOf(u), n = agentName(u); return { agent_name: n, agent_first_name: u.firstName || n.split(' ')[0] || '', agent_phone: sg.email.phone || fmtPhone(u.phone), agent_email: sg.email.email || '' }; }
     function fieldsFor(u, c, x, channel) { var f = L.person(c, x), a = agentOf(u), k; for (k in a) f[k] = a[k]; f.signature = channel === 'email' ? '' : sigOf(u).text; return f; }
-    /* Per-contact email: the contact's address and city win, and a shared fallback cannot fill them. */
+    /* Per-contact Email All / Text All: the contact's address and city win, and a shared fallback cannot fill them. */
     function placeFallbacks(fields, client, fb, perContact) {
-      if (channelEmailPlace(perContact)) {
+      if (perContact) {
         var p = L.placeOf(client), next = Object.assign({}, fb || {});
         delete next.property_address; delete next.city;
         if (p.property_address) fields.property_address = p.property_address;
@@ -83,7 +83,6 @@
       if (one.city && !fields.city) fields.city = one.city;
       return fb || {};
     }
-    function channelEmailPlace(perContact) { return !!perContact; }
     function markBounced(clientId, address, err) {
       if (!L.emailRecipientError(err)) return;
       var x = extra(clientId);
@@ -246,7 +245,7 @@
       var fb0 = body.fallbacks || {};
       var rows = pack.eligible.map(function (p) {
         var fields = fieldsFor(u, p.client, p.extra, body.channel === 'email' ? 'email' : 'sms');
-        var fb = body.channel === 'email' ? placeFallbacks(fields, p.client, fb0, per) : fb0;
+        var fb = per ? placeFallbacks(fields, p.client, fb0, true) : (body.channel === 'email' ? placeFallbacks(fields, p.client, fb0, false) : fb0);
         var msg = L.fill(body.body || '', fields, fb);
         var sub = L.fill(body.subject || '', fields, fb);
         var text = (body.channel === 'email' ? withSig(u, msg.text) : L.smsBrand(msg.text)) + (body.channel === 'email' && body.bulk !== false ? L.footer(unsubUrl(u, p.address), agentName(u)) : '');
@@ -358,9 +357,14 @@
           if (!to) { r.status = 'failed'; r.error = 'Bad email'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'failed'); continue; }
           r.address = to;
         }
+        if (c.channel === 'sms') {
+          var smsTo = L.e164(r.address);
+          if (!smsTo) { r.status = 'failed'; r.error = 'No mobile'; r.updatedAt = deps.now(); writeSendLog(u, c, r, 'failed'); continue; }
+          r.address = smsTo;
+        }
         r.status = 'send_initiated'; r.updatedAt = deps.now();
         try {
-          /* One recipient per message. No cc and no bcc, so the agent is not copied and people cannot see each other. */
+          /* One recipient per message. No cc, no bcc, and no group text, so people cannot see each other. */
           var res = c.provider === 'twilio_byo' ? deps.sendTwilio(conn, sec, r.address, r.body) : deps.sendEmail(conn, sec, { to: r.address, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: r.subject, text: r.body });
           r.status = 'sent'; r.extId = (res && (res.sid || res.id)) || ''; r.updatedAt = deps.now();
           writeSendLog(u, c, r, 'sent');

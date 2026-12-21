@@ -6,8 +6,8 @@
   var EXT = '^{}\\[~]|€';
   var KEYS = { first_name: 1, last_name: 1, full_name: 1, company: 1, agent_name: 1, agent_first_name: 1, agent_phone: 1, agent_email: 1, signature: 1, property_address: 1, city: 1, open_house_date: 1, open_house_time: 1, appointment_time: 1 };
   var OPTIONAL = { signature: 1 };
-  /* Shared blanks an agent types once (open house, appointment). property_address stays here for texts and event campaigns.
-     Email All does not use it: that address and city come from each contact. */
+  /* Shared blanks an agent types once (open house, appointment). property_address stays here for event campaigns.
+     Email All and Text All do not use it: that address and city come from each contact. */
   var DETAILS = { property_address: 'Property address', open_house_date: 'Open house date', open_house_time: 'Open house hours', appointment_time: 'Appointment time' };
   var STATES = { AL: 1, AK: 1, AZ: 1, AR: 1, CA: 1, CO: 1, CT: 1, DE: 1, DC: 1, FL: 1, GA: 1, HI: 1, ID: 1, IL: 1, IN: 1, IA: 1, KS: 1, KY: 1, LA: 1, ME: 1, MD: 1, MA: 1, MI: 1, MN: 1, MS: 1, MO: 1, MT: 1, NE: 1, NV: 1, NH: 1, NJ: 1, NM: 1, NY: 1, NC: 1, ND: 1, OH: 1, OK: 1, OR: 1, PA: 1, RI: 1, SC: 1, SD: 1, TN: 1, TX: 1, UT: 1, VT: 1, VA: 1, WA: 1, WV: 1, WI: 1, WY: 1 };
   var ALIAS = { firstname: 'first_name', lastname: 'last_name', fullname: 'full_name', first: 'first_name', last: 'last_name', name: 'full_name' };
@@ -185,6 +185,11 @@
   function emailAllows(extra) {
     return String(extra && extra.emailConsent || '').trim().toLowerCase() !== 'no';
   }
+  /* Being in the CRM is text consent for a mass text. Only an explicit No is a refusal.
+     Unknown and blank stay stored as they are and are treated as yes here. STOP / opt-out is a separate check. */
+  function smsAllows(extra) {
+    return String(extra && extra.smsConsent || '').trim().toLowerCase() !== 'no';
+  }
   function emailRecipientError(msg) {
     var s = String(msg || '');
     if (!s || /password|daily (mailbox )?limit|relay|not configured|opted out|cap reached/i.test(s)) return false;
@@ -352,7 +357,7 @@
       }
       if (suppressed[address] || (channel === 'email' ? extra.emailOptOut : extra.smsOptOut)) { excluded.push({ id: c.id, name: name, reason: 'Opted out' }); return; }
       if (bulk && channel === 'email' && !emailAllows(extra)) { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
-      if (bulk && channel !== 'email' && extra.smsConsent !== 'yes') { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
+      if (bulk && channel !== 'email' && !smsAllows(extra)) { excluded.push({ id: c.id, name: name, reason: 'No consent' }); return; }
       eligible.push({ id: c.id, name: name, address: address, client: c, extra: extra });
     });
     return { eligible: eligible, excluded: excluded };
@@ -361,7 +366,7 @@
   root.TCMsgLogic = {
     OFFICE: OFFICE, PROVIDERS: PROVIDERS, sha256: sha256, hex: hex, hmac: hmac, b64url: b64url,
     seal: seal, openSeal: openSeal, signToken: signToken, readToken: readToken,
-    digits: digits, e164: e164, normEmail: normEmail, soloEmail: soloEmail, emailAllows: emailAllows, emailRecipientError: emailRecipientError,
+    digits: digits, e164: e164, normEmail: normEmail, soloEmail: soloEmail, emailAllows: emailAllows, smsAllows: smsAllows, emailRecipientError: emailRecipientError,
     smsLink: smsLink, mailLink: mailLink, person: person, placeOf: placeOf, placeNeeds: placeNeeds, applyPlaceList: applyPlaceList,
     fill: fill, DETAILS: DETAILS, detailKeys: detailKeys, gsm: gsm, footer: footer, smsBrand: smsBrand, eligible: eligible
   };
