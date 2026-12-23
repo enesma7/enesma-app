@@ -53,7 +53,7 @@ function api(action, params) {
     return afterCall(action, loadMock().then(function (m) { return m.call(body); }).then(unwrap));
   }
   return afterCall(action, fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', credentials: 'omit', cache: 'no-store' })
-    .then(function (r) { if (!r.ok) throw new Error('Server error ' + r.status); return r.json(); }, function () { throw new Error('Could not reach the server. Check your connection and try again.'); })
+    .then(function (r) { if (!r.ok) throw new Error('Server error ' + r.status); return r.json().catch(function () { throw new Error('The server could not finish that request. Try again.'); }); }, function () { throw new Error('Could not reach the server. Check your connection and try again.'); })
     .then(unwrap));
 }
 /* Demo data (mock.js) is only downloaded in demo mode. */
@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=38';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=39';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -70,7 +70,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -1732,15 +1732,69 @@ function tcModal() {
 
 /* ---------------- files ---------------- */
 var MAX = 20 * 1024 * 1024;
+var UP_LARGE_MAX = 150 * 1024 * 1024;
+var UP_CHUNK = 2560 * 1024;
+function upMax() { return S.largeUpload ? UP_LARGE_MAX : MAX; }
 function bytesToB64(bytes) { var s = '', ch = 0x8000; for (var i = 0; i < bytes.length; i += ch) s += String.fromCharCode.apply(null, bytes.subarray(i, i + ch)); return btoa(s); }
+function upProgress(name, sent, total) {
+  var el = document.getElementById('uprog');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'uprog'; el.className = 'uprog';
+    el.innerHTML = '<div class="uprog-n"></div><div class="uprog-b"><i></i></div><div class="uprog-p"></div>';
+    document.body.appendChild(el);
+  }
+  var pct = total ? Math.min(100, Math.round((sent / total) * 100)) : 0;
+  el.querySelector('.uprog-n').textContent = name || '';
+  el.querySelector('.uprog-p').textContent = pct + '% · ' + (sent ? fmtSize(sent) : '0 KB') + ' / ' + fmtSize(total || 0);
+  el.querySelector('i').style.width = pct + '%';
+}
+function upProgressDone() { var el = document.getElementById('uprog'); if (el) el.remove(); }
+function upRetry(fn, left) {
+  return fn().catch(function (e) {
+    if (left <= 1 || (e && (e.code === 'AUTH' || e.code === 'UPLOAD_EXPIRED' || e.code === 'FILE_TOO_LARGE'))) throw e;
+    return new Promise(function (res) { setTimeout(res, 400); }).then(function () { return upRetry(fn, left - 1); });
+  });
+}
+function chunkUpload(meta, bytes, onProg) {
+  var uploadId = '', sent = 0, total = bytes.length;
+  if (onProg) onProg(0, total);
+  return api('uploadBegin', { txnId: meta.txnId, itemId: meta.itemId || '', name: meta.name, mime: 'application/pdf', size: total, kind: meta.kind || 'file', pages: meta.pages || '', sourceDocId: meta.sourceDocId || '', pageRange: meta.pageRange || '', miscTitle: meta.miscTitle || undefined }).then(function (d) {
+    uploadId = d.uploadId;
+    var chunk = Number(d.chunkSize) || UP_CHUNK;
+    function next() {
+      if (sent >= total) return Promise.resolve();
+      var end = Math.min(total, sent + chunk), part = bytes.subarray(sent, end), offset = sent;
+      return upRetry(function () { return api('uploadChunk', { uploadId: uploadId, offset: offset, base64: bytesToB64(part) }); }, 3).then(function (r) {
+        sent = Number(r.received) || end;
+        if (onProg) onProg(sent, total);
+        return next();
+      });
+    }
+    return next();
+  }).then(function () { return api('uploadFinish', { uploadId: uploadId }); }).then(function (d) {
+    if (onProg) onProg(total, total);
+    return d;
+  }).catch(function (e) {
+    if (uploadId) api('uploadAbort', { uploadId: uploadId }).catch(function () {});
+    var msg = (e && e.message) || 'Upload failed.';
+    if (sent && total && sent < total) msg = msg.replace(/\.*$/, '') + ' Stopped at ' + fmtSize(sent) + ' of ' + fmtSize(total) + '.';
+    var err = new Error(msg); err.code = e && e.code; throw err;
+  });
+}
+function sendDoc(meta, bytes, onProg) {
+  if (S.largeUpload) return chunkUpload(meta, bytes, onProg);
+  if (bytes.length > MAX) return Promise.reject(new Error((meta.name || 'file') + ' is larger than 20 MB.'));
+  if (onProg) onProg(0, bytes.length);
+  return api('upload', Object.assign({}, meta, { mime: 'application/pdf', base64: bytesToB64(bytes) })).then(function (d) { if (onProg) onProg(bytes.length, bytes.length); return d; });
+}
 function uploadFile(file, itemId, quiet, miscTitle) {
   var bad = upCheck(file); if (bad) { toast(bad, 1); return Promise.resolve(); }
-  toast('Preparing ' + file.name + '…');
+  upProgress(file.name, 0, file.size);
   return prepUpload(file).then(function (p) {
-    toast('Uploading ' + p.name + ' (' + fmtSize(p.bytes.length) + ')…');
-    return api('upload', { txnId: S.txn.txn.id, itemId: itemId || '', name: p.name, mime: 'application/pdf', base64: bytesToB64(p.bytes), kind: 'file', pages: p.pages || '', miscTitle: miscTitle || undefined })
-      .then(function () { toast('Uploaded ' + p.name + ' (' + fmtSize(p.bytes.length) + ')' + (itemId ? '. Sent for review.' : ' to Document Storage.')); if (!quiet) refresh(); });
-  }).catch(function (e) { toast(e.message, 1); });
+    upProgress(p.name, 0, p.bytes.length);
+    return sendDoc({ txnId: S.txn.txn.id, itemId: itemId || '', name: p.name, kind: 'file', pages: p.pages || '', miscTitle: miscTitle || undefined }, p.bytes, function (sent, total) { upProgress(p.name, sent, total); })
+      .then(function () { upProgressDone(); toast('Uploaded ' + p.name + ' (' + fmtSize(p.bytes.length) + ')' + (itemId ? '. Sent for review.' : ' to Document Storage.')); if (!quiet) refresh(); });
+  }).catch(function (e) { upProgressDone(); toast(e.message, 1); });
 }
 /* ---- 1.4.3 uploads: PDF, JPG or PNG only. JPG/PNG become a one-page PDF in the browser, so every stored transaction file is a PDF.
    Everything is shrunk only losslessly or visually losslessly, and the smaller of original vs optimized always wins:
@@ -1751,12 +1805,13 @@ function uploadFile(file, itemId, quiet, miscTitle) {
 var UP_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
 var UP_ERR = 'Only PDF, JPG or PNG files can be uploaded.';
 var UP_CAP = 3300, UP_JPEG_Q = 0.88, UP_IN_MAX = 60 * 1024 * 1024;
+function upInMax() { return S.largeUpload ? UP_LARGE_MAX : UP_IN_MAX; }
 function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
 function upCheck(file) {
   var ext = (String(file.name || '').split('.').pop() || '').toLowerCase(), ty = String(file.type || '').toLowerCase();
   var hasExt = /\.[a-z0-9]{1,5}$/i.test(String(file.name || ''));
   if (hasExt ? ['pdf', 'jpg', 'jpeg', 'png'].indexOf(ext) < 0 : ['application/pdf', 'image/jpeg', 'image/png'].indexOf(ty) < 0) return UP_ERR;
-  if (file.size > UP_IN_MAX) return file.name + ' is too large to upload.';
+  if (file.size > upInMax()) return file.name + ' is too large to upload.';
   return '';
 }
 function sniffKind(b) {
@@ -1885,6 +1940,7 @@ function pruneUnreachable(L, ctx) {
 }
 function optimizePdf(L, bytes, junk) {
   var info = { how: 'original' };
+  if (bytes.length > 8 * 1024 * 1024) { info.how = 'original (large file)'; return Promise.resolve({ bytes: bytes, pages: '', info: info }); }
   return L.PDFDocument.load(bytes, { updateMetadata: false }).then(function (doc) {   // encrypted PDFs throw here: kept as-is
     var cat = doc.catalog;
     if (doc.isEncrypted || cat.get(L.PDFName.of('AcroForm')) || cat.get(L.PDFName.of('Perms'))) { info.how = 'original (forms/signatures or encryption kept untouched)'; return { bytes: bytes, pages: doc.getPageCount(), info: info }; }
@@ -1907,16 +1963,42 @@ function prepUpload(file) {   // -> { name, bytes (PDF), pages, before, info }
     return loadPdfLib().then(function (L) { return kind === 'jpg' || kind === 'png' ? imageToPdf(L, bytes, kind, file.name) : optimizePdf(L, bytes, kind === 'pdf+junk'); }).then(function (r) {
       if (sniffKind(r.bytes) !== 'pdf') throw new Error('That file is not a valid PDF. ' + UP_ERR);
       var base = String(file.name || 'upload').replace(/\.(pdf|jpe?g|png)$/i, '') || 'upload';
-      if (r.bytes.length > MAX) throw new Error(base + '.pdf is larger than 20 MB.');
+      if (r.bytes.length > upMax()) throw new Error(base + '.pdf is larger than ' + (S.largeUpload ? '150 MB' : '20 MB') + '.');
       return { name: base + '.pdf', bytes: r.bytes, pages: r.pages, before: bytes.length, info: r.info };
     });
   });
 }
-window.TCUpload = { prep: prepUpload, accept: UP_ACCEPT, cap: UP_CAP };   // used by the upload tests
+window.TCUpload = { prep: prepUpload, accept: UP_ACCEPT, cap: UP_CAP, send: sendDoc, max: upMax };   // used by the upload tests
 var fileCache = {};
+function b64ToBytes(b64) { var bin = atob(b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function getFileChunked(docId) {
+  var parts = [], offset = 0, meta = { name: '', mime: 'application/pdf', size: 0 };
+  function next() {
+    return upRetry(function () { return api('getFileChunk', { docId: docId, offset: offset, length: UP_CHUNK }); }, 3).then(function (f) {
+      meta.name = f.name; meta.mime = f.mime || meta.mime; meta.size = Number(f.size) || meta.size;
+      var piece = b64ToBytes(f.base64 || '');
+      parts.push(piece); offset += piece.length;
+      if (f.done || !piece.length) {
+        var out = new Uint8Array(offset), at = 0;
+        parts.forEach(function (p) { out.set(p, at); at += p.length; });
+        fileCache[docId] = { name: meta.name, mime: meta.mime, bytes: out };
+        return fileCache[docId];
+      }
+      return next();
+    });
+  }
+  return next();
+}
 function getFileBytes(docId) {
   if (fileCache[docId]) return Promise.resolve(fileCache[docId]);
-  return api('getFile', { docId: docId }).then(function (f) { var bin = atob(f.base64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); fileCache[docId] = { name: f.name, mime: f.mime, bytes: u }; return fileCache[docId]; });
+  var known = S.txn && S.txn.documents ? S.txn.documents.filter(function (x) { return x.id === docId; })[0] : null;
+  if (S.largeUpload && known && Number(known.size) > MAX) return getFileChunked(docId);
+  return api('getFile', { docId: docId }).then(function (f) {
+    fileCache[docId] = { name: f.name, mime: f.mime, bytes: b64ToBytes(f.base64) }; return fileCache[docId];
+  }).catch(function (e) {
+    if (S.largeUpload) return getFileChunked(docId);
+    throw e;
+  });
 }
 function openDoc(docId, btn) {
   if (btn) btn.disabled = true;
@@ -2026,7 +2108,8 @@ function splitModal(existingDocId) {
       L = lib;
       if (state.srcId) return null;
       btn.innerHTML = '<span class="spin"></span>Saving packet…';
-      return api('upload', { txnId: txnId, itemId: '', name: state.name, mime: 'application/pdf', base64: bytesToB64(state.bytes), kind: 'packet', pages: state.pages }).then(function (d) { state.srcId = d.doc.id; });
+      upProgress(state.name, 0, state.bytes.length);
+      return sendDoc({ txnId: txnId, itemId: '', name: state.name, kind: 'packet', pages: state.pages }, state.bytes, function (sent, total) { upProgress(state.name, sent, total); }).then(function (d) { state.srcId = d.doc.id; });
     }).then(function () { return L.PDFDocument.load(state.bytes, { ignoreEncryption: true }); }).then(function (src) {
       return ranges.reduce(function (pr, r, idx) {
         return pr.then(function () {
@@ -2037,12 +2120,13 @@ function splitModal(existingDocId) {
           }).then(function (bytes) {
             var it = items.filter(function (x) { return x.id === r.item; })[0];
             var nm = (r.mt || (it ? it.title : base)).replace(/[\\/:*?"<>|]+/g, '-') + ' (p' + r.a + (r.b > r.a ? '-' + r.b : '') + ').pdf';
-            return api('upload', { txnId: txnId, itemId: r.item, name: nm, mime: 'application/pdf', base64: bytesToB64(bytes), kind: 'split', sourceDocId: state.srcId, pageRange: r.a + '-' + r.b, pages: r.b - r.a + 1, miscTitle: r.mt || undefined });
+            upProgress(nm, 0, bytes.length);
+            return sendDoc({ txnId: txnId, itemId: r.item, name: nm, kind: 'split', sourceDocId: state.srcId, pageRange: r.a + '-' + r.b, pages: r.b - r.a + 1, miscTitle: r.mt || undefined }, bytes, function (sent, total) { upProgress(nm, sent, total); });
           });
         });
       }, Promise.resolve());
-    }).then(function () { m.close(); toast('Packet split into ' + ranges.length + ' part(s). Assigned parts are sent for review.'); S.tab = 'checklist'; refresh(); })
-      .catch(function (e) { btn.disabled = false; btn.textContent = 'Split & Upload'; showErr(e.message); });
+    }).then(function () { upProgressDone(); m.close(); toast('Packet split into ' + ranges.length + ' part(s). Assigned parts are sent for review.'); S.tab = 'checklist'; refresh(); })
+      .catch(function (e) { upProgressDone(); btn.disabled = false; btn.textContent = 'Split & Upload'; showErr(e.message); });
   }
   if (existingDocId) {
     qs('#sbody', m).innerHTML = '<div class="loading"><span class="spin"></span>Loading packet…</div>';
@@ -3357,7 +3441,7 @@ function route() {
   if (hs === '/archive' && isAdmin()) return archiveView();
   return dashView();
 }
-function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmLenderAll = !!(d && d.features && d.features.indexOf('crm_lender_all') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); }
+function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmLenderAll = !!(d && d.features && d.features.indexOf('crm_lender_all') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); S.largeUpload = !!(d && d.features && d.features.indexOf('large_upload') >= 0); }
 /* Start-up with a session: ping and me go out together (one round trip instead of two). If this browser has the last
    user + features for this same session, the page draws at once from cached data (locked) while both are confirmed.
    An expired or disabled account gets AUTH back from the server and is signed out (that also clears the cache). */
