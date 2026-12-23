@@ -395,7 +395,7 @@ function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.age
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -513,12 +513,36 @@ A.getTransaction = function (b, u) {
 function itemIn(t, id) { if (!id) return null; var i = DB.items.filter(function (x) { return x.id === id && x.txnId === t.id; })[0]; if (!i) Fail('Checklist item not found.'); return i; }
 A.upload = function (b, u) {
   var t = access(u, b.txnId); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
-  if (!b.base64) Fail('Empty file.'); var size = Math.floor(b.base64.length * 3 / 4); if (size > 20 * 1024 * 1024) Fail('File is larger than 20 MB.');
+  if (!b.base64) Fail('Empty file.'); var size = Math.floor(b.base64.length * 3 / 4); if (size > 20 * 1024 * 1024 && !b._large) Fail('File is larger than 20 MB.');
   var i = itemIn(t, b.itemId);
   if (i && (i.code === 'P_CDA_COMMISSION_DISBURSEMENT_' || i.code === 'CDA')) Fail('The signed CDA is filed from E-Sign. Upload it there instead of attaching a file to this checklist item.', 'CDA_UPLOAD');
   var d = addDoc(t, i, String(b.name || 'file').slice(0, 150), u.id, 'Pending', { mime: b.mime || 'application/octet-stream', size: size, b64: b.base64, kind: b.kind || 'file', sourceDocId: b.sourceDocId || '', pageRange: b.pageRange || '', pages: b.pages || '' });
   touch(t); audit(t.id, u.username, 'document_uploaded'); return { doc: docOut(d, u) };
 };
+var UP_CHUNK = 2560 * 1024, UP_LARGE_MAX = 150 * 1024 * 1024;
+function upSess(id, u) { DB.uploads = DB.uploads || {}; var s = DB.uploads[id]; if (!s || s.userId !== u.id) Fail('Upload session not found. Try the upload again.', 'NOT_FOUND'); return s; }
+A.uploadBegin = function (b, u) {
+  var t = access(u, b.txnId); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
+  var size = Number(b.size); if (!(size > 0)) Fail('Empty file.'); if (size > UP_LARGE_MAX) Fail('File is larger than 150 MB.');
+  DB.uploads = DB.uploads || {};
+  var id = nid('UP'); DB.uploads[id] = { id: id, userId: u.id, txnId: b.txnId, itemId: b.itemId || '', name: b.name, mime: 'application/pdf', size: size, pages: b.pages || '', kind: b.kind || 'file', sourceDocId: b.sourceDocId || '', pageRange: b.pageRange || '', miscTitle: b.miscTitle || '', parts: [], received: 0 };
+  return { uploadId: id, chunkSize: UP_CHUNK, size: size };
+};
+A.uploadChunk = function (b, u) {
+  var s = upSess(b.uploadId, u), offset = Number(b.offset), raw = String(b.base64 || ''), n = atob(raw).length;
+  if (offset < s.received) return { uploadId: s.id, received: s.received, done: false };
+  if (offset !== s.received) Fail('Upload chunk arrived out of order. Resume from ' + s.received + '.', 'UPLOAD_OFFSET');
+  if (offset + n > s.size) Fail('Upload chunk is past the end of the file.');
+  s.parts.push(raw); s.received += n; return { uploadId: s.id, received: s.received, done: s.received >= s.size };
+};
+A.uploadFinish = function (b, u) {
+  var s = upSess(b.uploadId, u); if (s.received < s.size) Fail('The upload is incomplete (' + s.received + ' of ' + s.size + ' bytes).');
+  var bin = s.parts.map(function (p) { return atob(p); }).join(''), b64 = btoa(bin);
+  var out = A.upload({ txnId: s.txnId, itemId: s.itemId, name: s.name, mime: s.mime, base64: b64, kind: s.kind, pages: s.pages, sourceDocId: s.sourceDocId, pageRange: s.pageRange, miscTitle: s.miscTitle, _large: true }, u);
+  var d = DB.docs.filter(function (x) { return x.id === out.doc.id; })[0]; if (d) { d.size = s.size; d.b64 = b64; out.doc.size = s.size; }
+  delete DB.uploads[s.id]; return out;
+};
+A.uploadAbort = function (b, u) { try { upSess(b.uploadId, u); delete DB.uploads[b.uploadId]; } catch (e) { } return { aborted: true }; };
 A.assignDocument = function (b, u) {
   var d = DB.docs.filter(function (x) { return x.id === b.docId && !x.removed; })[0]; if (!d) Fail('Document not found.');
   var t = access(u, d.txnId); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
@@ -536,7 +560,15 @@ A.resubmit = function (b, u) {
   DB.notes.push({ id: nid('N'), txnId: t.id, itemId: i.id, userId: u.id, kind: 'resubmit', text: x, createdAt: now() });
   docsOfItem(i.id).forEach(function (d) { if (d.status === 'Rejected') d.status = 'Pending'; }); recompute(i); touch(t); audit(t.id, u.username, 'item_resubmitted'); return {};
 };
-A.getFile = function (b, u) { var d = DB.docs.filter(function (x) { return x.id === b.docId; })[0]; if (!d || (d.removed && u.role !== 'admin')) Fail('Document not found.'); access(u, d.txnId); return { name: d.name, mime: d.mime, base64: d.b64 }; };
+A.getFile = function (b, u) { var d = DB.docs.filter(function (x) { return x.id === b.docId; })[0]; if (!d || (d.removed && u.role !== 'admin')) Fail('Document not found.'); access(u, d.txnId); if ((d.size || 0) > 20 * 1024 * 1024) Fail('This file is too large to open in one piece.', 'FILE_CHUNKED'); return { name: d.name, mime: d.mime, base64: d.b64 }; };
+A.getFileChunk = function (b, u) {
+  var d = DB.docs.filter(function (x) { return x.id === b.docId; })[0]; if (!d || (d.removed && u.role !== 'admin')) Fail('Document not found.'); access(u, d.txnId);
+  var bin = atob(d.b64 || ''), size = bin.length, offset = Number(b.offset || 0), length = Math.min(Number(b.length) || UP_CHUNK, UP_CHUNK);
+  if (offset >= size) return { name: d.name, mime: d.mime, size: size, offset: offset, base64: '', done: true };
+  var slice = bin.slice(offset, offset + length), out = '';
+  for (var i = 0; i < slice.length; i++) out += slice.charAt(i);
+  return { name: d.name, mime: d.mime, size: size, offset: offset, base64: btoa(out), done: offset + slice.length >= size };
+};
 A.reviewQueue = function (b, u) {
   needAdmin(u);
   var items = DB.items.filter(function (i) { return i.active && i.status === 'Pending'; }).map(function (i) {
