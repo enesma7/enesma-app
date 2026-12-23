@@ -61,6 +61,6 @@ const heal = es.slice(es.indexOf('function obSignHealSweep_'), es.indexOf('funct
 assert(heal.includes('OBSIGNRAW_') && heal.includes('obSignerTurnNow_') && heal.includes('obSignStorePublishOne_'), 'sweep republishes a remembered current signer');
 assert(!/sendInvite_|sendMail_|MailApp|GmailApp/.test(heal), 'the sweep sends no mail');
 assert(es.includes('obSignHealSweep_()'), 'the 15-minute safety run calls the sweep');
-assert(/ES\.VERSION = '1\.7\.31'/.test(es), 'version');
+assert(/ES\.VERSION = '1\.7\.32'/.test(es), 'version');
 
 console.log('sign-link.test.js: all checks passed');

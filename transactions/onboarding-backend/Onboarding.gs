@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.21';   // 1.13.21: public profile links, id/email match, and intake headshot, bio, languages, and title. 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+TC.VERSION = '1.13.22';   // 1.13.22: agent headshot uploads are PNG only (image/png and PNG signature). 1.13.21: public profile links, id/email match, and intake headshot, bio, languages, and title. 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -1170,15 +1170,25 @@ function obHeadshotFolder_() {
   if (it.hasNext()) return it.next();
   return DriveApp.createFolder(name);
 }
-/** Same Drive folder, thumbnail URL, and PNG/JPEG/WebP limit as the Hub saveAgentPhoto path. */
+function obPngHeadshotBytes_(bytes) {
+  if (!bytes || bytes.length < 8) return false;
+  return (bytes[0] & 255) === 0x89 && (bytes[1] & 255) === 0x50 && (bytes[2] & 255) === 0x4E && (bytes[3] & 255) === 0x47
+    && (bytes[4] & 255) === 0x0D && (bytes[5] & 255) === 0x0A && (bytes[6] & 255) === 0x1A && (bytes[7] & 255) === 0x0A;
+}
+function obRequirePngHeadshot_(b) {
+  var mime = String((b && b.mime) || '').toLowerCase();
+  if (mime !== 'image/png') fail_('Please upload a PNG image.');
+  var bytes;
+  try { bytes = Utilities.base64Decode(String((b && b.base64) || '').replace(/\s/g, '')); } catch (ePng) { fail_('Please upload a PNG image.'); }
+  if (!obPngHeadshotBytes_(bytes)) fail_('Please upload a PNG image.');
+  if (bytes.length > 4 * 1024 * 1024) fail_('Choose a photo under 4 MB.');
+  return bytes;
+}
+/** Same Drive folder and thumbnail URL as the Hub saveAgentPhoto path. Headshots are PNG only. */
 function obApplyHeadshot_(f, b) {
-  var mime = String(b.mime || '').toLowerCase();
-  if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') fail_('Use a JPG, PNG, or WebP photo.');
-  var bytes = Utilities.base64Decode(String(b.base64 || '').replace(/\s/g, ''));
-  if (!bytes || bytes.length > 4 * 1024 * 1024) fail_('Choose a photo under 4 MB.');
-  var ext = mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg';
+  var bytes = obRequirePngHeadshot_(b);
   var slug = String(obShortName_(f) || 'agent').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
-  var file = obHeadshotFolder_().createFile(Utilities.newBlob(bytes, mime, slug + ext));
+  var file = obHeadshotFolder_().createFile(Utilities.newBlob(bytes, 'image/png', slug + '.png'));
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   if (f.photoFileId) { try { DriveApp.getFileById(String(f.photoFileId)).setTrashed(true); } catch (eOld) { } }
   var url = 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000';
