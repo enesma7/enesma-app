@@ -7,7 +7,7 @@ var MSG_TABLES_ = {
   MsgClients: ['id', 'company', 'smsConsent', 'smsSource', 'smsAt', 'emailConsent', 'emailSource', 'emailAt', 'smsOptOut', 'emailOptOut', 'emailBad', 'emailBadAddress', 'updatedAt'],
   MsgConnectors: ['id', 'userId', 'channel', 'enabled', 'label', 'sender', 'secret', 'config', 'status', 'verifiedAt', 'deleted', 'createdAt', 'updatedAt'],
   MsgTemplates: ['id', 'userId', 'channel', 'name', 'subject', 'body', 'deleted', 'createdAt', 'updatedAt', 'scope', 'lang', 'key', 'category'],
-  MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt', 'sendAt', 'series', 'step'],
+  MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt', 'sendAt', 'series', 'step', 'workspace'],
   MsgRecipients: ['id', 'campaignId', 'clientId', 'address', 'subject', 'body', 'status', 'extId', 'error', 'confirmedAt', 'deliveredAt', 'createdAt', 'updatedAt'],
   MsgLogs: ['id', 'userId', 'clientId', 'campaignId', 'channel', 'method', 'address', 'subject', 'body', 'status', 'extId', 'error', 'createdAt', 'sentAt'],
   MsgSuppression: ['id', 'userId', 'channel', 'address', 'reason', 'deleted', 'createdAt'],
@@ -27,7 +27,10 @@ var MSG_CANON_ = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName'
 
 (function msgBootTables_() {
   if (typeof TABLES === 'undefined') return;
-  Object.keys(MSG_TABLES_).forEach(function (name) { if (!TABLES[name]) TABLES[name] = MSG_TABLES_[name]; });
+  Object.keys(MSG_TABLES_).forEach(function (name) {
+    if (!TABLES[name]) TABLES[name] = MSG_TABLES_[name];
+    else MSG_TABLES_[name].forEach(function (c) { if (TABLES[name].indexOf(c) < 0) TABLES[name].push(c); });
+  });
   if (typeof JSON_COLS !== 'undefined') { JSON_COLS.fallbacks = true; JSON_COLS.filter = true; JSON_COLS.config = true; JSON_COLS.steps = true; JSON_COLS.emailSig = true; }
 })();
 
@@ -282,12 +285,17 @@ function msgActivity_(ctx, client, channel, status, subject, body) {
   if (typeof crmAddNoteRow_ === 'function') crmAddNoteRow_(ctx, client, line);
   audit_('msg_sent', '', '', { clientId: client.id, channel: channel, status: status });
 }
+function msgWsOk_(c) {
+  if (typeof crmWsMatch_ !== 'function') return true;
+  return crmWsMatch_(c);
+}
 function msgOwnClients_(ctx) {
-  return all_('CRM_Clients').filter(function (c) { return c.deleted !== '1' && c.ownerId === ctx.user.id; });
+  return all_('CRM_Clients').filter(function (c) { return c.deleted !== '1' && c.ownerId === ctx.user.id && msgWsOk_(c); });
 }
 function msgLoad_(ctx, id) {
   var c = get_('CRM_Clients', String(id || ''));
-  if (!c || c.deleted === '1' || !crmOwns_(ctx, c.ownerId)) fail_('Client not found.', 'NOT_FOUND');
+  if (!c || c.deleted === '1' || !crmOwns_(ctx, c.ownerId) || !msgWsOk_(c)) fail_('Client not found.', 'NOT_FOUND');
+  if (typeof crmWsIsBrokerage_ === 'function' && typeof crmWsOf_ === 'function' && crmWsIsBrokerage_(crmWsOf_(c)) && typeof crmIsAdmin_ === 'function' && !crmIsAdmin_(ctx)) fail_('Brokerage CRM is admin only.', 'FORBIDDEN');
   return c;
 }
 function msgSenderOnly_(ctx, c) {
@@ -314,7 +322,7 @@ MSG_ACTIONS.msgBoot = function (ctx) {
   try { msgSyncCompanyLenders_(false); } catch (e) { console.warn('company lenders: ' + (e && e.message)); }
   var u = ctx.user.id;
   var twc = msgConn_(u, 'twilio');
-  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', badEmails: msgBadEmails_(ctx), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
+  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', badEmails: msgBadEmails_(ctx), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u && (typeof crmWsMatch_ !== 'function' || crmWsMatch_(c)); }).map(msgSummary_) };
 };
 /* Reply link an agent pastes into Twilio (number → Messaging → A message comes in, POST).
    Base = MSG_TWILIO_HOOK_BASE, else MSG_RELAY_URL + '/twilio/in'. Path id = the agent's connector id. */
@@ -533,7 +541,7 @@ MSG_ACTIONS.msgPreview = function (ctx) {
 };
 function msgCamp_(ctx, id) {
   var c = get_('MsgCampaigns', String(id || ''));
-  if (!c || c.userId !== ctx.user.id) fail_('Campaign not found.', 'NOT_FOUND');
+  if (!c || c.userId !== ctx.user.id || (typeof crmWsMatch_ === 'function' && !crmWsMatch_(c))) fail_('Campaign not found.', 'NOT_FOUND');
   return c;
 }
 MSG_ACTIONS.msgSaveCampaign = function (ctx) {
@@ -545,7 +553,7 @@ MSG_ACTIONS.msgSaveCampaign = function (ctx) {
     all_('MsgRecipients').forEach(function (r) { if (r.campaignId === c.id && r.status === 'pending') update_('MsgRecipients', r, { status: 'canceled' }); });
   }
   var row = { name: crmLine_(b.name || 'Campaign').slice(0, 80) || 'Campaign', channel: b.channel === 'email' ? 'email' : 'sms', provider: b.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device'), subject: b.subject || '', body: b.body || '', fallbacks: b.fallbacks || {}, filter: { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [], perContact: b.perContact === true }, updatedAt: nowIso_() };
-  if (!c) c = insert_('MsgCampaigns', Object.assign({ id: newId_('MC'), userId: ctx.user.id, status: 'draft', createdAt: nowIso_() }, row));
+  if (!c) c = insert_('MsgCampaigns', Object.assign({ id: newId_('MC'), userId: ctx.user.id, status: 'draft', createdAt: nowIso_(), workspace: typeof crmWsNow_ === 'function' && crmWsNow_() !== 'personal' ? crmWsNow_() : '' }, row));
   else update_('MsgCampaigns', c, row);
   return { campaign: c };
 };

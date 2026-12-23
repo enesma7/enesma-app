@@ -6,14 +6,15 @@
   function h(v) { return A().h(v); }
   function qs(s, r) { return A().qs(s, r); }
   function qsa(s, r) { return A().qsa(s, r); }
-  var boot = null, off = false, poll = null, bootP = null, packs = {}, packP = {};
+  var boot = null, bootWs = '', off = false, poll = null, bootP = null, packs = {}, packP = {};
 
   function stop() { if (poll) { clearInterval(poll); poll = null; } }
   function ready() {
+    if (A().crmScope && bootWs && bootWs !== A().crmScope()) { boot = null; bootP = null; packs = {}; packP = {}; }
     if (boot || off) return Promise.resolve(boot);
     if (A().S && A().S.msgApi === false) { off = true; return Promise.resolve(null); }
     if (bootP) return bootP;
-    bootP = A().api('msgBoot', {}).then(function (d) { boot = d; badEmails = (d && d.badEmails) || {}; off = false; bootP = null; return d; }).catch(function (e) {
+    bootP = A().api('msgBoot', {}).then(function (d) { boot = d; bootWs = A().crmScope ? A().crmScope() : 'personal'; badEmails = (d && d.badEmails) || {}; off = false; bootP = null; return d; }).catch(function (e) {
       bootP = null;
       if (/unknown action/i.test(e.message || '')) { off = true; boot = null; return null; }
       throw e;
@@ -398,7 +399,8 @@
   }
 
   function shell(tab, body) {
-    A().page('crm', '<div class="msg"><a class="link cback" href="#/crm">← All Clients</a><div class="msg-hero"><div><h1>' + (tab === 'templates' ? 'Templates' : 'Campaigns') + '</h1></div>' + nav(tab) + '</div>' + body + '</div>');
+    A().page('crm', '<div class="msg"><a class="link cback" href="#/crm">← All Clients</a><div class="msg-hero"><div><h1>' + (tab === 'templates' ? 'Templates' : 'Campaigns') + '</h1>' + (A().crmWsBar ? A().crmWsBar() : '') + '</div>' + nav(tab) + '</div>' + body + '</div>');
+    if (A().wireCrmWs) A().wireCrmWs(function () { boot = null; bootP = null; if (tab === 'templates') templates(); else campaigns(); });
   }
   function route(hs) {
     stop();

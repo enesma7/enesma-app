@@ -306,6 +306,11 @@ h1.taddr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100
 @media(max-width:600px){.utbl th{width:auto!important}.ush h2{font-size:17px}}
 /* v1.4.0: CRM */
 .cact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.crmws,.crmbk{margin:10px 8px 0 0}
+.crmbk{margin-top:8px}
+.crmh+.crmws,.camp .crmws{display:inline-flex}
+.camp .top>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.camp .crmws,.camp .crmbk{margin-top:0}
 .cagent{max-width:340px;margin:4px 0 16px}
 .crems{padding:18px 18px 8px;margin:6px 0 18px}
 .crems .ush{margin-bottom:12px}
@@ -364,7 +369,7 @@ h1.taddr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100
   .cact{width:100%}
   .crem .acts{gap:6px}
 }
-@media(max-width:400px){.cfil{grid-template-columns:1fr}.crems .seg{display:flex}.crems .seg button{flex:1 1 auto;justify-content:center;padding:8px 10px}.cact>*{flex:1 1 auto;justify-content:center}}
+@media(max-width:400px){.cfil{grid-template-columns:1fr}.crems .seg{display:flex}.crems .seg button{flex:1 1 auto;justify-content:center;padding:8px 10px}.cact>*{flex:1 1 auto;justify-content:center}.cact2 #cRoster{flex:1 0 100%;white-space:normal}.crmws,.crmbk{display:flex;width:100%;margin-right:0}.crmws button,.crmbk button{flex:1 1 auto;justify-content:center;padding:8px 10px}}
 /* v1.4.1: CRM tab sits last in the nav, set apart by a divider, as an Aztec Gold tab with Rocket Black text */
 nav.main a.crmtab{margin-left:17px;opacity:1;color:var(--k);font-weight:600;background:var(--gold);padding:8px 16px}
 nav.main a.crmtab:before{content:"";position:absolute;left:-10px;top:10px;bottom:10px;width:1px;background:rgba(0,0,7,.28)}
@@ -627,6 +632,7 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 @media(max-width:760px){.cbar{align-items:stretch;width:100%}
   .cbar .cact1{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .cbar .cact2{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:8px}
+  .cbar .cact2 #cRoster{grid-column:1/-1;white-space:normal}
   .cbar .cact>*{justify-content:center;padding-left:4px;padding-right:4px;min-width:0;font-size:13px}
   .crb .cact .btn{width:100%;justify-content:center}}
 .crem .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

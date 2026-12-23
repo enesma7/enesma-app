@@ -48,12 +48,13 @@
       var rows = d.campaigns || [], tpls = d.templates || [];
       var mine = rows.filter(function (c) { return c.mine || c.ownerId === d.me; });
       var others = rows.filter(function (c) { return !c.mine && c.ownerId !== d.me; });
-      shell('<div class="top"><div><h1>Campaigns</h1><p class="sub">Holiday, open house, and nurturing email for your own clients. Holidays is added to every new contact in their primary language. Open Houses and Nurturing are added by hand. An email opt-out removes someone from all of them.</p></div>' +
+      shell('<div class="top"><div><h1>Campaigns</h1>' + (A().crmWsBar ? A().crmWsBar() : '') + '<p class="sub">Holiday, open house, and nurturing email for your own clients. Holidays is added to every new contact in their primary language. Open Houses and Nurturing are added by hand. An email opt-out removes someone from all of them.</p></div>' +
         '<div class="cact"><a class="btn" href="#/crm/campaigns/new">New campaign</a><button type="button" class="ub" id="ccTick">Check due emails</button></div></div>' +
         (d.queued ? '<div class="card gb camp-wait"><b>' + d.queued + '</b> email' + (d.queued === 1 ? '' : 's') + ' waiting for approval. Open the campaign to review them.</div>' : '') +
         '<h2 class="csub">Your campaigns</h2><div class="camp-list" id="ccMine">' + (mine.length ? mine.map(function (c) { return card(c, false); }).join('') : '<div class="card gb"><div class="uempty">No campaigns yet.</div></div>') + '</div>' +
         (others.length ? '<h2 class="csub">Other agents</h2><div class="camp-list">' + others.map(function (c) { return card(c, false); }).join('') + '</div>' : '') +
         (tpls.length ? '<h2 class="csub">Brokerage templates</h2><p class="cmuted">Copy one to make your own. The eight starters are already on your account.</p><div class="camp-list">' + tpls.map(function (c) { return card(c, true); }).join('') + '</div>' : ''));
+      if (A().wireCrmWs) A().wireCrmWs(list);
       qsa('[data-pause]').forEach(function (b) {
         b.onclick = function () {
           A().api('crmCampaignPause', { id: b.getAttribute('data-pause'), status: b.getAttribute('data-st') === 'paused' ? 'active' : 'paused' }).then(function () { list(); }).catch(function (e) { A().toast(e.message, 1); });
