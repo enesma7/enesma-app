@@ -1606,19 +1606,17 @@ function drawTab() {
       if (ph !== lastPhase) { if (groups++) html += '</div><div class="phsep" role="separator" aria-hidden="true"></div>'; html += '<div class="gb" style="padding:4px 0;margin-bottom:16px"><div class="phase">' + h(ph) + ' Checklist</div>'; lastPhase = ph; lastCat = null; }
       var cat = v15 ? itemCat(it) : '', rest = v15 ? formsRest(it) : it.forms;
       if (v15 && cat && cat !== lastCat) { html += '<div class="cat">' + h(cat) + '</div>'; lastCat = cat; }
-      var docs = docsOf(it.id), allNotes = d.notes.filter(function (n) { return n.itemId === it.id; }), notes = allNotes.filter(function (n) { return n.kind !== 'rejection'; }).slice(-3);
+      var docs = docsOf(it.id), allNotes = itemNoteList(d, it), notes = allNotes.filter(function (n) { return n.kind !== 'rejection'; }).slice(-3);
       var untitled = needsMiscTitle(it);
       var rqHtml = (v15 && isAdmin() && !it.cancel)
         ? '<button class="rq' + (it.req ? ' on' : '') + '" data-item="' + h(it.id) + '" data-r="' + (it.req ? '1' : '') + '" aria-pressed="' + (it.req ? 'true' : 'false') + '" title="Switch between Required and Not Required for this file">' + (it.req ? 'Required' : 'Optional') + '</button>'
         : '<span class="rqbadge' + (it.req ? ' on' : '') + '">' + (it.req ? 'Required' : 'Optional') + '</span>';
       var upHtml = cdaActs(it) +
-        (canEdit() && !(window.TCCda && TCCda.isCdaItem(it)) ? '<label class="ub">' + (it.status === 'Rejected' ? 'Re-upload' : 'Upload') + '<input type="file" class="hidden up" data-item="' + h(it.id) + '" accept="' + UP_ACCEPT + '"></label>' : '') +
-        (it.status === 'Rejected' && canEdit() ? '<button class="ub red resub" data-item="' + h(it.id) + '">Add Note &amp; Resubmit</button>' : '');
+        (canEdit() && !(window.TCCda && TCCda.isCdaItem(it)) ? '<label class="ub">' + (it.status === 'Rejected' ? 'Re-upload' : 'Upload') + '<input type="file" class="hidden up" data-item="' + h(it.id) + '" accept="' + UP_ACCEPT + '"></label>' : '');
       var noteHtml = v15
         ? '<button class="nind' + (allNotes.length ? ' has' : '') + '" data-item="' + h(it.id) + '" title="' + (allNotes.length ? 'Read Notes' : 'Add a Note') + '" aria-label="Notes (' + allNotes.length + ')"><span class="ico" aria-hidden="true"></span>' + (allNotes.length ? allNotes.length : '+') + '</button>'
         : (t.readOnly ? '' : '<button class="link addn" data-item="' + h(it.id) + '">Note</button>');
       html += '<div class="row clrow' + (it.status === 'Approved' ? ' is-ok' : it.status === 'Rejected' ? ' is-rej' : '') + '" id="it_' + h(it.id) + '"><div class="n"><b>' + (docs.length ? '<button class="ttl-att" data-item="' + h(it.id) + '" title="View attachments" aria-haspopup="dialog" aria-label="' + h(it.title) + ', ' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '">' + h(it.title) + '<span class="acnt" aria-hidden="true">' + docs.length + '</span></button>' : h(it.title)) + (it.req ? '<span class="req-dot" title="Required"></span>' : '') + (it.misc && canEdit() ? '<button class="ren tpen" data-item="' + h(it.id) + '" data-t="' + h(it.customTitle || '') + '" title="Rename this item" aria-label="Rename ' + h(it.title) + '">&#9998;</button>' : '') + '</b>' + (rest ? '<small>' + h(rest) + '</small>' : '') +
-        (it.status === 'Rejected' && it.reviewNote ? '<div class="note rt">Admin note: ' + h(it.reviewNote) + '</div>' : '') +
         (v15 ? '' : notes.map(function (n) { return '<div class="note">' + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('')) +
         '</div>' +
         '<div class="cl-st">' + itemPill(it.status, it.req) + '</div>' +
@@ -1634,7 +1632,6 @@ function drawTab() {
     qsa('.up', c).forEach(function (inp) { inp.onchange = function () { var f = inp.files[0], id = inp.getAttribute('data-item'); inp.value = ''; if (!f) return; var it = d.items.filter(function (x) { return x.id === id; })[0];
       if (S.v150 && needsMiscTitle(it)) return titleModal(it, function (mt) { return uploadFile(f, id, false, mt); });
       uploadFile(f, id); }; });
-    qsa('.resub', c).forEach(function (b) { b.onclick = function () { promptModal('Resubmit for Review', 'Explain what you fixed. Re-upload first if a corrected document is needed.', 'Resubmit', function (txt) { return api('resubmit', { itemId: b.getAttribute('data-item'), note: txt }); }); }; });
     qsa('.ren', c).forEach(function (b) { b.onclick = function () { promptModal('Title this Misc item', 'Name it after the document it holds.', 'Save', function (txt) { return api('renameMisc', { itemId: b.getAttribute('data-item'), title: txt }); }, true, b.getAttribute('data-t')); }; });
     qsa('.addn', c).forEach(function (b) { b.onclick = function () { promptModal('Add a Note', 'Visible to the office and the agent on this file.', 'Add Note', function (txt) { return api('addNote', { txnId: t.id, itemId: b.getAttribute('data-item'), text: txt }); }); }; });
     qsa('.nind', c).forEach(function (b) { b.onclick = function () { itemNotesModal(b.getAttribute('data-item')); }; });
@@ -1685,7 +1682,7 @@ function drawTab() {
     };
   } else {
     c.innerHTML = '<div class="split" style="grid-template-columns:1fr 1fr"><div class="card gb"><h3>Notes</h3><textarea id="nt" placeholder="Add a note for this file"></textarea><div class="actions" style="margin-top:8px"><button class="btn sm" id="ntb">Add Note</button></div><div class="feed">' +
-      d.notes.slice().reverse().map(function (n) { var it = d.items.filter(function (x) { return x.id === n.itemId; })[0]; return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review_update' ? '<span class="gt">review update</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (it ? '· ' + h(it.title) : '') + (canDelNotes() ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>'; }).join('') + '</div></div>' +
+      txnNoteList(d).slice().reverse().map(function (n) { var it = d.items.filter(function (x) { return x.id === n.itemId; })[0]; return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review_update' ? '<span class="gt">review update</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (it ? '· ' + h(it.title) : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>'; }).join('') + '</div></div>' +
       '<div class="card gb"><h3>Activity</h3><div class="feed">' + d.activity.map(function (a) { return '<div class="ev">' + h(actLabel(a, d.txn)) + '<small>' + h(a.by) + ' · ' + h(fmtTs(a.ts)) + '</small></div>'; }).join('') + '</div></div></div>';
     qsa('.nx', c).forEach(function (b) { b.onclick = function () { delNoteModal(b.getAttribute('data-note')); }; });
     qs('#ntb').onclick = function () { var v = qs('#nt').value.trim(); if (!v) return; api('addNote', { txnId: t.id, text: v }).then(function () { toast('Note added.'); refresh(); }).catch(function (e) { toast(e.message, 1); }); };
@@ -3349,11 +3346,22 @@ function itemDocsModal(itemId) {   // checklist item attachments popup (replaces
   qsa('.dl', m).forEach(function (b) { b.onclick = function () { openDoc(b.getAttribute('data-doc'), b); }; });
   qsa('.dx', m).forEach(function (b) { b.onclick = function () { m.close(); delDocModal(b.getAttribute('data-doc')); }; });
 }
+function txnNoteList(d) {
+  var ns = (d.notes || []).slice();
+  (d.items || []).forEach(function (it) {
+    var note = String(it.reviewNote || '').trim();
+    if (it.status === 'Rejected' && note && !ns.some(function (n) { return n.itemId === it.id && n.kind === 'rejection' && String(n.text || '') === note; })) {
+      ns.push({ id: '', itemId: it.id, kind: 'rejection', text: note, createdAt: it.reviewedAt || '', by: 'Admin' });
+    }
+  });
+  return ns;
+}
+function itemNoteList(d, it) { return txnNoteList(d).filter(function (n) { return n.itemId === it.id; }); }
 function itemNotesModal(itemId) {
   var d = S.txn, it = d.items.filter(function (x) { return x.id === itemId; })[0]; if (!it) return;
-  var ns = d.notes.filter(function (n) { return n.itemId === itemId; }).slice().reverse();
+  var ns = itemNoteList(d, it).slice().reverse();
   var m = modal('<h2>Notes · ' + h(it.title) + '</h2><p class="sub">' + (ns.length ? ns.length + (ns.length === 1 ? ' note' : ' notes') + ', newest first.' : 'No notes on this item yet.') + '</p><div class="feed nfeed">' + ns.map(function (n) {
-    return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (canDelNotes() ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>';
+    return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">Rejection Note</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>';
   }).join('') + '</div>' + (d.txn.readOnly ? '' : '<div id="me"></div><textarea id="mt" placeholder="Add a note for this item"></textarea><div class="actions"><button class="btn" id="mb">Add Note</button></div>'));
   qsa('.nx', m).forEach(function (b) { b.onclick = function () { m.close(); delNoteModal(b.getAttribute('data-note')); }; });
   if (qs('#mb', m)) qs('#mb', m).onclick = function () {

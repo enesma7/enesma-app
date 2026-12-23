@@ -8,7 +8,7 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=82') >= 0);
+assert.ok(html.indexOf('app.js?v=83') >= 0);
 assert.ok(html.indexOf('app.css?v=69') >= 0);
 assert.ok(app.indexOf("reviewAddrHtml(reviewAddrSource(g, map), 'h1')") >= 0, 'review file heading uses the two-line address');
 assert.ok(app.indexOf("reviewAddrHtml(reviewAddrSource(g, map), 'b')") >= 0, 'review queue card uses the two-line address');
