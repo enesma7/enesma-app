@@ -111,6 +111,9 @@ textarea{min-height:84px;resize:vertical}
 .radios input{accent-color:#D5BE87}
 .actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
 .err{padding:12px 14px;border-radius:10px;margin:0 0 14px;font-size:14px;border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--red) border-box}
+.closeask{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:14px 16px}
+.closeask b{font-size:16px;line-height:1.3}
+.closeask-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ok{padding:12px 14px;border-radius:10px;margin:0 0 14px;font-size:14px;border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box}
 /* transaction view */
 .tabs{display:flex;align-items:flex-end;gap:8px;margin:18px 0 16px;position:relative}

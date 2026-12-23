@@ -10,8 +10,8 @@ var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 var gs = fs.readFileSync(__dirname + '/checklists-backend/Checklists.gs', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=80') >= 0);
-assert.ok(html.indexOf('app.css?v=64') >= 0);
+assert.ok(html.indexOf('app.js?v=81') >= 0);
+assert.ok(html.indexOf('app.css?v=65') >= 0);
 assert.ok(app.indexOf("'mock.js?v=40'") >= 0);
 assert.ok(app.indexOf("'Manufactured Home (on land)'") >= 0);
 assert.ok(app.indexOf("'Manufactured Home (in a park)'") >= 0);
