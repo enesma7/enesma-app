@@ -524,12 +524,14 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       I.bio.value = f.bio == null ? '' : String(f.bio);
       I.languages = languagesField(f.languages || '', locked);
       var shot = { photoUrl: f.photoUrl || '', photoFileId: f.photoFileId || '', wait: Promise.resolve() };
-      var headshot = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', disabled: locked, 'data-k': 'headshot', onchange: function () {
+      var headshot = h('input', { type: 'file', accept: 'image/png', disabled: locked, 'data-k': 'headshot', onchange: function () {
         var file = headshot.files && headshot.files[0]; if (!file) return;
-        if (['image/jpeg', 'image/png', 'image/webp'].indexOf(file.type) < 0) return toast('Use a JPG, PNG, or WebP photo.');
+        var type = String(file.type || '').toLowerCase();
+        if (type && type !== 'image/png') return toast('Please upload a PNG image.');
         if (file.size > 4 * 1024 * 1024) return toast('Choose a photo under 4 MB.');
         shot.wait = A.readFile(file).then(function (u8) {
-          var body = { mime: file.type, base64: A.b64FromBytes(u8) };
+          if (!u8 || u8.length < 8 || u8[0] !== 0x89 || u8[1] !== 0x50 || u8[2] !== 0x4E || u8[3] !== 0x47 || u8[4] !== 0x0D || u8[5] !== 0x0A || u8[6] !== 0x1A || u8[7] !== 0x0A) throw new Error('Please upload a PNG image.');
+          var body = { mime: 'image/png', base64: A.b64FromBytes(u8) };
           return intakeToken ? intakeApi('obIntakeHeadshot', Object.assign({ intakeToken: intakeToken }, body)) : ob('obUploadHeadshot', Object.assign({ id: f.id }, body));
         }).then(function (r) {
           var saved = (r && r.file) || {};
