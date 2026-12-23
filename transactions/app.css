@@ -237,7 +237,6 @@ h1.taddr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100
   .people .prow{grid-template-columns:1fr 1fr;}.people .prow input:first-child{grid-column:1/-1}
   .row{flex-wrap:wrap}.row .acts{width:100%;justify-content:flex-start}
   .phase{font-size:18px;padding:14px 12px 8px}
-  .cat{padding:10px 12px}
   .clrow{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-template-areas:"n n" "st rq" "up nt";row-gap:8px;padding:10px 12px}
   .clrow .n{grid-area:n}.cl-st{grid-area:st;justify-content:flex-start}.cl-rq{grid-area:rq}.cl-up{grid-area:up;align-items:stretch}.cl-nt{grid-area:nt;justify-content:flex-end}
   .cl-st .pill{white-space:normal;font-size:11px;padding:4px 8px;min-height:32px}
@@ -429,6 +428,7 @@ h1.taddr{margin-bottom:2px}
 .p-rej .rt{font-weight:700}
 .cat{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:10px 18px;border-bottom:0;background:#000007;color:#FBFBFB}
 .cat:before{content:"";display:inline-block;width:14px;height:2px;background:var(--gold);vertical-align:middle;margin-right:8px}
+@media(max-width:760px){.cat{padding:10px 12px}}
 .row .n small.mhint{display:block;font-style:italic}
 .dwrap{display:inline-flex;align-items:center;gap:6px}
 .dx,.nx{border:0;background:none;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;font-weight:700;background:var(--red);-webkit-background-clip:text;background-clip:text;color:transparent}

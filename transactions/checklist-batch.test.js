@@ -11,7 +11,7 @@ var gs = fs.readFileSync(__dirname + '/checklists-backend/Checklists.gs', 'utf8'
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
 assert.ok(html.indexOf('app.js?v=82') >= 0);
-assert.ok(html.indexOf('app.css?v=68') >= 0);
+assert.ok(html.indexOf('app.css?v=69') >= 0);
 assert.ok(css.indexOf('.phase{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.25;padding:16px 18px 8px;color:var(--k)}') >= 0);
 assert.ok(css.indexOf('.cat{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:10px 18px;border-bottom:0;background:#000007;color:#FBFBFB}') >= 0);
 assert.ok(app.indexOf("'mock.js?v=40'") >= 0);
