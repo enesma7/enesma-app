@@ -13,17 +13,25 @@
       return store.steps.filter(function (s) { return s.campaignId === id && !s.deleted; }).sort(function (a, b) { return a.ord - b.ord; });
     }
     function rowsOf(clientId) { return store.enrollments.filter(function (r) { return r.clientId === clientId; }); }
-    function liveCamps(ownerId) {
-      return campaigns().filter(function (c) { return !c.deleted && c.scope !== 'template' && (!ownerId || c.ownerId === ownerId); });
+    function campWs(c) { var w = String(c && c.workspace || '').toLowerCase(); return w === 'office' || w === 'recruiting' ? w : 'personal'; }
+    function clientWs(c) { return campWs(c); }
+    function reqWs(b, u) {
+      if (deps.workspace) return deps.workspace(b, u);
+      return 'personal';
+    }
+    function liveCamps(ownerId, ws) {
+      return campaigns().filter(function (c) { return !c.deleted && c.scope !== 'template' && (!ownerId || c.ownerId === ownerId) && (!ws || campWs(c) === ws); });
     }
     function byId(id) { return campaigns().filter(function (c) { return c.id === id; })[0] || null; }
     function optedOut(c) { return !!(c && deps.optedOut && deps.optedOut(c)); }
     function canSee(user, camp) {
       if (!camp || camp.deleted) return false;
       if (camp.scope === 'template') return true;
+      if ((campWs(camp) === 'office' || campWs(camp) === 'recruiting') && !deps.isAdmin(user)) return false;
+      if (deps.currentWs && campWs(camp) !== deps.currentWs()) return false;
       return deps.isAdmin(user) || camp.ownerId === user.id;
     }
-    function ownerCamps(ownerId) { return liveCamps(ownerId); }
+    function ownerCamps(ownerId, ws) { return liveCamps(ownerId, ws); }
 
     function cloneSteps(campId, defs) {
       (defs || []).forEach(function (d, i) {
@@ -40,16 +48,18 @@
         id: deps.nid('CC'), ownerId: ownerId, scope: scope || 'agent', templateKey: def.key || '',
         name: def.name, type: def.type, lang: def.lang || '', autoNew: !!def.autoNew,
         requireApproval: !!def.requireApproval, stopOnReply: !!def.stopOnReply, stopOnClosed: !!def.stopOnClosed,
-        status: 'active', deleted: false, createdAt: now(), updatedAt: now()
+        status: 'active', deleted: false, createdAt: now(), updatedAt: now(),
+        workspace: def.workspace || ''
       };
       campaigns().push(c);
       cloneSteps(c.id, def.steps);
       return c;
     }
-    function ensureOwner(ownerId) {
+    function ensureOwner(ownerId, ws) {
+      var want = ws || 'personal';
       L.catalog().forEach(function (def) {
-        if (campaigns().some(function (c) { return c.ownerId === ownerId && c.scope !== 'template' && c.templateKey === def.key; })) return;
-        addCampaign(ownerId, def, 'agent');
+        if (campaigns().some(function (c) { return c.ownerId === ownerId && c.scope !== 'template' && c.templateKey === def.key && campWs(c) === want; })) return;
+        addCampaign(ownerId, Object.assign({}, def, { workspace: want === 'personal' ? '' : want }), 'agent');
       });
     }
     function ensureTemplates() {
@@ -61,7 +71,10 @@
     function ensureAll() {
       ensureTemplates();
       (deps.users ? deps.users() : []).forEach(function (u) {
-        if (u && u.active !== false && (u.role === 'admin' || u.role === 'agent')) ensureOwner(u.id);
+        if (u && u.active !== false && (u.role === 'admin' || u.role === 'agent')) {
+          ensureOwner(u.id, 'personal');
+          if (u.role === 'admin') { ensureOwner(u.id, 'office'); ensureOwner(u.id, 'recruiting'); }
+        }
       });
     }
 
@@ -94,17 +107,18 @@
     }
     function applyPlan(client, plan, sourceOn) {
       var map = {};
-      ownerCamps(client.ownerId).forEach(function (c) { map[c.id] = c; });
+      ownerCamps(client.ownerId, clientWs(client)).forEach(function (c) { map[c.id] = c; });
       (plan.activate || []).forEach(function (id) { activate(map[id], client, sourceOn); });
       (plan.stop || []).forEach(function (id) { deactivate(map[id], client, 'language'); });
     }
     function holidayCamps(ownerId) {
-      return ownerCamps(ownerId).filter(function (c) { return L.isHolidayKey(c.templateKey); });
+      var ws = arguments.length > 1 ? arguments[1] : '';
+      return ownerCamps(ownerId, ws).filter(function (c) { return L.isHolidayKey(c.templateKey); });
     }
     function syncExplicit(client, ids) {
       var set = {};
       (ids || []).forEach(function (id) { set[id] = 1; });
-      ownerCamps(client.ownerId).forEach(function (c) {
+      ownerCamps(client.ownerId, clientWs(client)).forEach(function (c) {
         if (L.isHolidayKey(c.templateKey)) return;
         if (set[c.id]) activate(c, client, 'manual');
         else if (enrollment(c.id, client.id) && enrollment(c.id, client.id).status === 'active') deactivate(c, client, 'removed');
@@ -113,7 +127,7 @@
     function stopClosed(client) {
       var st = String(client.status || '').toLowerCase();
       if (st !== 'closed' && st !== 'inactive') return;
-      ownerCamps(client.ownerId).forEach(function (c) {
+      ownerCamps(client.ownerId, clientWs(client)).forEach(function (c) {
         if (c.type !== 'drip' || !c.stopOnClosed) return;
         var row = enrollment(c.id, client.id);
         if (row && row.status === 'active') setStatus(row, 'stopped', 'status');
@@ -129,7 +143,7 @@
       if (optedOut(client)) { sealOptOut(client); return; }
       var plan = L.planHolidays({
         lang: client.language, explicit: !!info.explicit, campaignIds: info.campaignIds || [],
-        isNew: !!info.isNew, langChanged: langChanged, campaigns: holidayCamps(client.ownerId), rows: rowsOf(client.id)
+        isNew: !!info.isNew, langChanged: langChanged, campaigns: holidayCamps(client.ownerId, clientWs(client)), rows: rowsOf(client.id)
       });
       applyPlan(client, plan, info.isNew ? 'auto_new' : (langChanged ? 'language' : 'manual'));
       if (info.explicit) syncExplicit(client, info.campaignIds || []);
@@ -144,18 +158,18 @@
     }
     function enrollAutoNew(client) {
       var lang = L.normLang(client.language || '');
-      ownerCamps(client.ownerId).forEach(function (c) {
+      ownerCamps(client.ownerId, clientWs(client)).forEach(function (c) {
         if (!c.autoNew || c.status !== 'active' || L.isHolidayKey(c.templateKey)) return;
         if (c.lang && c.lang !== lang) return;
         if (!enrollment(c.id, client.id)) activate(c, client, 'auto_new');
       });
     }
     function sealOptOut(client) {
-      ownerCamps(client.ownerId).forEach(function (c) {
+      ownerCamps(client.ownerId, clientWs(client)).forEach(function (c) {
         var row = enrollment(c.id, client.id);
         if (row && row.status === 'active') setStatus(row, 'stopped', 'opted_out');
       });
-      holidayCamps(client.ownerId).forEach(function (c) {
+      holidayCamps(client.ownerId, clientWs(client)).forEach(function (c) {
         if (!enrollment(c.id, client.id)) deactivate(c, client, 'opted_out');
       });
     }
@@ -169,7 +183,7 @@
       var c = deps.getClient(clientId);
       if (!c) return { stopped: 0 };
       var n = 0;
-      ownerCamps(c.ownerId).forEach(function (camp) {
+      ownerCamps(c.ownerId, clientWs(c)).forEach(function (camp) {
         if (camp.type !== 'drip' || !camp.stopOnReply) return;
         var row = enrollment(camp.id, c.id);
         if (row && row.status === 'active') { setStatus(row, 'stopped', 'reply'); n++; }
@@ -183,7 +197,7 @@
         if (!c) return;
         if (c.deleted) { skippedDeleted++; return; }
         if (optedOut(c)) { sealOptOut(c); skippedOptOut++; return; }
-        var plan = L.planHolidays({ lang: c.language, backfill: true, campaigns: holidayCamps(c.ownerId), rows: rowsOf(c.id) });
+        var plan = L.planHolidays({ lang: c.language, backfill: true, campaigns: holidayCamps(c.ownerId, clientWs(c)), rows: rowsOf(c.id) });
         if (!plan.activate.length) { already++; return; }
         applyPlan(c, plan, 'backfill');
         added += plan.activate.length;
@@ -254,7 +268,8 @@
 
     function crmCampaignBoot(b, u) {
       ensureAll();
-      var mine = campaigns().filter(function (c) { return !c.deleted && c.scope !== 'template' && (deps.isAdmin(u) || c.ownerId === u.id); });
+      var ws = reqWs(b, u);
+      var mine = campaigns().filter(function (c) { return !c.deleted && c.scope !== 'template' && campWs(c) === ws && (deps.isAdmin(u) || c.ownerId === u.id); });
       if (!deps.isAdmin(u)) mine = mine.filter(function (c) { return c.ownerId === u.id; });
       var templates = campaigns().filter(function (c) { return !c.deleted && c.scope === 'template'; });
       return {
@@ -315,7 +330,7 @@
       if (c && c.scope !== 'template' && !deps.isAdmin(u) && c.ownerId !== u.id) fail('Campaign not found.', 'NOT_FOUND');
       var lang = b.lang === 'es' || b.lang === 'en' ? b.lang : '';
       if (!c) {
-        c = { id: deps.nid('CC'), ownerId: u.id, scope: 'agent', templateKey: '', createdAt: now(), deleted: false };
+        c = { id: deps.nid('CC'), ownerId: u.id, scope: 'agent', templateKey: '', createdAt: now(), deleted: false, workspace: reqWs(b, u) === 'personal' ? '' : reqWs(b, u) };
         campaigns().push(c);
       }
       c.name = name; c.type = type; c.lang = lang; c.autoNew = !!b.autoNew; c.requireApproval = !!b.requireApproval;
@@ -355,19 +370,20 @@
       var copy = addCampaign(u.id, {
         key: '', name: String(src.name).slice(0, 74) + ' copy', type: src.type, lang: src.lang, autoNew: false,
         requireApproval: src.requireApproval, stopOnReply: src.stopOnReply, stopOnClosed: src.stopOnClosed,
-        steps: stepsOf(src.id)
+        steps: stepsOf(src.id), workspace: campWs(src) === 'personal' ? '' : campWs(src)
       }, 'agent');
       copy.templateKey = '';
+      copy.workspace = campWs(src) === 'personal' ? '' : campWs(src);
       return { campaign: summary(copy, u) };
     }
     function crmCampaignEnroll(b, u) {
       var c = byId(b.campaignId || b.id);
-      if (!c || c.deleted || c.scope === 'template' || (!deps.isAdmin(u) && c.ownerId !== u.id)) fail('Campaign not found.', 'NOT_FOUND');
+      if (!c || c.deleted || c.scope === 'template' || (!deps.isAdmin(u) && c.ownerId !== u.id) || (deps.currentWs && campWs(c) !== deps.currentWs())) fail('Campaign not found.', 'NOT_FOUND');
       var ids = b.clientIds || b.ids || [];
       var on = b.on !== false, added = 0, skipped = 0;
       ids.forEach(function (id) {
         var client = deps.getClient(id);
-        if (!client || client.deleted || client.ownerId !== c.ownerId) { skipped++; return; }
+        if (!client || client.deleted || client.ownerId !== c.ownerId || clientWs(client) !== campWs(c)) { skipped++; return; }
         if (on && optedOut(client)) { skipped++; return; }
         if (on) { activate(c, client, 'manual'); added++; }
         else { deactivate(c, client, 'removed'); added++; }
@@ -381,6 +397,7 @@
       var id = String(b.id || b.campaignId || '');
       var list = campaigns().filter(function (c) {
         if (c.deleted || c.scope === 'template') return false;
+        if (deps.currentWs && campWs(c) !== deps.currentWs()) return false;
         if (!deps.isAdmin(u) && c.ownerId !== u.id) return false;
         if (b.agentId && c.ownerId !== b.agentId) return false;
         if (id) return c.id === id;
@@ -525,7 +542,7 @@
 
     function decorateBoot(b, u, res) {
       ensureAll();
-      res.emailCampaigns = liveCamps(deps.isAdmin(u) ? '' : u.id).map(function (c) {
+      res.emailCampaigns = liveCamps(deps.isAdmin(u) ? '' : u.id, reqWs(b, u)).map(function (c) {
         var owner = deps.userById(c.ownerId);
         return { id: c.id, ownerId: c.ownerId, ownerName: owner ? (owner.name || '') : '', name: c.name, templateKey: c.templateKey || '', lang: c.lang || '', autoNew: !!c.autoNew, type: c.type };
       });

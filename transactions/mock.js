@@ -433,7 +433,7 @@ function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.age
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -1137,6 +1137,22 @@ A.ebConfirmEscrowCheck = function (b, u) {
   return { escrowCheck: rec.escrowCheck, incomePosted: incomePosted };
 };
 function crmGate(u) { if (!u || !u.active || (u.role !== 'admin' && u.role !== 'agent')) Fail('CRM is not available in this view.', 'FORBIDDEN'); }
+var CRM_WS_NOW = 'personal';
+function crmWsNorm(v) { var w = String(v || '').toLowerCase(); if (w === 'office' || w === 'recruiting') return w; if (w === 'brokerage') return 'office'; return 'personal'; }
+function crmWsOf(row) { return crmWsNorm(row && row.workspace); }
+function crmWsWant(b, u) {
+  var raw = String((b && (b.workspace || b.crmWorkspace)) || '').toLowerCase();
+  var bucket = String((b && (b.bucket || b.crmBucket)) || '').toLowerCase();
+  var want = 'personal';
+  if (raw === 'office' || raw === 'recruiting') want = raw;
+  else if (raw === 'brokerage') want = bucket === 'recruiting' ? 'recruiting' : 'office';
+  else if (bucket === 'office' || bucket === 'recruiting') want = bucket;
+  if ((want === 'office' || want === 'recruiting') && (!u || u.role !== 'admin')) Fail('Brokerage CRM is admin only.', 'FORBIDDEN');
+  return u && u.role === 'admin' ? want : 'personal';
+}
+function crmWsBegin(b, u) { CRM_WS_NOW = crmWsWant(b, u); return CRM_WS_NOW; }
+function crmWsMatch(row) { return crmWsOf(row) === CRM_WS_NOW; }
+function crmWsStamp(row) { if (row) row.workspace = CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW; return row; }
 if (!DB.crmClients) {
   DB.crmClients = [
     { id: 'C1', ownerId: 'U1', firstName: 'Jordan', lastName: 'Hale', phone: '951-555-0142', email: 'jordan.hale.sample.client@example.test', address: '400 Sample St', type: 'buyer', source: 'Website', status: 'Active', tags: ['Sphere', 'Buyer lead', 'Follow up'], groups: ['G1'], txnIds: [], spouseFirstName: 'Avery', spouseLastName: 'Hale', spousePhone: '951-555-0148', spouseEmail: 'avery.hale.sample@example.test', deleted: false },
@@ -1149,12 +1165,12 @@ if (!DB.crmClients) {
   ];
   DB.crmAudit = [];
 }
-function crmSee(u, c) { return !!(c && !c.deleted && (u.role === 'admin' || c.ownerId === u.id)); }
+function crmSee(u, c) { return !!(c && !c.deleted && crmWsMatch(c) && (u.role === 'admin' || c.ownerId === u.id) && (crmWsOf(c) === 'personal' || u.role === 'admin')); }
 function crmClientOut(c) {
   var o = user(c.ownerId) || {};
   var bounced = !!c.emailBad && (!c.emailBadAddress || String(c.emailBadAddress).trim().toLowerCase() === String(c.email || '').trim().toLowerCase());
   var bits = window.TCCampHooks ? window.TCCampHooks.clientBits(c) : { language: c.language || '', campaignIds: [], campaignNames: [] };
-  return { id: c.id, ownerId: c.ownerId, ownerName: o.name || '', firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email, emailBad: bounced, emailBadAddress: bounced ? (c.emailBadAddress || c.email || '') : '', address: c.address, city: c.city || '', type: c.type, source: c.source, status: c.status, tags: c.tags, groups: c.groups, txnIds: c.txnIds, spouseFirstName: c.spouseFirstName || '', spouseLastName: c.spouseLastName || '', spousePhone: c.spousePhone || '', spouseEmail: c.spouseEmail || '', language: bits.language || c.language || '', campaignIds: bits.campaignIds || [], campaignNames: bits.campaignNames || [], createdAt: c.createdAt || daysAgo(3), updatedAt: c.updatedAt || daysAgo(1), nextDue: '' };
+  return { id: c.id, ownerId: c.ownerId, ownerName: o.name || '', firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email, emailBad: bounced, emailBadAddress: bounced ? (c.emailBadAddress || c.email || '') : '', address: c.address, city: c.city || '', type: c.type, source: c.source, status: c.status, tags: c.tags, groups: c.groups, txnIds: c.txnIds, spouseFirstName: c.spouseFirstName || '', spouseLastName: c.spouseLastName || '', spousePhone: c.spousePhone || '', spouseEmail: c.spouseEmail || '', language: bits.language || c.language || '', campaignIds: bits.campaignIds || [], campaignNames: bits.campaignNames || [], workspace: crmWsOf(c), createdAt: c.createdAt || daysAgo(3), updatedAt: c.updatedAt || daysAgo(1), nextDue: '' };
 }
 function crmNormHeader(label) {
   return String(label == null ? '' : label).toLowerCase().replace(/[_/]+/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1226,36 +1242,37 @@ function crmGroupList() {
 }
 function crmGroupsOut(b, u) {
   var who = u.role === 'admin' ? (b && b.agentId !== undefined && b.agentId !== null ? String(b.agentId) : u.id) : u.id;
-  return crmGroupList().filter(function (g) { return !who || g.ownerId === who; }).map(function (g) {
-    return { id: g.id, ownerId: g.ownerId, name: g.name, ownerName: (user(g.ownerId) || {}).name || '', count: DB.crmClients.filter(function (c) { return !c.deleted && (c.groups || []).indexOf(g.id) >= 0; }).length };
+  return crmGroupList().filter(function (g) { return crmWsMatch(g) && (!who || g.ownerId === who); }).map(function (g) {
+    return { id: g.id, ownerId: g.ownerId, name: g.name, ownerName: (user(g.ownerId) || {}).name || '', workspace: crmWsOf(g), count: DB.crmClients.filter(function (c) { return !c.deleted && crmWsMatch(c) && (c.groups || []).indexOf(g.id) >= 0; }).length };
   });
 }
 A.crmSaveGroup = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var name = String(b.name || '').trim().slice(0, 40); if (!name) Fail('Name the group.');
   var g = b.id ? crmGroupList().filter(function (x) { return x.id === b.id; })[0] : null;
-  if (b.id && (!g || (u.role !== 'admin' && g.ownerId !== u.id))) Fail('Group not found.', 'NOT_FOUND');
+  if (b.id && (!g || !crmWsMatch(g) || (u.role !== 'admin' && g.ownerId !== u.id))) Fail('Group not found.', 'NOT_FOUND');
   var owner = g ? g.ownerId : (u.role === 'admin' && b.ownerId ? b.ownerId : u.id);
-  if (crmGroupList().some(function (x) { return x.ownerId === owner && x.name.toLowerCase() === name.toLowerCase() && (!g || x.id !== g.id); })) Fail('There is already a group called ' + name + '.');
-  if (g) g.name = name; else { g = { id: nid('G'), ownerId: owner, name: name }; DB.crmGroups.push(g); }
-  return { id: g.id, name: g.name, ownerId: g.ownerId };
+  if (crmGroupList().some(function (x) { return x.ownerId === owner && crmWsMatch(x) && x.name.toLowerCase() === name.toLowerCase() && (!g || x.id !== g.id); })) Fail('There is already a group called ' + name + '.');
+  if (g) g.name = name; else { g = { id: nid('G'), ownerId: owner, name: name, workspace: CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW }; DB.crmGroups.push(g); }
+  return { id: g.id, name: g.name, ownerId: g.ownerId, workspace: crmWsOf(g) };
 };
 A.crmDeleteGroup = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var g = crmGroupList().filter(function (x) { return x.id === b.id; })[0];
-  if (!g || (u.role !== 'admin' && g.ownerId !== u.id)) Fail('Group not found.', 'NOT_FOUND');
+  if (!g || !crmWsMatch(g) || (u.role !== 'admin' && g.ownerId !== u.id)) Fail('Group not found.', 'NOT_FOUND');
   g.deleted = true;
   return {};
 };
 A.crmBoot = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
+  if (CRM_WS_NOW !== 'personal') b.agentId = u.id;
   var clients = DB.crmClients.filter(function (c) { return crmSee(u, c); }).map(crmClientOut);
-  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [] };
+  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [], workspace: CRM_WS_NOW, brokerage: CRM_WS_NOW !== 'personal' };
   if (window.TCCampHooks) window.TCCampHooks.decorateBoot(b, u, res);
   return res;
 };
 A.crmGetClient = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var c = DB.crmClients.filter(function (x) { return x.id === b.id; })[0];
   if (!crmSee(u, c)) Fail('Client not found.', 'NOT_FOUND');
   var notes = DB.crmNotes.filter(function (n) { return n.clientId === c.id && !n.deleted; }).sort(function (a, d) { return String(d.createdAt).localeCompare(String(a.createdAt)); }).map(function (n) { return crmNoteOut(n, u); });
@@ -1270,12 +1287,12 @@ function crmResolveCamps(ownerId, raw) {
   var parts = String(raw || '').split(/[;,|]/).map(function (s) { return s.trim(); }).filter(Boolean);
   var camps = (DB.camp && DB.camp.campaigns) || [];
   return parts.map(function (p) {
-    var hit = camps.filter(function (c) { return c.ownerId === ownerId && !c.deleted && c.scope !== 'template' && (c.id === p || String(c.name).toLowerCase() === p.toLowerCase() || c.templateKey === p); })[0];
+    var hit = camps.filter(function (c) { return c.ownerId === ownerId && !c.deleted && c.scope !== 'template' && crmWsOf(c) === CRM_WS_NOW && (c.id === p || String(c.name).toLowerCase() === p.toLowerCase() || c.templateKey === p); })[0];
     return hit ? hit.id : '';
   }).filter(Boolean);
 }
 A.crmSaveClient = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var src = b.client || {};
   var phone = crmPhone(src.phone), email = crmEmail(src.email);
   if (!String(src.firstName || '').trim() && !String(src.lastName || '').trim()) Fail('Enter a first or last name.');
@@ -1284,22 +1301,22 @@ A.crmSaveClient = function (b, u) {
   if (b.id && !crmSee(u, rec)) Fail('Client not found.', 'NOT_FOUND');
   var isNew = !rec, prevLang = rec ? rec.language || '' : '', prevStatus = rec ? rec.status || '' : '';
   if (!rec) {
-    rec = { id: nid('C'), ownerId: u.role === 'admin' && b.ownerId ? b.ownerId : u.id, tags: [], groups: [], txnIds: [], deleted: false, createdAt: now() };
+    rec = { id: nid('C'), ownerId: CRM_WS_NOW !== 'personal' ? u.id : (u.role === 'admin' && b.ownerId ? b.ownerId : u.id), tags: [], groups: [], txnIds: [], deleted: false, createdAt: now(), workspace: CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW };
     DB.crmClients.push(rec);
-  } else if (u.role !== 'admin' && rec.ownerId !== u.id) Fail('Client not found.', 'NOT_FOUND');
+  } else if ((u.role !== 'admin' && rec.ownerId !== u.id) || !crmWsMatch(rec)) Fail('Client not found.', 'NOT_FOUND');
   rec.firstName = String(src.firstName || '').trim();
   rec.lastName = String(src.lastName || '').trim();
   rec.phone = phone; rec.email = email; rec.address = String(src.address || '').trim();
   rec.type = src.type; rec.status = src.status || 'New Lead'; rec.source = src.source || '';
   if (src.language !== undefined || src.primaryLanguage !== undefined || src.preferredLanguage !== undefined) rec.language = crmLang(src.language !== undefined ? src.language : (src.primaryLanguage !== undefined ? src.primaryLanguage : src.preferredLanguage));
-  if (Array.isArray(src.groups)) rec.groups = src.groups.filter(function (id, i, all) { return all.indexOf(id) === i && crmGroupList().some(function (g) { return g.id === id && g.ownerId === rec.ownerId; }); });   // many groups, owner's own only
+  if (Array.isArray(src.groups)) rec.groups = src.groups.filter(function (id, i, all) { return all.indexOf(id) === i && crmGroupList().some(function (g) { return g.id === id && g.ownerId === rec.ownerId && crmWsMatch(g); }); });   // many groups, owner's own only
   rec.updatedAt = now();
   crmApplySpouse(rec, src);
   if (window.TCCampHooks) window.TCCampHooks.afterSave(rec, { isNew: isNew, prevLang: prevLang, prevStatus: prevStatus, explicit: src.campaigns !== undefined || src.campaignIds !== undefined, campaignIds: src.campaigns || src.campaignIds || [], language: rec.language });
   return { id: rec.id, client: crmClientOut(rec) };
 };
 A.crmDeleteClient = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var rec = DB.crmClients.filter(function (x) { return x.id === b.id; })[0];
   if (!crmSee(u, rec)) Fail('Client not found.', 'NOT_FOUND');
   if (u.role !== 'admin' && rec.ownerId !== u.id) Fail('Client not found.', 'NOT_FOUND');
@@ -1308,7 +1325,7 @@ A.crmDeleteClient = function (b, u) {
   return {};
 };
 A.crmImportPreview = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var table = crmParseCsv(b.csv);
   if (!table.length) Fail('That CSV has no rows.');
   var headers = table[0];
@@ -1336,14 +1353,14 @@ A.crmImportPreview = function (b, u) {
   return { headers: headers, fields: fields, labels: labels, mapping: mapping, rows: rows, counts: counts, total: rows.length, named: mapping.firstName !== undefined || mapping.lastName !== undefined || mapping.fullName !== undefined };
 };
 A.crmImportCommit = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var preview = A.crmImportPreview(b, u);
-  var table = crmParseCsv(b.csv), ownerId = u.role === 'admin' && b.ownerId ? b.ownerId : u.id;
+  var table = crmParseCsv(b.csv), ownerId = CRM_WS_NOW !== 'personal' ? u.id : (u.role === 'admin' && b.ownerId ? b.ownerId : u.id);
   var created = 0, invalid = preview.counts.invalid;
   preview.rows.forEach(function (r) {
     if (r.state !== 'new') return;
     var row = table[r.n - 1] || [], cell = function (k) { var idx = preview.mapping[k]; return idx === undefined || idx === '' ? '' : row[idx]; };
-    var rec = { id: nid('C'), ownerId: ownerId, firstName: '', lastName: '', phone: crmPhone(cell('phone')), email: crmEmail(cell('email')), address: String(cell('address') || '').trim(), type: 'buyer', status: 'New Lead', source: '', tags: [], groups: [], txnIds: [], deleted: false, createdAt: now() };
+    var rec = { id: nid('C'), ownerId: ownerId, firstName: '', lastName: '', phone: crmPhone(cell('phone')), email: crmEmail(cell('email')), address: String(cell('address') || '').trim(), type: 'buyer', status: 'New Lead', source: '', tags: [], groups: [], txnIds: [], deleted: false, createdAt: now(), workspace: CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW };
     var name = r.name.split(/\s+/); rec.firstName = name[0] || ''; rec.lastName = name.slice(1).join(' ');
     if (preview.mapping.language !== undefined && String(cell('language') || '').trim()) rec.language = crmLang(cell('language'));
     crmApplySpouse(rec, { spouseFirstName: cell('spouseFirstName'), spouseLastName: cell('spouseLastName'), spousePhone: cell('spousePhone'), spouseEmail: cell('spouseEmail') });
@@ -1354,9 +1371,30 @@ A.crmImportCommit = function (b, u) {
   return { created: created, merged: 0, skipped: 0, invalid: invalid, lendersAdded: 0 };
 };
 function crmCsvCell(v) { var s = String(v == null ? '' : v); if (/^[=+\-@]/.test(s)) s = "'" + s; if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"'; return s; }
+A.crmImportAgents = function (b, u) {
+  crmGate(u); crmWsBegin(b, u);
+  if (u.role !== 'admin') Fail('Brokerage CRM is admin only.', 'FORBIDDEN');
+  if (CRM_WS_NOW !== 'office') Fail('Switch to Office Roster first.', 'BAD_REQUEST');
+  var have = {};
+  DB.crmClients.forEach(function (c) {
+    if (c.deleted || crmWsOf(c) !== 'office') return;
+    var em = String(c.email || '').trim().toLowerCase();
+    if (em) have[em] = 1;
+  });
+  var added = 0, skipped = 0;
+  DB.users.forEach(function (x) {
+    if (!x.active || x.id === u.id || (x.role !== 'agent' && x.role !== 'team_leader')) { skipped++; return; }
+    var email = String(x.email || '').trim(), key = email.toLowerCase();
+    if (key && have[key]) { skipped++; return; }
+    DB.crmClients.push({ id: nid('C'), ownerId: u.id, firstName: x.firstName || '', lastName: x.lastName || '', phone: x.phone || '', email: email, type: 'buyer', status: 'Active', source: 'ENESMA', tags: ['ENESMA Agent'], groups: [], txnIds: [], deleted: false, createdAt: now(), workspace: 'office' });
+    if (key) have[key] = 1;
+    added++;
+  });
+  return { added: added, skipped: skipped };
+};
 A.crmExport = function (b, u) {
-  crmGate(u);
-  var ownerId = u.role === 'admin' ? String(b.agentId || '') : u.id;
+  crmGate(u); crmWsBegin(b, u);
+  var ownerId = CRM_WS_NOW !== 'personal' ? u.id : (u.role === 'admin' ? String(b.agentId || '') : u.id);
   var list = DB.crmClients.filter(function (c) { return crmSee(u, c) && (!ownerId || c.ownerId === ownerId); });
   var headers = ['First Name', 'Last Name', 'Phone', 'Email', 'Primary Language', 'Campaigns', 'Spouse/Partner First Name', 'Spouse/Partner Last Name', 'Spouse/Partner Phone', 'Spouse/Partner Email'];
   var lines = [headers.join(',')].concat(list.map(function (c) {
@@ -1367,7 +1405,7 @@ A.crmExport = function (b, u) {
   return { fileName: 'clients.csv', csv: lines.join('\r\n'), count: list.length };
 };
 A.crmAddNote = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var c = DB.crmClients.filter(function (x) { return x.id === b.clientId; })[0];
   if (!crmSee(u, c)) Fail('Client not found.', 'NOT_FOUND');
   var text = String(b.text || '').trim();
@@ -1377,7 +1415,7 @@ A.crmAddNote = function (b, u) {
   return { note: crmNoteOut(n, u) };
 };
 A.crmDeleteNote = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var id = String(b.id || b.noteId || '');
   var n = DB.crmNotes.filter(function (x) { return x.id === id && !x.deleted; })[0];
   if (!n) Fail('Note not found.', 'NOT_FOUND');
@@ -1390,7 +1428,7 @@ A.crmDeleteNote = function (b, u) {
 };
 /* Same rule as Messaging.gs msgDeleteItem: the client's owner or an admin; the row is removed for good. */
 A.msgDeleteItem = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var id = String(b.id || '');
   if (b.kind === 'note') {
     var n = DB.crmNotes.filter(function (x) { return x.id === id; })[0];
@@ -1436,11 +1474,12 @@ function msgApi(u) {
   var store = msgStore();
   return window.TCMsgServer.create(store, {
     Fail: Fail, nid: nid, now: now,
-    clients: function (user) { return DB.crmClients.filter(function (c) { return !c.deleted && c.ownerId === user.id; }); },
-    allClients: function () { return DB.crmClients.filter(function (c) { return !c.deleted; }); },
+    clients: function (user) { return DB.crmClients.filter(function (c) { return !c.deleted && c.ownerId === user.id && crmWsMatch(c); }); },
+    allClients: function () { return DB.crmClients.filter(function (c) { return !c.deleted && crmWsMatch(c); }); },
     getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0]; },
     canSee: function (user, c) { return crmSee(user, c); },
     isAdmin: function (user) { return user.role === 'admin'; },
+    currentWs: function () { return CRM_WS_NOW; },
     userEmail: function (user) { return user.email || 'admin@demo.test'; },
     tokenSecret: function () { return 'demo-msg-secret'; },
     publicBase: function () { return 'https://app.enesmarealty.com/transactions/'; },
@@ -1466,7 +1505,7 @@ function msgApi(u) {
   });
 }
 ['msgBoot', 'msgClient', 'msgSaveClient', 'msgLog', 'msgSendTwilio', 'msgSendEmail', 'msgSaveTemplate', 'msgDeleteTemplate', 'msgPreview', 'msgSaveCampaign', 'msgApprove', 'msgCampaign', 'msgCampaignAct', 'msgSaveConnector', 'msgTestConnector', 'msgDeleteConnector', 'msgSetPhases', 'msgProcess', 'msgSaveSignature', 'msgStartBlueprint'].forEach(function (name) {
-  A[name] = function (b, u) { crmGate(u); return msgApi(u)[name](b, u); };
+  A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return msgApi(u)[name](b, u); };
 });
 A.msgUnsubscribe = function (b) { return msgApi({ id: '', role: 'agent' }).msgUnsubscribe(b); };
 if (window.TCCampServer) {
@@ -1475,6 +1514,8 @@ if (window.TCCampServer) {
     users: function () { return DB.users; },
     userById: function (id) { return user(id); },
     isAdmin: function (u) { return u.role === 'admin'; },
+    workspace: function (b, u) { return crmWsWant(b || {}, u); },
+    currentWs: function () { return CRM_WS_NOW; },
     getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0] || null; },
     allClients: function () { return DB.crmClients; },
     optedOut: function (c) {
@@ -1499,7 +1540,7 @@ if (window.TCCampServer) {
     }
   });
   ['crmCampaignBoot', 'crmCampaignGet', 'crmCampaignSave', 'crmCampaignDelete', 'crmCampaignPause', 'crmCampaignCopy', 'crmCampaignEnroll', 'crmCampaignMembers', 'crmCampaignTick', 'crmCampaignApprove', 'crmCampaignSendTest'].forEach(function (name) {
-    A[name] = function (b, u) { crmGate(u); return window.TCCampApi[name](b, u); };
+    A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCCampApi[name](b, u); };
   });
 }
 var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1 };
@@ -1514,6 +1555,7 @@ window.TC_MOCK = {
             u = user(DB.sessions[body.token]); if (!u || !u.active) Fail('Please sign in again.', 'AUTH');
             if (u.mustChange && ['me', 'changePassword', 'logout'].indexOf(body.action) < 0) Fail('Choose a new password first.', 'MUST_CHANGE');
           }
+          CRM_WS_NOW = 'personal';
           var data = fn(JSON.parse(JSON.stringify(body)), u);
           res({ ok: true, data: JSON.parse(JSON.stringify(data)) });
         } catch (e) { if (!e.tc) console.error(e); res({ ok: false, error: e.message, code: e.code || 'ERR' }); }

@@ -5,7 +5,7 @@
  * Sending uses the existing one-recipient mailbox path (MSG_ACTIONS.msgSendEmail). No CC, no BCC.
  */
 var CRM_CAMP_TABLES_ = {
-  CrmEmailCampaigns: ['id', 'ownerId', 'scope', 'templateKey', 'name', 'type', 'lang', 'autoNew', 'requireApproval', 'stopOnReply', 'stopOnClosed', 'status', 'deleted', 'createdAt', 'updatedAt'],
+  CrmEmailCampaigns: ['id', 'ownerId', 'scope', 'templateKey', 'name', 'type', 'lang', 'autoNew', 'requireApproval', 'stopOnReply', 'stopOnClosed', 'status', 'deleted', 'createdAt', 'updatedAt', 'workspace'],
   CrmEmailSteps: ['id', 'campaignId', 'ord', 'whenKind', 'month', 'day', 'floatKey', 'onceDate', 'delayDays', 'anchor', 'dayOfMonth', 'subject', 'body', 'subjectEs', 'bodyEs', 'deleted', 'imageUrl', 'imageAlt'],
   CrmEmailEnroll: ['id', 'campaignId', 'clientId', 'ownerId', 'status', 'stopReason', 'source', 'enrolledAt', 'updatedAt'],
   CrmEmailSends: ['id', 'enrollmentId', 'campaignId', 'stepId', 'clientId', 'ownerId', 'occurrenceKey', 'dueAt', 'status', 'approved', 'subject', 'body', 'sentAt', 'error', 'imageUrl', 'imageAlt'],
@@ -92,7 +92,19 @@ function crmCampCamps_() { return all_('CrmEmailCampaigns'); }
 function crmCampSteps_(id) { return all_('CrmEmailSteps').filter(function (s) { return s.campaignId === id && s.deleted !== '1'; }).sort(function (a, b) { return (+a.ord) - (+b.ord); }); }
 function crmCampRows_(clientId) { return all_('CrmEmailEnroll').filter(function (r) { return r.clientId === clientId; }); }
 function crmCampById_(id) { return get_('CrmEmailCampaigns', String(id || '')); }
-function crmCampLive_(ownerId) { return crmCampCamps_().filter(function (c) { return c.deleted !== '1' && c.scope !== 'template' && (!ownerId || c.ownerId === ownerId); }); }
+function crmCampWsOf_(row) {
+  if (typeof crmWsOf_ === 'function') return crmWsOf_(row);
+  var w = String(row && row.workspace || '').toLowerCase();
+  return w === 'office' || w === 'recruiting' ? w : 'personal';
+}
+function crmCampLive_(ownerId, ws) {
+  return crmCampCamps_().filter(function (c) {
+    if (c.deleted === '1' || c.scope === 'template') return false;
+    if (ownerId && c.ownerId !== ownerId) return false;
+    if (ws && crmCampWsOf_(c) !== ws) return false;
+    return true;
+  });
+}
 function crmCampUser_(id) { try { return get_('Users', String(id || '')); } catch (e) { return null; } }
 function crmCampAdmin_(ctx) { return typeof crmIsAdmin_ === 'function' ? crmIsAdmin_(ctx) : !!(ctx.user && (ctx.user.role === 'admin' || ctx.user.roles && String(ctx.user.roles).indexOf('admin') >= 0)); }
 function crmCampLangOf_(c) {
@@ -147,32 +159,34 @@ function crmCampView_(c) {
   return { id: c.id, ownerId: c.ownerId, deleted: c.deleted === '1', status: c.status || '', email: c.email || '', language: crmCampLangOf_(c), firstName: c.firstName || '', lastName: c.lastName || '' };
 }
 function crmCampHolidays_(ownerId) {
-  return crmCampLive_(ownerId).filter(function (c) { return TCCampLogic.isHolidayKey(c.templateKey) && c.status !== 'paused'; }).map(function (c) {
+  var ws = arguments.length > 1 ? arguments[1] : '';
+  return crmCampLive_(ownerId, ws).filter(function (c) { return TCCampLogic.isHolidayKey(c.templateKey) && c.status !== 'paused'; }).map(function (c) {
     return { id: c.id, templateKey: c.templateKey, deleted: false, status: c.status, scope: c.scope };
   });
 }
 function crmCampApply_(client, plan, source) {
   var map = {};
-  crmCampLive_(client.ownerId).forEach(function (c) { map[c.id] = c; });
+  crmCampLive_(client.ownerId, crmCampWsOf_(client)).forEach(function (c) { map[c.id] = c; });
   (plan.activate || []).forEach(function (id) { if (map[id]) crmCampActivate_(map[id], client, source); });
   (plan.stop || []).forEach(function (id) { if (map[id]) crmCampStop_(map[id], client, 'language'); });
 }
 function crmCampAfterSave_(raw, info) {
   var client = crmCampView_(raw);
   if (!client || client.deleted || !crmCampSeeded_()) return;
+  client.workspace = crmCampWsOf_(raw);
   info = info || {};
   if (crmCampOpted_(raw)) { crmCampSealOpt_(raw, client); return; }
   var rows = crmCampRows_(client.id).map(function (r) { return { campaignId: r.campaignId, status: r.status }; });
   var plan = TCCampLogic.planHolidays({
     lang: client.language, explicit: !!info.explicit, campaignIds: info.campaignIds || [], isNew: !!info.isNew,
     langChanged: !info.isNew && TCCampLogic.normLang(info.prevLang || '') !== TCCampLogic.normLang(client.language),
-    campaigns: crmCampHolidays_(client.ownerId), rows: rows
+    campaigns: crmCampHolidays_(client.ownerId, client.workspace), rows: rows
   });
   crmCampApply_(client, plan, info.isNew ? 'auto_new' : 'language');
   if (info.explicit) {
     var set = {};
     (info.campaignIds || []).forEach(function (id) { set[id] = 1; });
-    crmCampLive_(client.ownerId).forEach(function (c) {
+    crmCampLive_(client.ownerId, client.workspace).forEach(function (c) {
       if (TCCampLogic.isHolidayKey(c.templateKey)) return;
       if (set[c.id]) crmCampActivate_(c, client, 'manual');
       else { var row = crmCampEnroll_(c.id, client.id); if (row && row.status === 'active') crmCampStop_(c, client, 'removed'); }
@@ -184,7 +198,7 @@ function crmCampAfterSave_(raw, info) {
   }
   var st = String(raw.status || '').toLowerCase();
   if (st === 'closed' || st === 'inactive') {
-    crmCampLive_(client.ownerId).forEach(function (c) {
+    crmCampLive_(client.ownerId, client.workspace).forEach(function (c) {
       if (c.type !== 'drip' || !crmCampOn_(c.stopOnClosed)) return;
       var row = crmCampEnroll_(c.id, client.id);
       if (row && row.status === 'active') update_('CrmEmailEnroll', row, { status: 'stopped', stopReason: 'status', updatedAt: crmCampNow_() });
@@ -193,7 +207,7 @@ function crmCampAfterSave_(raw, info) {
 }
 function crmCampSealOpt_(raw, client) {
   client = client || crmCampView_(raw);
-  crmCampLive_(client.ownerId).forEach(function (c) {
+  crmCampLive_(client.ownerId, crmCampWsOf_(raw)).forEach(function (c) {
     var row = crmCampEnroll_(c.id, client.id);
     if (row && row.status === 'active') update_('CrmEmailEnroll', row, { status: 'stopped', stopReason: 'opted_out', updatedAt: crmCampNow_() });
     if (TCCampLogic.isHolidayKey(c.templateKey)) crmCampStop_(c, client, 'opted_out');
@@ -209,7 +223,7 @@ function crmCampAdd_(ownerId, def, scope) {
     id: crmCampId_('CC'), ownerId: ownerId, scope: scope || 'agent', templateKey: def.key || '', name: def.name, type: def.type,
     lang: def.lang || '', autoNew: crmCampBit_(def.autoNew), requireApproval: crmCampBit_(def.requireApproval),
     stopOnReply: crmCampBit_(def.stopOnReply), stopOnClosed: crmCampBit_(def.stopOnClosed), status: 'active', deleted: '',
-    createdAt: crmCampNow_(), updatedAt: crmCampNow_()
+    createdAt: crmCampNow_(), updatedAt: crmCampNow_(), workspace: def.workspace || ''
   });
   (def.steps || []).forEach(function (s, i) {
     insert_('CrmEmailSteps', {
@@ -220,11 +234,11 @@ function crmCampAdd_(ownerId, def, scope) {
   });
   return c;
 }
-function crmCampEnsureOwner_(ownerId) {
-  var n = 0;
+function crmCampEnsureOwner_(ownerId, ws) {
+  var n = 0, want = ws || 'personal';
   TCCampLogic.catalog().forEach(function (def) {
-    if (crmCampCamps_().some(function (c) { return c.ownerId === ownerId && c.scope !== 'template' && c.templateKey === def.key; })) return;
-    crmCampAdd_(ownerId, def, 'agent'); n++;
+    if (crmCampCamps_().some(function (c) { return c.ownerId === ownerId && c.scope !== 'template' && c.templateKey === def.key && crmCampWsOf_(c) === want; })) return;
+    crmCampAdd_(ownerId, Object.assign({}, def, { workspace: want === 'personal' ? '' : want }), 'agent'); n++;
   });
   return n;
 }
@@ -237,7 +251,11 @@ function crmCampEnsureAll_() {
     if (!u || u.active === '0' || u.deleted === '1') return;
     var role = String(u.role || u.roles || '');
     if (role.indexOf('admin') < 0 && role.indexOf('agent') < 0) return;
-    n += crmCampEnsureOwner_(u.id);
+    n += crmCampEnsureOwner_(u.id, 'personal');
+    if (role.indexOf('admin') >= 0) {
+      n += crmCampEnsureOwner_(u.id, 'office');
+      n += crmCampEnsureOwner_(u.id, 'recruiting');
+    }
   });
   return n;
 }
@@ -249,7 +267,7 @@ function crmCampBackfill_() {
     if (crmCampOpted_(raw)) { crmCampSealOpt_(raw); skippedOptOut++; return; }
     var client = crmCampView_(raw);
     var rows = crmCampRows_(client.id).map(function (r) { return { campaignId: r.campaignId, status: r.status }; });
-    var plan = TCCampLogic.planHolidays({ lang: client.language, backfill: true, campaigns: crmCampHolidays_(client.ownerId), rows: rows });
+    var plan = TCCampLogic.planHolidays({ lang: client.language, backfill: true, campaigns: crmCampHolidays_(client.ownerId, crmCampWsOf_(raw)), rows: rows });
     if (!plan.activate.length) { already++; return; }
     crmCampApply_(client, plan, 'backfill');
     added += plan.activate.length;
@@ -299,16 +317,21 @@ function crmCampSummary_(c, ctx) {
 function crmCampSee_(ctx, c) {
   if (!c || c.deleted === '1') return false;
   if (c.scope === 'template') return true;
+  if (typeof crmWsMatch_ === 'function' && !crmWsMatch_(c)) return false;
+  if ((crmCampWsOf_(c) === 'office' || crmCampWsOf_(c) === 'recruiting') && !crmCampAdmin_(ctx)) return false;
   return crmCampAdmin_(ctx) || c.ownerId === ctx.user.id;
 }
 function crmCampBoot_(ctx) {
-  var mine = crmCampCamps_().filter(function (c) { return c.deleted !== '1' && c.scope !== 'template' && (crmCampAdmin_(ctx) || c.ownerId === ctx.user.id); });
+  var ws = typeof crmWsNow_ === 'function' ? crmWsNow_() : 'personal';
+  if (typeof crmWsBegin_ === 'function') ws = crmWsBegin_(ctx);
+  var mine = crmCampCamps_().filter(function (c) { return c.deleted !== '1' && c.scope !== 'template' && crmCampWsOf_(c) === ws && (crmCampAdmin_(ctx) || c.ownerId === ctx.user.id); });
   var templates = crmCampCamps_().filter(function (c) { return c.deleted !== '1' && c.scope === 'template'; });
   return { admin: crmCampAdmin_(ctx), me: ctx.user.id, campaigns: mine.map(function (c) { return crmCampSummary_(c, ctx); }), templates: templates.map(function (c) { return crmCampSummary_(c, ctx); }), queued: all_('CrmEmailSends').filter(function (s) { return s.status === 'queued' && (crmCampAdmin_(ctx) || s.ownerId === ctx.user.id); }).length };
 }
 function crmCampDecorate_(ctx, res) {
   if (!res) return res;
-  var list = crmCampSeeded_() ? crmCampLive_(crmCampAdmin_(ctx) ? '' : ctx.user.id) : [];
+  var ws = typeof crmWsNow_ === 'function' ? crmWsNow_() : 'personal';
+  var list = crmCampSeeded_() ? crmCampLive_(crmCampAdmin_(ctx) ? '' : ctx.user.id, ws) : [];
   res.emailCampaigns = list.map(function (c) { return { id: c.id, ownerId: c.ownerId, name: c.name, templateKey: c.templateKey || '', lang: c.lang || '', autoNew: crmCampOn_(c.autoNew), type: c.type }; });
   (res.clients || []).forEach(function (c) {
     var bits = crmCampSeeded_() ? crmCampNames_(c.id) : { campaignIds: [], campaignNames: [] };
@@ -432,6 +455,7 @@ function crmCampInstall_() {
     var prevLang = prev ? crmCampLangOf_(prev) : '';
     var res = save(ctx);
     try {
+      if (typeof crmWsAfterSave_ === 'function') crmWsAfterSave_(ctx, res);
       var id = (res && (res.id || (res.client && res.client.id))) || b.id;
       var client = id ? get_('CRM_Clients', String(id)) : null;
       if (client && b.client && (b.client.language !== undefined || b.client.primaryLanguage !== undefined || b.client.preferredLanguage !== undefined)) {
@@ -509,6 +533,7 @@ function crmCampInstall_() {
   CRM_ACTIONS.crmCampaignTick = function (ctx) { return crmCampTick_(ctx); };
   CRM_ACTIONS.crmCampaignApprove = function (ctx) { crmCampReady_(); return crmCampApprove_(ctx); };
   CRM_ACTIONS.crmCampaignSendTest = function (ctx) { crmCampReady_(); return crmCampSendTest_(ctx); };
+  if (typeof crmWsInstall_ === 'function') crmWsInstall_();
   if (typeof ACTIONS !== 'undefined' && ACTIONS.ping && !ACTIONS.ping._camp) {
     var ping = ACTIONS.ping;
     ACTIONS.ping = function () { var r = ping(); r.features = (r.features || []).concat(['crm_campaigns']); return r; };
