@@ -4,6 +4,7 @@
 var CHECKLISTS = {
   // C.A.R. 'Residential Listing 1-4 Units' checklist (Agent Hub), LISTING DOCUMENTS ONLY (items 1-18).
   listing: [
+    {"title": "Property Profile", "forms": "Listing Documents", "req": true, "code": "L_PROPERTY_PROFILE"},
     {"title": "Comparative Market Analysis - CMA", "forms": "Listing Documents", "req": true, "code": "L_COMPARATIVE_MARKET_ANALYSIS_"},
     {"title": "Sellers Net Sheet - Signed by Seller(s)", "forms": "Listing Documents", "req": true, "code": "L_SELLERS_NET_SHEET_SIGNED_BY_"},
     {"title": "Agency Disclosure - AD", "forms": "Listing Documents", "req": true, "code": "L_AGENCY_DISCLOSURE_AD"},
@@ -14,6 +15,8 @@ var CHECKLISTS = {
     {"title": "Fair Housing and Discrimination Advisory - FHDA", "forms": "Listing Documents", "req": true, "code": "L_FAIR_HOUSING_AND_DISCRIMINAT"},
     {"title": "Sellers Advisory - SA", "forms": "Listing Documents", "req": true, "code": "L_SELLERS_ADVISORY_SA"},
     {"title": "California Consumer Privacy Act Advisory - CCPA", "forms": "Listing Documents", "req": true, "code": "L_CALIFORNIA_CONSUMER_PRIVACY_"},
+    {"title": "Transaction Coordinator Advisory - TCA", "forms": "Listing Documents", "req": true, "code": "L_TRANSACTION_COORDINATOR_TCA"},
+    {"title": "Artificial Intelligence Advisory - AIA", "forms": "Listing Documents", "req": true, "code": "L_ARTIFICIAL_INTELLIGENCE_AIA"},
     {"title": "SELM / Coming Soon", "forms": "Listing Documents · optional", "code": "L_SELM_COMING_SOON"},
     {"title": "Modification of Terms (Seller) - MTLA", "forms": "Listing Documents · optional", "code": "L_MODIFICATION_OF_TERMS_SELLER"},
     {"title": "MLS Print out (Active)", "forms": "Listing Documents", "req": true, "code": "L_MLS_PRINT_OUT_ACTIVE"},
@@ -25,7 +28,6 @@ var CHECKLISTS = {
   ],
   // Purchase items unlocked when a listing converts to a purchase (seller side): the 'Transaction' part of the same C.A.R. listing checklist (items 22-88).
   purchase_seller: [
-    {"title": "MLS Active/Pending", "forms": "Sales Documentation", "req": true, "code": "P_MLS_ACTIVE_PENDING"},
     {"title": "Property Profile", "forms": "Sales Documentation", "req": true, "code": "P_PROPERTY_PROFILE"},
     {"title": "Agency Disclosure - AD for Buyers Agent", "forms": "Sales Documentation", "req": true, "code": "P_AGENCY_DISCLOSURE_AD_FOR_BUY"},
     {"title": "Residential Purchase Agreement - RPA 07/24", "forms": "Sales Documentation", "req": true, "code": "P_RESIDENTIAL_PURCHASE_AGREEME"},
@@ -37,7 +39,8 @@ var CHECKLISTS = {
     {"title": "California Consumer Privacy Act Advisory - CCPA", "forms": "Sales Documentation", "req": true, "code": "P_CALIFORNIA_CONSUMER_PRIVACY_"},
     {"title": "FHA/VA Notice & Addendum", "forms": "Sales Documentation · optional", "code": "P_FHA_VA_NOTICE_ADDENDUM"},
     {"title": "Manufactured Home Addendum", "forms": "Sales Documentation", "req": true, "code": "P_MANUFACTURED_HOME_ADDENDUM"},
-    {"title": "Counter Offers/Addendums", "forms": "Sales Documentation · optional", "code": "P_COUNTER_OFFERS_ADDENDUMS"},
+    {"title": "Counter Offers", "forms": "Sales Documentation · optional", "code": "P_COUNTER_OFFERS"},
+    {"title": "Addendums", "forms": "Sales Documentation · optional", "code": "P_ADDENDUMS"},
     {"title": "Cancellation of Contract & Release of Deposit", "forms": "Required to request cancellation", "code": "CANCEL_CONTRACT", "cancel": true},
     {"title": "Escrow Acknowledgment of RPA - Page 17", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_ACKNOWLEDGMENT_OF_RPA"},
     {"title": "Escrow Receipt of Earnest Money Deposit - EMD", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_RECEIPT_OF_EARNEST_MO"},
@@ -46,7 +49,7 @@ var CHECKLISTS = {
     {"title": "Commission Instructions sign by Client and Broker", "forms": "Escrow Documentation", "req": true, "code": "P_COMMISSION_INSTRUCTIONS_SIGN"},
     {"title": "Statement of Affiliated Services -InHouse Escrow", "forms": "Escrow Documentation · optional", "code": "P_STATEMENT_OF_AFFILIATED_SERV"},
     {"title": "Affidvt of NonForeign- AS/Sellers FIRPTA 1 or QA 1", "forms": "Escrow Documentation", "req": true, "code": "P_AFFIDVT_OF_NONFOREIGN_AS_SEL"},
-    {"title": "Real Estate Transfer Disclosure - TDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
+    {"title": "Transfer Disclosure Statement - TDS or MHTDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
     {"title": "Seller Property Questionnaire or ESD - SPQ", "forms": "Disclosures", "req": true, "code": "P_SELLER_PROPERTY_QUESTIONNAIR"},
     {"title": "Agent Visual Inspection Disc. - ENESMA Realty Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISC"},
     {"title": "Agent Visual Inspection Disc. - Coop Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISCX"},
@@ -98,8 +101,8 @@ var CHECKLISTS = {
     {"title": "Buyer Representation Broker Compensation - BRBC", "forms": "Buyer Representation", "req": true, "code": "P_BUYER_REPRESENTATION_BROKER_"},
     {"title": "Buyer Fin/Pers Info and/or Prefs - BFPI/BIPP", "forms": "Buyer Representation · optional", "code": "P_BUYER_FIN_PERS_INFO_AND_OR_P"},
     {"title": "Modification of Terms (Buyer) - MTBR", "forms": "Buyer Representation · optional", "code": "P_MODIFICATION_OF_TERMS_BUYER_"},
-    {"title": "MLS Active/Pending", "forms": "Sales Documentation", "req": true, "code": "P_MLS_ACTIVE_PENDING"},
     {"title": "Property Profile", "forms": "Sales Documentation", "req": true, "code": "P_PROPERTY_PROFILE"},
+    {"title": "MLS Active/Pending", "forms": "Sales Documentation", "req": true, "code": "P_MLS_ACTIVE_PENDING"},
     {"title": "Agency Disclosure - AD for Buyers Agent", "forms": "Sales Documentation", "req": true, "code": "P_AGENCY_DISCLOSURE_AD_FOR_BUY"},
     {"title": "Residential Purchase Agreement - RPA 07/24", "forms": "Sales Documentation", "req": true, "code": "P_RESIDENTIAL_PURCHASE_AGREEME"},
     {"title": "Buyers Investigation Advisory - BIA", "forms": "Sales Documentation", "req": true, "code": "P_BUYERS_INVESTIGATION_ADVISOR"},
@@ -110,7 +113,8 @@ var CHECKLISTS = {
     {"title": "California Consumer Privacy Act Advisory - CCPA", "forms": "Sales Documentation", "req": true, "code": "P_CALIFORNIA_CONSUMER_PRIVACY_"},
     {"title": "FHA/VA Notice & Addendum", "forms": "Sales Documentation · optional", "code": "P_FHA_VA_NOTICE_ADDENDUM"},
     {"title": "Manufactured Home Addendum", "forms": "Sales Documentation", "req": true, "code": "P_MANUFACTURED_HOME_ADDENDUM"},
-    {"title": "Counter Offers/Addendums", "forms": "Sales Documentation · optional", "code": "P_COUNTER_OFFERS_ADDENDUMS"},
+    {"title": "Counter Offers", "forms": "Sales Documentation · optional", "code": "P_COUNTER_OFFERS"},
+    {"title": "Addendums", "forms": "Sales Documentation · optional", "code": "P_ADDENDUMS"},
     {"title": "Cancellation of Contract & Release of Deposit", "forms": "Required to request cancellation", "code": "CANCEL_CONTRACT", "cancel": true},
     {"title": "Escrow Acknowledgment of RPA - Page 17", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_ACKNOWLEDGMENT_OF_RPA"},
     {"title": "Escrow Receipt of Earnest Money Deposit - EMD", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_RECEIPT_OF_EARNEST_MO"},
@@ -119,7 +123,7 @@ var CHECKLISTS = {
     {"title": "Commission Instructions sign by Client and Broker", "forms": "Escrow Documentation", "req": true, "code": "P_COMMISSION_INSTRUCTIONS_SIGN"},
     {"title": "Statement of Affiliated Services -InHouse Escrow", "forms": "Escrow Documentation · optional", "code": "P_STATEMENT_OF_AFFILIATED_SERV"},
     {"title": "Affidvt of NonForeign- AS/Sellers FIRPTA 1 or QA 1", "forms": "Escrow Documentation", "req": true, "code": "P_AFFIDVT_OF_NONFOREIGN_AS_SEL"},
-    {"title": "Real Estate Transfer Disclosure - TDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
+    {"title": "Transfer Disclosure Statement - TDS or MHTDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
     {"title": "Seller Property Questionnaire or ESD - SPQ", "forms": "Disclosures", "req": true, "code": "P_SELLER_PROPERTY_QUESTIONNAIR"},
     {"title": "Agent Visual Inspection Disc. - ENESMA Realty Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISC"},
     {"title": "Agent Visual Inspection Disc. - Coop Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISCX"},
@@ -234,10 +238,11 @@ function checklistGroups_(type, side) {
 
 /** Flattened template list for a type/side, de-duplicated by code; a later CANCEL_CONTRACT replaces CANCEL_LISTING. */
 function checklistTemplate_(type, side) {
-  var groups = checklistGroups_(type, side), out = [], seen = {};
+  var groups = checklistGroups_(type, side), out = [], seen = {}, hasListing = groups.indexOf('listing') >= 0;
   groups.forEach(function (g) {
     CHECKLISTS[g].forEach(function (it) {
       if (seen[it.code]) return;
+      if (hasListing && (it.code === 'P_PROPERTY_PROFILE' || it.code === 'P_MLS_ACTIVE_PENDING')) return;
       seen[it.code] = true;
       var copy = {}; for (var k in it) copy[k] = it[k];
       copy.phase = g;
@@ -246,6 +251,32 @@ function checklistTemplate_(type, side) {
   });
   // Cancellation items always go at the very end of the checklist
   return out.filter(function (x) { return !x.cancel; }).concat(out.filter(function (x) { return x.cancel; }));
+}
+
+var MH_PARK_TYPE = 'Manufactured Home (in a park)';
+var MH_PARK_OPTIONAL = {
+  P_NOTICE_OF_YOUR_SUPPLEMENTAL_: 1,
+  P_AFFIDVT_OF_NONFOREIGN_AS_SEL: 1,
+  P_MANUFACTURED_HOME_ADDENDUM: 1
+};
+function txnIntake_(t) {
+  var i = t && t.intake;
+  if (!i) return {};
+  if (typeof i === 'string') { try { return JSON.parse(i); } catch (e) { return {}; } }
+  return i;
+}
+function isMhPark_(t) {
+  return String(txnIntake_(t).propertyType || (t && t.propertyType) || '').trim() === MH_PARK_TYPE;
+}
+function parkReq_(t, code, req) {
+  if (isMhPark_(t) && MH_PARK_OPTIONAL[code]) return false;
+  return !!req;
+}
+function applyParkNotRequired_(t) {
+  if (!t || !isMhPark_(t)) return;
+  itemsOf(t.id).forEach(function (i) {
+    if (MH_PARK_OPTIONAL[i.code]) i.req = false;
+  });
 }
 
 /** Intake field definitions (server-side validation; the frontend renders the same keys). */
@@ -289,11 +320,18 @@ function addItems(t) {
   var tpl = checklistTemplate_(t.type, t.side), added = 0, codes = {};
   tpl.forEach(function (x) {
     codes[x.code] = 1;
-    if (have[x.code]) { have[x.code].active = true; return; }
-    DB.items.push({ id: nid('I'), txnId: t.id, code: x.code, title: x.title, customTitle: '', forms: x.forms, phase: x.phase, req: !!x.req, misc: !!x.misc, cancel: !!x.cancel, active: true, status: 'Missing', reviewNote: '', reviewedAt: '' });
+    if (have[x.code]) {
+      have[x.code].active = true;
+      have[x.code].title = x.title;
+      have[x.code].forms = x.forms;
+      if (MH_PARK_OPTIONAL[x.code]) have[x.code].req = parkReq_(t, x.code, x.req);
+      return;
+    }
+    DB.items.push({ id: nid('I'), txnId: t.id, code: x.code, title: x.title, customTitle: '', forms: x.forms, phase: x.phase, req: parkReq_(t, x.code, x.req), misc: !!x.misc, cancel: !!x.cancel, active: true, status: 'Missing', reviewNote: '', reviewedAt: '' });
     added++;
   });
   itemsOf(t.id).forEach(function (i) { if (!codes[i.code]) i.active = false; });
+  applyParkNotRequired_(t);
   return added;
 }
 function recompute(i) {
@@ -459,7 +497,7 @@ A.createTransaction = function (b, u) {
 A.updateIntake = function (b, u) {
   var t = access(u, b.id); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
   var intake = Object.assign({}, t.intake, b.intake || {}); intake.side = t.side; requireIntake(t.type, intake);
-  t.intake = intake; t.address = intake.address || t.address; t.city = intake.city || t.city; t.zip = intake.zip || t.zip; touch(t); audit(t.id, u.username, 'intake_updated'); return {};
+  t.intake = intake; t.address = intake.address || t.address; t.city = intake.city || t.city; t.zip = intake.zip || t.zip; addItems(t); touch(t); audit(t.id, u.username, 'intake_updated'); return {};
 };
 A.convert = function (b, u) {
   var t = access(u, b.id), to = { listing: 'purchase', lease_listing: 'lease' }[t.type];

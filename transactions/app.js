@@ -61,7 +61,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=38';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=39';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -202,7 +202,7 @@ var TYPES = [
   { k: 'referral', l: 'Referral', d: 'Client referred out' }
 ];
 var TYPE_LABEL = { listing: 'Listing', purchase: 'Purchase', lease_listing: 'Lease Listing', lease: 'Lease', referral: 'Referral' };
-var PROP_TYPES = ['Single Family', 'Condo', 'Townhome', '2-4 Units', '5+ Units', 'Manufactured / Mobile', 'Land', 'Commercial'];
+var PROP_TYPES = ['Single Family', 'Condo', 'Townhome', '2-4 Units', '5+ Units', 'Manufactured Home (on land)', 'Manufactured Home (in a park)', 'Land', 'Commercial'];
 var PROPERTY = [
   { k: 'address', l: 'Street address', r: 1, w: 2 }, { k: 'unit', l: 'Apt / Unit # (optional)' }, { k: 'city', l: 'City', r: 1 }, { k: 'state', l: 'State', ph: 'CA' }, { k: 'zip', l: 'ZIP', r: 1 },
   { k: 'apn', l: 'APN' }, { k: 'propertyType', l: 'Property type', opts: PROP_TYPES }, { k: 'yearBuilt', l: 'Year built', t: 'number' }, { k: 'mlsNumber', l: 'MLS #' }
@@ -1608,16 +1608,23 @@ function drawTab() {
       if (v15 && cat && cat !== lastCat) { html += '<div class="cat">' + h(cat) + '</div>'; lastCat = cat; }
       var docs = docsOf(it.id), allNotes = d.notes.filter(function (n) { return n.itemId === it.id; }), notes = allNotes.filter(function (n) { return n.kind !== 'rejection'; }).slice(-3);
       var untitled = needsMiscTitle(it);
-      html += '<div class="row" id="it_' + h(it.id) + '"><div class="n"><b>' + (docs.length ? '<button class="ttl-att" data-item="' + h(it.id) + '" title="View attachments" aria-haspopup="dialog" aria-label="' + h(it.title) + ', ' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '">' + h(it.title) + '<span class="acnt" aria-hidden="true">' + docs.length + '</span></button>' : h(it.title)) + (it.req ? '<span class="req-dot" title="Required"></span>' : '') + (it.misc && canEdit() ? '<button class="ren tpen" data-item="' + h(it.id) + '" data-t="' + h(it.customTitle || '') + '" title="Rename this item" aria-label="Rename ' + h(it.title) + '">&#9998;</button>' : '') + '</b>' + (rest ? '<small>' + h(rest) + '</small>' : '') +
+      var rqHtml = (v15 && isAdmin() && !it.cancel)
+        ? '<button class="rq' + (it.req ? ' on' : '') + '" data-item="' + h(it.id) + '" data-r="' + (it.req ? '1' : '') + '" aria-pressed="' + (it.req ? 'true' : 'false') + '" title="Switch between Required and Not Required for this file">' + (it.req ? 'Required' : 'Optional') + '</button>'
+        : '<span class="rqbadge' + (it.req ? ' on' : '') + '">' + (it.req ? 'Required' : 'Optional') + '</span>';
+      var upHtml = cdaActs(it) +
+        (canEdit() && !(window.TCCda && TCCda.isCdaItem(it)) ? '<label class="ub">' + (it.status === 'Rejected' ? 'Re-upload' : 'Upload') + '<input type="file" class="hidden up" data-item="' + h(it.id) + '" accept="' + UP_ACCEPT + '"></label>' : '') +
+        (it.status === 'Rejected' && canEdit() ? '<button class="ub red resub" data-item="' + h(it.id) + '">Add Note &amp; Resubmit</button>' : '');
+      var noteHtml = v15
+        ? '<button class="nind' + (allNotes.length ? ' has' : '') + '" data-item="' + h(it.id) + '" title="' + (allNotes.length ? 'Read Notes' : 'Add a Note') + '" aria-label="Notes (' + allNotes.length + ')"><span class="ico" aria-hidden="true"></span>' + (allNotes.length ? allNotes.length : '+') + '</button>'
+        : (t.readOnly ? '' : '<button class="link addn" data-item="' + h(it.id) + '">Note</button>');
+      html += '<div class="row clrow' + (it.status === 'Approved' ? ' is-ok' : '') + '" id="it_' + h(it.id) + '"><div class="n"><b>' + (docs.length ? '<button class="ttl-att" data-item="' + h(it.id) + '" title="View attachments" aria-haspopup="dialog" aria-label="' + h(it.title) + ', ' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '">' + h(it.title) + '<span class="acnt" aria-hidden="true">' + docs.length + '</span></button>' : h(it.title)) + (it.req ? '<span class="req-dot" title="Required"></span>' : '') + (it.misc && canEdit() ? '<button class="ren tpen" data-item="' + h(it.id) + '" data-t="' + h(it.customTitle || '') + '" title="Rename this item" aria-label="Rename ' + h(it.title) + '">&#9998;</button>' : '') + '</b>' + (rest ? '<small>' + h(rest) + '</small>' : '') +
         (it.status === 'Rejected' && it.reviewNote ? '<div class="note rt">Admin note: ' + h(it.reviewNote) + '</div>' : '') +
         (v15 ? '' : notes.map(function (n) { return '<div class="note">' + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('')) +
         '</div>' +
-        itemPill(it.status, it.req) + '<div class="acts">' + cdaActs(it) +
-        (v15 && isAdmin() && !it.cancel ? '<button class="rq' + (it.req ? ' on' : '') + '" data-item="' + h(it.id) + '" data-r="' + (it.req ? '1' : '') + '" aria-pressed="' + (it.req ? 'true' : 'false') + '" title="Switch between Required and Not Required for this file">' + (it.req ? 'Required' : 'Not Required') + '</button>' : '') +
-        (canEdit() && !(window.TCCda && TCCda.isCdaItem(it)) ? '<label class="ub">' + (it.status === 'Rejected' ? 'Re-upload' : 'Upload') + '<input type="file" class="hidden up" data-item="' + h(it.id) + '" accept="' + UP_ACCEPT + '"></label>' : '') +
-        (it.status === 'Rejected' && canEdit() ? '<button class="ub red resub" data-item="' + h(it.id) + '">Add Note &amp; Resubmit</button>' : '') +
-        (v15 ? '<button class="nind' + (allNotes.length ? ' has' : '') + '" data-item="' + h(it.id) + '" title="' + (allNotes.length ? 'Read Notes' : 'Add a Note') + '" aria-label="Notes (' + allNotes.length + ')"><span class="ico" aria-hidden="true"></span>' + (allNotes.length ? allNotes.length : '+') + '</button>'
-          : (t.readOnly ? '' : '<button class="link addn" data-item="' + h(it.id) + '">Note</button>')) + '</div></div>';
+        '<div class="cl-st">' + itemPill(it.status, it.req) + '</div>' +
+        '<div class="cl-rq">' + rqHtml + '</div>' +
+        '<div class="cl-up">' + upHtml + '</div>' +
+        '<div class="cl-nt">' + noteHtml + '</div></div>';
     });
     if (groups) html += '</div>';
     var foot = (!act.length && missingOnly) ? '' : '<p class="sub"><span class="req-dot"></span> Required for compliance. Agents can upload but cannot delete; only an admin can remove a document, and it stays in the archive.' + (v15 ? ' The note bubble on each item shows how many notes it has; tap it to read or add notes.' : '') + '</p>';
