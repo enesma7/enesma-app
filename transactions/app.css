@@ -138,7 +138,7 @@ textarea{min-height:84px;resize:vertical}
   .tabs .tabbtns:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line);pointer-events:none}
   .tabs button.missw{margin:0 0 0 auto;align-self:flex-end}
 }
-.phase{font-size:13px;font-weight:700;letter-spacing:.04em;padding:14px 18px 6px;color:var(--soft)}
+.phase{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.25;padding:16px 18px 8px;color:var(--k)}
 .row{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .row .n{flex:1;min-width:0}.row .n b{display:block}.row .n small{color:var(--soft)}
@@ -235,6 +235,7 @@ h1.taddr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100
   .types{grid-template-columns:1fr 1fr}.fgrid,.kv{grid-template-columns:1fr}.f.w2{grid-column:auto}
   .people .prow{grid-template-columns:1fr 1fr;}.people .prow input:first-child{grid-column:1/-1}
   .row{flex-wrap:wrap}.row .acts{width:100%;justify-content:flex-start}
+  .phase{font-size:18px;padding:14px 12px 8px}
   .clrow{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-template-areas:"n n" "st rq" "up nt";row-gap:8px;padding:10px 12px}
   .clrow .n{grid-area:n}.cl-st{grid-area:st;justify-content:flex-start}.cl-rq{grid-area:rq}.cl-up{grid-area:up;align-items:stretch}.cl-nt{grid-area:nt;justify-content:flex-end}
   .cl-st .pill{white-space:normal;font-size:11px;padding:4px 8px;min-height:32px}
