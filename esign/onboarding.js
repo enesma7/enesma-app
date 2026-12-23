@@ -33,9 +33,48 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       if (!adminNow() || !f || f.staff) return '';
       return (f.planMode === 'manual' ? 'Manual ' : 'Standard ') + f.splitPct + '/' + (100 - Number(f.splitPct)) + ' · cap ' + money(f.capEffective || f.capBase);
     }
-    function fld(label, input) { return h('div', { class: 'f' }, h('label', null, label), input); }
+    function fld(label, input, hint) { return h('div', { class: 'f' }, h('label', null, label), input, hint ? h('p', { class: 'hint ob-fld-hint' }, hint) : null); }
     function inp(v, attrs) { return h('input', Object.assign({ type: 'text', value: v == null ? '' : v }, attrs || {})); }
     var SUFFIXES = ['', 'Jr', 'Sr', 'II', 'III', 'IV'];
+    /* English is the default language for every agent from onboarding and cannot be removed (Enrique, Dec 22, 2026).
+       Agents can only add or remove other languages. The saved value is always 'English' plus the other languages. */
+    function splitLanguages(v) {
+      var seen = { english: true }, out = [];
+      String(v || '').split(/[,;/|]+/).forEach(function (part) {
+        var t = part.replace(/\s+/g, ' ').trim(), k = t.toLowerCase();
+        if (!t || seen[k]) return; seen[k] = true; out.push(t);
+      });
+      return out;
+    }
+    function languagesField(v, disabled) {
+      var box = h('div', { class: 'ob-langs' + (disabled ? ' locked' : '') });
+      box.appendChild(h('span', { class: 'ob-lang-locked', title: 'English is included by default and cannot be removed.', 'aria-label': 'English (included by default, cannot be removed)' }, h('span', null, 'English'), h('span', { class: 'ob-lang-lock', 'aria-hidden': 'true' }, '\uD83D\uDD12')));
+      var others = h('span', { class: 'ob-lang-others' });
+      var add = h('input', { type: 'text', class: 'ob-lang-add', maxlength: 60, placeholder: 'Add another language', 'aria-label': 'Add another language', disabled: !!disabled });
+      var list = splitLanguages(v);
+      function draw() {
+        clear(others);
+        list.forEach(function (lang, i) {
+          var pill = h('span', { class: 'ob-lang-pill' }, h('span', null, lang));
+          if (!disabled) pill.appendChild(h('button', { type: 'button', class: 'ob-lang-x', 'aria-label': 'Remove ' + lang, title: 'Remove ' + lang, onclick: function () { list.splice(i, 1); draw(); add.focus(); } }, '\u00d7'));
+          others.appendChild(pill);
+        });
+      }
+      function commit() {
+        // Do not redraw when nothing was typed, so a click on a remove button is not lost to a blur redraw.
+        if (!add.value.trim()) return;
+        splitLanguages(add.value).forEach(function (lang) { list.push(lang); });
+        add.value = ''; draw();
+      }
+      add.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); commit(); }
+        else if (e.key === 'Backspace' && !add.value && list.length) { list.pop(); draw(); }
+      });
+      add.addEventListener('blur', commit);
+      box.appendChild(others); if (!disabled) box.appendChild(add); draw();
+      Object.defineProperty(box, 'value', { get: function () { commit(); return ['English'].concat(list).join(', '); } });
+      return box;
+    }
     function suffixSelect(value, disabled) {
       var v = String(value == null ? '' : value), opts = SUFFIXES.slice();
       if (v && opts.indexOf(v) < 0) opts.push(v);
@@ -483,7 +522,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       I.title = inp(f.title || 'Agent', { disabled: locked, maxlength: 80 });
       I.bio = h('textarea', { rows: 6, maxlength: 2500, disabled: locked });
       I.bio.value = f.bio == null ? '' : String(f.bio);
-      I.languages = inp(f.languages || '', { disabled: locked, maxlength: 300 });
+      I.languages = languagesField(f.languages || '', locked);
       var shot = { photoUrl: f.photoUrl || '', photoFileId: f.photoFileId || '', wait: Promise.resolve() };
       var headshot = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', disabled: locked, 'data-k': 'headshot', onchange: function () {
         var file = headshot.files && headshot.files[0]; if (!file) return;
@@ -560,7 +599,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Complete your onboarding'))),
         locked ? errBox('Your packet is out for signature, so your intake is locked. Contact the broker for changes.') : null,
         section('About you', null, h('div', null,
-          h('div', { class: 'row2' }, fld('Title', I.title), fld('Languages', I.languages)),
+          h('div', { class: 'row2' }, fld('Title', I.title), fld('Languages', I.languages, 'English is included for every agent and cannot be removed. Add any other languages you speak.')),
           fld('Bio', I.bio),
           fld('Headshot', headshot),
           h('div', { class: 'obnames' }, fld('Legal first name', inp(f.firstName, { disabled: true })), t('middleName', 'Middle name', { maxlength: 50 }), fld('Legal last name', inp(f.lastName, { disabled: true })), fld('Suffix', I.suffix)),

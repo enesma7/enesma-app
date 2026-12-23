@@ -96,3 +96,15 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
   .arec-acts{justify-content:flex-start}
   .arec-acts .btn{min-height:40px}
 }
+
+/* Languages: English locked by default from onboarding; other languages can be added or removed. */
+.ob-fld-hint{margin:4px 0 0}
+.ob-langs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid rgba(0,0,7,.2);border-radius:8px;background:#fff}
+.ob-lang-others{display:contents}
+.ob-lang-locked,.ob-lang-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.4}
+.ob-lang-locked{background:linear-gradient(90deg,#EAD59E,#D5BE87);color:#000007}
+.ob-lang-lock{font-size:11px;opacity:.75}
+.ob-lang-pill{background:rgba(0,0,7,.06);color:#000007}
+.ob-lang-x{border:0;background:none;font-size:16px;line-height:1;cursor:pointer;padding:0 2px;color:#9A0007}
+.ob-langs input.ob-lang-add{flex:1;min-width:120px;width:auto;border:0;padding:4px 2px;background:transparent}
+.ob-langs input.ob-lang-add:focus{outline:none}
