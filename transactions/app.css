@@ -455,6 +455,13 @@ h1.taddr{margin-bottom:2px}
 .ttl-att{font:inherit;font-weight:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;display:inline;text-decoration:underline;text-decoration-color:#D5BE87;text-underline-offset:3px}
 .ttl-att:hover,.ttl-att:focus-visible{text-decoration-thickness:2px}
 .ttl-att .acnt{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;font-weight:700;color:#000007;background:linear-gradient(135deg,#EAD59E,#D5BE87);vertical-align:2px;text-decoration:none}
+.clrow .ttl-txt{min-width:0}
+@media(max-width:760px){
+  .clrow .n b{display:flex;flex-wrap:nowrap;align-items:center;min-width:0;min-height:18px;font-size:12px;line-height:1.25}
+  .clrow .ttl-att{display:inline-flex;align-items:center;min-width:0;max-width:100%;flex:1 1 auto}
+  .clrow .ttl-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .clrow .acnt,.clrow .req-dot,.clrow .tpen{flex-shrink:0}
+}
 .adocs{gap:8px}
 .tpen{border:0;background:none;cursor:pointer;padding:0 4px;margin-left:4px;font-size:14px;line-height:1;color:#D5BE87;vertical-align:1px}.tpen:hover,.tpen:focus-visible{color:#000007}
 /* v35: touch-friendly targets for the Misc pencil and popup delete × */
