@@ -966,17 +966,15 @@ function ebLedger() {
 }
 function ebCdaBatch(batch, opener) {
   var t = ebTxn(batch.txnId);
-  var close = t && /^\d{4}-\d{2}-\d{2}$/.test(String(t.closedAt || '').slice(0, 10)) ? String(t.closedAt).slice(0, 10) : '';
   var lines = batch.rows.map(function (r) {
     var income = r.type === 'income';
-    return '<div><dt>' + (income ? 'Income · ' + ebPendingCat(r) : 'Expense · Agent commission') + '</dt><dd>' + h(r.payeeName || '—') + ' · <b>' + ebM(r.amount) + '</b></dd></div>';
+    return '<div><dt>' + (income ? 'Income · ' + ebPendingCat(r) : 'Expense · Agent Commission') + '</dt><dd>' + h(r.payeeName || '—') + ' · <b>' + ebM(r.amount) + '</b></dd></div>';
   }).join('');
-  var gate = 'Approving this amount does not add it to income. Broker commission and the admin fee are recorded only after the commission check deposit date is confirmed and the check matches the signed CDA total gross. Agent commission is recorded on the actual escrow closing date' + (close ? ' ' + fmtDate(close) : '') + '. The agent is not asked for a deposit date.';
   opener = opener || document.activeElement;
-  var m = modal('<h2>Review CDA Batch</h2><p class="sub">One closed file. This is owner amount approval. It does not approve the checklist item. Compliance review stays separate.</p><div id="cdaRv"></div><dl class="ebkv">' +
+  var m = modal('<h2>Review CDA Batch</h2><div id="cdaRv"></div><dl class="ebkv">' +
     '<div><dt>Transaction</dt><dd>' + (t ? '<a href="#/t/' + h(t.id) + '">' + h(t.title) + '</a>' : h(batch.title || '—')) + '</dd></div>' +
     '<div><dt>Signed CDA</dt><dd>' + (batch.version ? 'Version ' + h(batch.version) : 'Latest signed version') + '</dd></div>' +
-    lines + '</dl><p>' + h(gate) + '</p><div class="actions"><button type="button" class="ub" id="cdaNo">Not Now</button><button type="button" class="ub" id="cdaRj">Reject</button><button type="button" class="ebred" id="cdaYes">Approve This Batch</button></div>', true);
+    lines + '</dl><div class="actions"><button type="button" class="ub" id="cdaNo">Not Now</button><button type="button" class="ub" id="cdaRj">Reject</button><button type="button" class="ebred" id="cdaYes">Approve This Batch</button></div>', true);
   function restore() { if (opener && opener.focus) setTimeout(function () { opener.focus(); }, 0); }
   function dismiss() { m.close(); restore(); }
   qs('.close', m).onclick = dismiss;
