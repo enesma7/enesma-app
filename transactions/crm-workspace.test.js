@@ -21,7 +21,7 @@ assert.ok(app.indexOf('Office Roster') >= 0 && app.indexOf("'Recruiting'") >= 0)
 assert.ok(app.indexOf('Import ENESMA Agents') >= 0);
 assert.ok(app.indexOf('isAdmin() || !S.crmWsApi') >= 0);
 assert.ok(app.indexOf("workspace: 'personal'") >= 0);
-assert.ok(html.indexOf('app.js?v=94') >= 0 && html.indexOf('app.css?v=82') >= 0);
+assert.ok(html.indexOf('app.js?v=95') >= 0 && html.indexOf('app.css?v=82') >= 0);
 assert.ok(gs.indexOf("fail_('Brokerage CRM is admin only.'") >= 0);
 assert.ok(gs.indexOf("ws === 'office' || ws === 'recruiting'") >= 0);
 assert.ok(camps.indexOf("crmCampEnsureOwner_(u.id, 'office')") >= 0 && camps.indexOf("crmCampEnsureOwner_(u.id, 'recruiting')") >= 0);

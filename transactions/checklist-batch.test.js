@@ -10,7 +10,7 @@ var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 var gs = fs.readFileSync(__dirname + '/checklists-backend/Checklists.gs', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=94') >= 0);
+assert.ok(html.indexOf('app.js?v=95') >= 0);
 assert.ok(app.indexOf('Admin note:') < 0);
 assert.ok(app.indexOf('Add Note &amp; Resubmit') < 0);
 assert.ok(app.indexOf('Rejection Note') >= 0);
