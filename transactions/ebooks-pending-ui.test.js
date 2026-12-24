@@ -49,10 +49,21 @@ assert.ok(pendCard.indexOf('ebpendrow') < 0);
 assert.ok(pendCard.indexOf('class="ebred"') < 0);
 assert.ok(pendCard.indexOf('aria-hidden="true">!</span>') < 0);
 assert.ok(app.indexOf('function ebPendTitle') >= 0);
+assert.ok(app.indexOf('function ebPendTxn') >= 0);
+assert.ok(app.indexOf('function ebPendAddrHtml') >= 0);
 assert.ok(app.indexOf('function ebLoadPendTxns') >= 0);
 assert.ok(app.indexOf("api('getTransaction', { id: id })") >= 0);
 assert.ok(ledger.indexOf('ebPendTitle(b)') >= 0);
+assert.ok(ledger.indexOf('ebPendAddrHtml(ebPendTxn(b))') >= 0);
 assert.ok(app.indexOf('addrLines(t)') >= 0);
+var modalFn = app.slice(app.indexOf('function ebCdaBatch'), app.indexOf('function ebRangeLabel'));
+assert.ok(modalFn.indexOf('ebPendAddrHtml(ebPendTxn(batch))') >= 0, 'Review CDA Batch uses the two-line full address');
+assert.ok(modalFn.indexOf('h(t.title)') < 0, 'Review CDA Batch no longer prints the short street, city title');
+assert.ok(css.indexOf('.ebaddr1,.ebaddr2{display:block') >= 0);
+assert.ok(css.indexOf('.ebaddr2{') >= 0);
+assert.ok(css.indexOf('.ebpend-title .ebaddr1,.ebpend-title .ebaddr2{font-weight:700}') >= 0);
+assert.ok(css.indexOf('.modal .ebkv .ebaddr1,.modal .ebkv .ebaddr2{font-weight:400') >= 0);
+assert.ok(css.indexOf('.ebaddr2{margin-top:2px;font-weight:600') < 0, 'modal city line is not independently bold');
 
 function grab(name) {
   var start = app.indexOf('function ' + name + '(');
@@ -66,10 +77,18 @@ function grab(name) {
 }
 var addrBox = {};
 vm.createContext(addrBox);
-vm.runInContext(grab('addrLines') + '\n' + grab('ebFullAddr') + '\nthis.addrLines=addrLines;this.ebFullAddr=ebFullAddr;', addrBox);
+vm.runInContext(grab('h') + '\n' + grab('addrLines') + '\n' + grab('ebFullAddr') + '\n' + grab('ebPendAddrHtml') + '\nthis.addrLines=addrLines;this.ebFullAddr=ebFullAddr;this.ebPendAddrHtml=ebPendAddrHtml;', addrBox);
 assert.strictEqual(addrBox.ebFullAddr({ intake: { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316' } }), '17455 Marygold Ave #74, Bloomington, CA 92316');
 assert.strictEqual(addrBox.ebFullAddr({ address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', intake: { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507' } }), '3021 Mission Inn Ave, Riverside, CA 92507');
 assert.strictEqual(addrBox.ebFullAddr({ title: '3021 Mission Inn Ave, Riverside' }, '3021 Mission Inn Ave, Riverside'), '3021 Mission Inn Ave, Riverside, CA');
+var maryHtml = addrBox.ebPendAddrHtml({ intake: { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316' } });
+assert.ok(maryHtml.indexOf('<span class="ebaddr1">17455 Marygold Ave #74</span>') >= 0);
+assert.ok(maryHtml.indexOf('<span class="ebaddr2">Bloomington, CA 92316</span>') >= 0);
+assert.ok(maryHtml.indexOf('Marygold Ave #74, Bloomington') < 0, 'unit stays on the street line');
+var innHtml = addrBox.ebPendAddrHtml({ address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', intake: { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507' } });
+assert.ok(innHtml.indexOf('<span class="ebaddr1">3021 Mission Inn Ave</span>') >= 0);
+assert.ok(innHtml.indexOf('<span class="ebaddr2">Riverside, CA 92507</span>') >= 0);
+assert.ok(innHtml.indexOf('Mission Inn Ave, Riverside') < 0, 'city stays off the street line');
 
 function call(body) {
   return mock.call(body).then(function (r) {

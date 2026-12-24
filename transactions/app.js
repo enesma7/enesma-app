@@ -841,10 +841,22 @@ function ebFullAddr(t, fallback) {
   }
   return arguments.length > 1 ? fallback : 'Transaction';
 }
-function ebPendTitle(batch) {
+function ebPendTxn(batch) {
   var loaded = batch && EB.txns && EB.txns[batch.txnId];
+  if (loaded) return loaded;
   var books = batch ? ebTxn(batch.txnId) : null;
-  return ebFullAddr(loaded, '') || ebFullAddr(books && (books.intake || books.address) ? books : null, '') || (batch && batch.title) || (books && books.title) || 'Transaction';
+  if (books && (books.intake || books.address)) return books;
+  var title = (batch && batch.title) || (books && books.title) || '';
+  return title ? { title: title } : {};
+}
+function ebPendTitle(batch) {
+  return ebFullAddr(ebPendTxn(batch), '') || 'Transaction';
+}
+/* Street + unit on line 1. City, state, and ZIP on line 2. Same source as the pending card title. */
+function ebPendAddrHtml(t) {
+  var a = addrLines(t || {});
+  var street = a[0] || 'Transaction';
+  return '<span class="ebaddr1">' + h(street) + '</span>' + (a[1] ? '<span class="ebaddr2">' + h(a[1]) + '</span>' : '');
 }
 function ebLoadPendTxns() {
   var ids = [];
@@ -931,7 +943,7 @@ function ebLedger() {
   if (batches.length) html += '<div class="ebpends">' + batches.map(function (b) {
     var inn = 0, out = 0; b.rows.forEach(function (r) { if (r.type === 'income') inn += Number(r.amount) || 0; else out += Number(r.amount) || 0; });
     var title = ebPendTitle(b);
-    return '<article class="ebpend" data-cda="' + h(b.txnId) + '"><div class="ebpend-top"><span class="ebflag">Pending</span></div><h2 class="ebpend-title">' + h(title) + '</h2><p class="ebpend-meta">CDA</p><div class="ebpend-amts"><div><small>In</small><b>' + ebM(inn) + '</b></div><div><small>Out</small><b>' + ebM(out) + '</b></div></div><button type="button" class="ebrev" aria-label="Review Pending CDA Amount for ' + h(title) + '">Review</button></article>';
+    return '<article class="ebpend" data-cda="' + h(b.txnId) + '"><div class="ebpend-top"><span class="ebflag">Pending</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(ebPendTxn(b)) + '</h2><p class="ebpend-meta">CDA</p><div class="ebpend-amts"><div><small>In</small><b>' + ebM(inn) + '</b></div><div><small>Out</small><b>' + ebM(out) + '</b></div></div><button type="button" class="ebrev" aria-label="Review Pending CDA Amount for ' + h(title) + '">Review</button></article>';
   }).join('') + '</div>';
   html += rows.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th class="hm">Method</th><th class="hm">Memo / Transaction</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + rows.map(function (e) {
     var t = ebTxn(e.txnId), c = ebCat(e.categoryId);
@@ -966,13 +978,14 @@ function ebLedger() {
 }
 function ebCdaBatch(batch, opener) {
   var t = ebTxn(batch.txnId);
+  var addr = ebPendAddrHtml(ebPendTxn(batch));
   var lines = batch.rows.map(function (r) {
     var income = r.type === 'income';
     return '<div><dt>' + (income ? 'Income · ' + ebPendingCat(r) : 'Expense · Agent Commission') + '</dt><dd>' + h(r.payeeName || '—') + ' · <b>' + ebM(r.amount) + '</b></dd></div>';
   }).join('');
   opener = opener || document.activeElement;
   var m = modal('<h2>Review CDA Batch</h2><div id="cdaRv"></div><dl class="ebkv">' +
-    '<div><dt>Transaction</dt><dd>' + (t ? '<a href="#/t/' + h(t.id) + '">' + h(t.title) + '</a>' : h(batch.title || '—')) + '</dd></div>' +
+    '<div><dt>Transaction</dt><dd>' + (t ? '<a href="#/t/' + h(t.id) + '">' + addr + '</a>' : addr) + '</dd></div>' +
     '<div><dt>Signed CDA</dt><dd>' + (batch.version ? 'Version ' + h(batch.version) : 'Latest signed version') + '</dd></div>' +
     lines + '</dl><div class="actions"><button type="button" class="ub" id="cdaNo">Not Now</button><button type="button" class="ub" id="cdaRj">Reject</button><button type="button" class="ebred" id="cdaYes">Approve This Batch</button></div>', true);
   function restore() { if (opener && opener.focus) setTimeout(function () { opener.focus(); }, 0); }
