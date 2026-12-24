@@ -12,7 +12,7 @@
 var EB_ACTIONS = {};
 var EB_DEFAULT_CATS_ = {
   income: ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income'],
-  expense: ['Agent Commission Payouts', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']
+  expense: ['Agent Commission', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']
 };
 var EB_METHODS_ = ['Check', 'ACH/Transfer', 'Wire', 'Credit Card', 'Debit Card', 'Cash', 'Zelle', 'Escrow Disbursement', 'Other'];
 var EB_1099_THRESHOLD_ = 600;
@@ -60,6 +60,14 @@ function ebAdminFeeCat_(cats) {
     || (cats || []).filter(function (c) { return c.type === 'income' && c.name === 'Admin Fee'; })[0]
     || (cats || []).filter(function (c) { return c.type === 'income' && c.name === 'Transaction/Admin Fees'; })[0];
 }
+function ebIsAgentPayCat_(c) {
+  return c && c.type === 'expense' && (c.name === 'Agent Commission' || c.name === 'Agent Commission Payouts');
+}
+function ebAgentPayCat_(cats) {
+  return (cats || []).filter(function (c) { return c.type === 'expense' && c.name === 'Agent Commission'; })[0]
+    || (cats || []).filter(function (c) { return c.type === 'expense' && c.name === 'Agent Commission Payouts'; })[0]
+    || (cats || []).filter(function (c) { return c.type === 'expense'; })[0];
+}
 function ebEnsureCats_() {
   var rows = all_('EB_Categories');
   if (rows.length) return rows;
@@ -67,6 +75,7 @@ function ebEnsureCats_() {
   ['income', 'expense'].forEach(function (type) {
     EB_DEFAULT_CATS_[type].forEach(function (name) {
       if (type === 'income' && name === 'Compliance Fee' && rows.some(ebIsAdminFeeCat_)) return;
+      if (type === 'expense' && name === 'Agent Commission' && rows.some(ebIsAgentPayCat_)) return;
       insert_('EB_Categories', { id: newId_('EC'), type: type, name: name, archived: '', ord: String(ord++), createdAt: ts, updatedAt: ts });
       rows.push({ type: type, name: name });
     });
@@ -214,7 +223,7 @@ EB_ACTIONS.ebSaveAgentProfile = function (ctx) {
 EB_ACTIONS.ebImport = function (ctx) {
   ebOwner_(ctx); var cats = ebEnsureCats_();
   var inc = cats.filter(function (c) { return c.type === 'income' && c.name === 'Commission Income'; })[0] || cats.filter(function (c) { return c.type === 'income'; })[0];
-  var pay = cats.filter(function (c) { return c.type === 'expense' && c.name === 'Agent Commission Payouts'; })[0] || cats.filter(function (c) { return c.type === 'expense'; })[0];
+  var pay = ebAgentPayCat_(cats);
   var keys = {}; ebLiveEntries_().forEach(function (e) { if (e.importKey) keys[e.importKey] = true; });
   var added = 0, skipped = 0, ts = nowIso_();
   (ctx.body.items || []).slice(0, 200).forEach(function (it) {
@@ -273,7 +282,7 @@ function ebCdaPostAmount_(p) {
 }
 function ebPostCda_(ctx, p, date, cats, ts, setDate) {
   var inc = cats.filter(function (c) { return c.type === 'income' && c.name === 'Commission Income'; })[0] || cats.filter(function (c) { return c.type === 'income'; })[0];
-  var pay = cats.filter(function (c) { return c.type === 'expense' && c.name === 'Agent Commission Payouts'; })[0] || cats.filter(function (c) { return c.type === 'expense'; })[0];
+  var pay = ebAgentPayCat_(cats);
   var t = get_('Transactions', p.txnId), title = t ? ebTxnTitle_(t) : p.txnId;
   var adminFee = String(p.importKey || '').slice(-10) === ':admin_fee' || String(p.kinds || '').indexOf('admin_fee') >= 0;
   var feeCat = ebAdminFeeCat_(cats) || inc;
