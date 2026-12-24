@@ -775,7 +775,7 @@ function mebReceipt(e) {
 
 /* ---------------- E-Books (1.6.0): owner-only bookkeeping. The server refuses every eb* call from anyone but the owner. ---------------- */
 function canEbooks() { return !!S.user && !!S.user.owner && isAdmin() && (S.ebooks || DEMO); }
-var EB = { data: null, tab: 'ledger', mode: '', f: { from: '', to: '', type: '', cat: '', q: '' }, rep: 'pl', rf: '', rt: '', year: '' };
+var EB = { data: null, tab: 'ledger', mode: '', f: { from: '', to: '', type: '', cat: '', q: '' }, rep: 'pl', rf: '', rt: '', year: '', txns: {} };
 var EB_TABS = [['ledger', 'Ledger'], ['payees', 'Payees'], ['categories', 'Categories'], ['1099', '1099-NEC'], ['reports', 'Reports']];
 function booksMode() { return (S.user && S.user.owner && EB.mode !== 'agent') ? 'owner' : 'agent'; }
 function ebSwitch(mode) {
@@ -834,10 +834,38 @@ function ebView(tab) {
   if (!EB.data) { loading('ebooks'); return ebReload().then(function () { ebRender(); }).catch(function (e) { failView('ebooks', e); }); }
   ebRender();
 }
+function ebFullAddr(t, fallback) {
+  if (t) {
+    var a = addrLines(t), full = [a[0], a[1]].filter(Boolean).join(', ');
+    if (full) return full;
+  }
+  return arguments.length > 1 ? fallback : 'Transaction';
+}
+function ebPendTitle(batch) {
+  var loaded = batch && EB.txns && EB.txns[batch.txnId];
+  var books = batch ? ebTxn(batch.txnId) : null;
+  return ebFullAddr(loaded, '') || ebFullAddr(books && (books.intake || books.address) ? books : null, '') || (batch && batch.title) || (books && books.title) || 'Transaction';
+}
+function ebLoadPendTxns() {
+  var ids = [];
+  (EB.cdaPending || []).forEach(function (r) { if (r.txnId && ids.indexOf(r.txnId) < 0) ids.push(r.txnId); });
+  if (!ids.length) { EB.txns = {}; return Promise.resolve(EB.txns); }
+  return Promise.all(ids.map(function (id) {
+    return api('getTransaction', { id: id }).then(function (pack) { return { id: id, txn: pack && pack.txn }; }, function (e) {
+      if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+      return { id: id, txn: null };
+    });
+  })).then(function (rows) {
+    var map = {};
+    rows.forEach(function (r) { if (r.txn) map[r.id] = r.txn; });
+    EB.txns = map;
+    return map;
+  });
+}
 function ebReload() {
   return api('ebLoad').then(function (d) {
     EB.data = d;
-    return api('ebCdaPending').then(function (p) { EB.cdaPending = (p && p.pending) || []; }, function () { EB.cdaPending = []; });
+    return api('ebCdaPending').then(function (p) { EB.cdaPending = (p && p.pending) || []; }, function () { EB.cdaPending = []; }).then(ebLoadPendTxns);
   });
 }
 function ebAfter(msg) { return ebReload().then(function () { if (msg) toast(msg); page.keepScroll = true; ebRender(); }); }
@@ -900,11 +928,11 @@ function ebLedger() {
     '<label>Category<select id="fCat"><option value="">All</option>' + ebCatOptions(f.type, f.cat, true) + '</select></label>' +
     '<label class="grow">Search<input type="search" id="fQ" value="' + h(f.q) + '" placeholder="Payee, memo, address…"></label></div>' +
     '<div class="ebsum"><div><small>Income</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Entries</small><b>' + rows.length + '</b></div></div>';
-  if (batches.length) html += '<p class="sub">Each closed, archived file is one batch. Open it to review the agent commission going out and the broker commission and admin fee coming in. These amounts are not included in the totals, reports, or 1099. Checklist compliance review is separate.</p><div class="ebtable"><table class="ebt"><thead><tr><th>Status</th><th>Category</th><th>Transaction</th><th>Source</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + batches.map(function (b) {
+  if (batches.length) html += '<div class="ebpends">' + batches.map(function (b) {
     var inn = 0, out = 0; b.rows.forEach(function (r) { if (r.type === 'income') inn += Number(r.amount) || 0; else out += Number(r.amount) || 0; });
-    var t = ebTxn(b.txnId), title = b.title || (t && t.title) || 'Transaction';
-    return '<tr class="ebpendrow" data-cda="' + h(b.txnId) + '"><td data-l="Status"><span class="ebflag">Pending</span></td><td data-l="Category">Signed CDA</td><td data-l="Transaction">' + h(title) + '</td><td data-l="Source" class="src">Version ' + h(b.version || '') + ' · ' + b.rows.length + ' lines</td><td data-l="Amount" class="r">In ' + ebM(inn) + '<br>Out ' + ebM(out) + '</td><td class="acts"><button type="button" class="ebred" aria-label="Review Pending CDA Amount for ' + h(title) + '"><span aria-hidden="true">!</span> Review</button></td></tr>';
-  }).join('') + '</tbody></table></div>';
+    var title = ebPendTitle(b);
+    return '<article class="ebpend" data-cda="' + h(b.txnId) + '"><div class="ebpend-top"><span class="ebflag">Pending</span></div><h2 class="ebpend-title">' + h(title) + '</h2><p class="ebpend-meta">CDA</p><div class="ebpend-amts"><div><small>In</small><b>' + ebM(inn) + '</b></div><div><small>Out</small><b>' + ebM(out) + '</b></div></div><button type="button" class="ebrev" aria-label="Review Pending CDA Amount for ' + h(title) + '">Review</button></article>';
+  }).join('') + '</div>';
   html += rows.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th class="hm">Method</th><th class="hm">Memo / Transaction</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + rows.map(function (e) {
     var t = ebTxn(e.txnId), c = ebCat(e.categoryId);
     return '<tr data-id="' + h(e.id) + '"><td data-l="Date">' + h(fmtDate(e.date)) + '</td><td data-l="Category"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span>' + h(c.name) + '</td><td data-l="Payee">' + h(e.payeeName || '—') + (e.payeeType === 'agent' ? ' <small class="muted">Agent</small>' : '') + '</td>' +
@@ -927,9 +955,9 @@ function ebLedger() {
       dl.onclick = function () { ebDeleteEntry(e); };
       if (rc) rc.onclick = function () { ebOpenReceipt(e); };
     });
-    qsa('tr[data-cda] .ebred').forEach(function (b) {
+    qsa('.ebpend[data-cda] .ebrev').forEach(function (b) {
       b.onclick = function () {
-        var id = b.closest('tr').getAttribute('data-cda');
+        var id = b.closest('[data-cda]').getAttribute('data-cda');
         var batch = ebPendingBatches().filter(function (x) { return x.txnId === id; })[0];
         if (batch) ebCdaBatch(batch, this);
       };
