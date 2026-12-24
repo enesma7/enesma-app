@@ -32,7 +32,7 @@ function denied(promise) {
 }
 function assertPrivate(meb, maryId) {
   var blob = JSON.stringify(meb);
-  ['Commission Income', 'Admin Fee', 'admin_fee', 'brokerage', 'deposit', 'escrowCheck', 'checkNumber', '5000', '5350'].forEach(function (bad) {
+  ['Commission Income', 'Compliance Fee', 'Admin Fee', 'admin_fee', 'brokerage', 'deposit', 'escrowCheck', 'checkNumber', '5000', '5350'].forEach(function (bad) {
     assert.ok(blob.indexOf(bad) < 0, 'agent payload leaked ' + bad);
   });
   assert.ok(!meb.entries);

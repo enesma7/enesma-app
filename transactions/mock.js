@@ -773,7 +773,7 @@ A.declineClose = function (b, u) {
 var EBD = { cats: [], vendors: [], agents: {}, entries: [] };
 (function () {
   var o = 0;
-  [['income', ['Commission Income', 'Referral Income', 'Transaction/Admin Fees', 'Other Income']], ['expense', ['Agent Commission Payouts', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']]].forEach(function (g) {
+  [['income', ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income']], ['expense', ['Agent Commission Payouts', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']]].forEach(function (g) {
     g[1].forEach(function (n) { EBD.cats.push({ id: 'EC' + (++o), type: g[0], name: n, archived: false, ord: o }); });
   });
   EBD.vendors.push({ id: 'EV1', name: 'Bright Signs Co.', email: 'hello@brightsigns.test', phone: '', address: '10 Main St, Riverside, CA 92501', tin: '', is1099: true, archived: false });
@@ -927,7 +927,7 @@ DB.cda = {}; DB.cdaPending = [];
   if (!t) return;
   var title = ebTitle(t);
   DB.cdaPending.push({ id: 'CPsampleB', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':brokerage', type: 'income', amount: 640, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'brokerage', status: 'pending', memo: 'Brokerage commission · CDA v1' });
-  DB.cdaPending.push({ id: 'CPsampleF', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':admin_fee', type: 'income', amount: 175, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Admin fee · CDA v1' });
+  DB.cdaPending.push({ id: 'CPsampleF', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':admin_fee', type: 'income', amount: 175, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Compliance fee · CDA v1' });
   DB.cdaPending.push({ id: 'CPsampleA', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':agent:U2', type: 'expense', amount: 2560, payeeName: 'Alex Rivera', payeeType: 'agent', payeeId: 'U2', kind: 'primary', status: 'pending', memo: 'Agent commission · CDA v1' });
 })();
 (function () {
@@ -942,7 +942,7 @@ DB.cda = {}; DB.cdaPending = [];
   DB.cda[t.id] = { cda: cda, executed: JSON.parse(JSON.stringify(cda)), versions: [{ version: 1, status: 'executed', at: now() }] };
   var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
   EBD.entries.push({ id: 'EEmaryInc', type: 'income', date: '2026-12-18', amount: 5000, categoryId: cat('Commission Income'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Gross commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':brokerage', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
-  EBD.entries.push({ id: 'EEmaryFee', type: 'income', date: '2026-12-18', amount: 350, categoryId: cat('Transaction/Admin Fees'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Admin fee · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':admin_fee', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  EBD.entries.push({ id: 'EEmaryFee', type: 'income', date: '2026-12-18', amount: 350, categoryId: cat('Compliance Fee'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Compliance fee · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':admin_fee', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
   EBD.entries.push({ id: 'EEmaryPay', type: 'expense', date: '2026-12-18', amount: 4750, categoryId: cat('Agent Commission Payouts'), payeeType: 'agent', payeeId: 'U6gIZHfhfvzyi5I', payeeName: 'Lilia Amador', method: 'Escrow Disbursement', memo: 'Agent commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':agent:U6gIZHfhfvzyi5I', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
 })();
 function cdaAgentBrief() {
@@ -1048,7 +1048,7 @@ function cdaQueue(t, lines) {
   var want = window.TCCda.booksLines(lines), title = ebTitle(t), keys = {};
   want.forEach(function (l) {
     if (l.kind === 'brokerage') keys['cda:' + t.id + ':brokerage'] = { type: 'income', amount: l.amount, payeeType: '', payeeId: '', payeeName: l.name || 'ENESMA Realty', kind: 'brokerage', memo: 'ENESMA commission · CDA' };
-    else if (l.kind === 'admin_fee') keys['cda:' + t.id + ':admin_fee'] = { type: 'income', amount: l.amount, payeeType: '', payeeId: '', payeeName: l.name || 'ENESMA Realty', kind: 'admin_fee', memo: 'Admin fee · CDA' };
+    else if (l.kind === 'admin_fee') keys['cda:' + t.id + ':admin_fee'] = { type: 'income', amount: l.amount, payeeType: '', payeeId: '', payeeName: l.name || 'ENESMA Realty', kind: 'admin_fee', memo: 'Compliance fee · CDA' };
     else keys['cda:' + t.id + ':agent:' + l.agentId] = { type: 'expense', amount: l.amount, payeeType: 'agent', payeeId: l.agentId, payeeName: l.name, kind: l.kind, memo: 'Agent commission · CDA' };
   });
   DB.cdaPending = DB.cdaPending.filter(function (p) { return p.txnId !== t.id; });
@@ -1116,12 +1116,16 @@ function cdaGrossCommission(txnId, brokerageAmt) {
 }
 function cdaPostAmount(i) { return cdaBrokerageRow(i) ? cdaGrossCommission(i.txnId, i.amount) : i.amount; }
 function upsertCda(i, date, setDate) {
-  var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  var cat = function (n) {
+    var hit = EBD.cats.filter(function (c) { return c.name === n; })[0];
+    if (!hit && (n === 'Compliance Fee' || n === 'Admin Fee' || n === 'Transaction/Admin Fees')) hit = EBD.cats.filter(function (c) { return c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees'; })[0];
+    return hit.id;
+  };
   var amount = cdaPostAmount(i);
   var live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   if (i.op === 'remove') { if (live) live.deleted = true; }
   else if (live) { live.amount = amount; live.updatedAt = now(); if (setDate) live.date = date; }
-  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Transaction/Admin Fees' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission Payouts')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Compliance Fee' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission Payouts')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
   live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   i.status = 'approved';
   i.entryId = live ? live.id : (i.entryId || '');
@@ -1156,7 +1160,7 @@ function cdaBackfillAdmin() {
     if (posted && Math.abs(posted.amount - amt) < 0.001) return;
     if (!posted && DB.cdaPending.some(function (p) { return p.importKey === key && p.status === 'rejected' && String(p.version) === String(cur.version || '') && Math.abs(Number(p.amount) - amt) < 0.001; })) return;
     var t = txn(txnId);
-    DB.cdaPending.push({ id: nid('CP'), txnId: txnId, title: t ? ebTitle(t) : txnId, version: cur.version || 1, op: posted ? 'update' : 'add', importKey: key, type: 'income', amount: amt, payeeName: name, payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Admin fee · CDA' });
+    DB.cdaPending.push({ id: nid('CP'), txnId: txnId, title: t ? ebTitle(t) : txnId, version: cur.version || 1, op: posted ? 'update' : 'add', importKey: key, type: 'income', amount: amt, payeeName: name, payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Compliance fee · CDA' });
     n++;
   });
   return n;

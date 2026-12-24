@@ -1,5 +1,5 @@
 /* CDA line math shared by the Transaction Center UI and the demo backend.
- * Editable CDA amounts are recalculated here. Brokerage is a percent of full gross; the $200 admin fee comes off the primary agent.
+ * Editable CDA amounts are recalculated here. Brokerage is a percent of full gross; the $200 compliance fee comes off the primary agent.
  * The agent split comes from the CDA override, the agent record, or the backend's suggested lines. There is no stand-in percent. */
 (function (root) {
   'use strict';
@@ -17,7 +17,7 @@
     referral_inhouse: 'Referral · In-House Agent',
     referral_outside: 'Referral · Outside',
     tc_fee: 'TC Fee',
-    admin_fee: 'Admin Fee',
+    admin_fee: 'Compliance Fee',
     other: 'Other',
     credit: 'Credit / Paying From Closing'
   };
@@ -73,7 +73,7 @@
     return { sum: sum, gross: g, diff: diff, primary: primary, remainder: remainder, others: others, under: under, mismatch: diff !== 0 || under };
   }
   function grossOf(header) { return round2(header && header.totalGross); }
-  /* Broker check ENESMA deposits: brokerage, admin fee, and any other line payable to ENESMA Realty. Agent splits are paid at closing. */
+  /* Broker check ENESMA deposits: brokerage, compliance fee, and any other line payable to ENESMA Realty. Agent splits are paid at closing. */
   function enesmaPayable(lines) {
     var total = 0;
     (lines || []).forEach(function (l) {
@@ -176,11 +176,11 @@
      address. Mail to is the ENESMA Realty office unless a real address is already stored. */
   function adminFeeNote(note) {
     var n = String(note || '').replace(/\s+/g, ' ').trim();
-    if (!n || /admin fee|per-transaction|per transaction|deducted from/i.test(n)) return OFFICE_MAIL;
+    if (!n || /admin fee|compliance fee|per-transaction|per transaction|deducted from/i.test(n)) return OFFICE_MAIL;
     return n;
   }
   /* Brokerage = broker % of the full locked gross. It is not reduced by added payees.
-     Outside referral is not taken off gross before that split. Admin fee and every added
+     Outside referral is not taken off gross before that split. Compliance fee and every added
      payee (co-list, co-buyer, in-house referral, outside referral, TC, other, credit)
      come out of the primary agent only.
      $12,600 at 90/10 with a $6,300 outside referral → brokerage $1,260.00, admin $200.00, agent $4,840.00.

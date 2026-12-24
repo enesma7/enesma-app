@@ -25,6 +25,8 @@ assert.ok(ui.indexOf('Brokerage income recorded on the deposit date') < 0);
 assert.ok(books.indexOf('awaiting_deposit') >= 0);
 assert.ok(books.indexOf('ebBackfillCdaIncome_') >= 0);
 assert.ok(books.indexOf('ebCdaGrossCommission_') >= 0);
+assert.ok(books.indexOf("'Compliance Fee'") >= 0);
+assert.ok(books.indexOf('ebAdminFeeCat_') >= 0);
 
 function call(body) {
   return mock.call(body).then(function (r) {
@@ -85,7 +87,7 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(income.date, '2026-12-18');
     assert.strictEqual(fee.amount, 350);
     assert.strictEqual(fee.date, '2026-12-18');
-    assert.strictEqual(book.categories.filter(function (c) { return c.id === fee.categoryId; })[0].name, 'Transaction/Admin Fees');
+    assert.strictEqual(book.categories.filter(function (c) { return c.id === fee.categoryId; })[0].name, 'Compliance Fee');
     assert.strictEqual(book.categories.filter(function (c) { return c.id === income.categoryId; })[0].name, 'Commission Income');
     assert.strictEqual(expense.amount, agentAmt);
     assert.strictEqual(expense.payeeId, 'U2');

@@ -10,6 +10,12 @@ vm.runInContext(fs.readFileSync(__dirname + '/cda-math.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/mock.js', 'utf8'), context);
 var M = context.window.TCCda;
 var mock = context.window.TC_MOCK;
+var books = fs.readFileSync(__dirname + '/ebooks-backend/EBooks.gs', 'utf8');
+assert.ok(books.indexOf("income: ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income']") >= 0);
+assert.ok(books.indexOf("c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees'") >= 0);
+assert.ok(books.indexOf('ebAdminFeeCat_(cats)') >= 0);
+assert.ok(books.indexOf("name === 'Compliance Fee' && rows.some(ebIsAdminFeeCat_)") >= 0);
+assert.ok(books.indexOf("c.name === 'Transaction/Admin Fees'; })[0] || inc") < 0);
 
 function call(body) {
   return mock.call(body).then(function (r) {
@@ -108,7 +114,7 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(ag[0].amount, agentAmt);
     assert.strictEqual(fee[0].date, '2027-01-04');
     assert.strictEqual(bro[0].date, '2027-01-04');
-    assert.strictEqual(book.categories.filter(function (c) { return c.id === fee[0].categoryId; })[0].name, 'Transaction/Admin Fees');
+    assert.strictEqual(book.categories.filter(function (c) { return c.id === fee[0].categoryId; })[0].name, 'Compliance Fee');
     return call({ action: 'eb1099', token: token, year: '2026' });
   }).then(function (y) {
     assert.strictEqual(M.round2((y.payees || []).filter(function (p) { return p.id === 'U2'; })[0].total - agentPrior), agentAmt);

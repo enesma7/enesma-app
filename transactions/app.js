@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=47';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=48';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -672,9 +672,38 @@ function mebYears(d) {
   d.commission.forEach(function (c) { if (c.year) y[c.year] = 1; }); d.expenses.forEach(function (e) { y[String(e.date).slice(0, 4)] = 1; });
   return Object.keys(y).sort().reverse();
 }
+function mebHasAmount(c) {
+  return !!(c && c.amount !== null && c.amount !== undefined && c.amount !== '' && isFinite(Number(c.amount)));
+}
+function mebLoadTxns(d) {
+  var ids = [];
+  ((d && d.commission) || []).forEach(function (c) { if (c.txnId && ids.indexOf(c.txnId) < 0) ids.push(c.txnId); });
+  if (!ids.length) { MEB.txns = {}; return Promise.resolve(MEB.txns); }
+  return Promise.all(ids.map(function (id) {
+    return api('getTransaction', { id: id }).then(function (pack) { return { id: id, txn: pack && pack.txn }; }, function (e) {
+      if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+      return { id: id, txn: null };
+    });
+  })).then(function (rows) {
+    var map = {};
+    rows.forEach(function (r) { if (r.txn) map[r.id] = r.txn; });
+    MEB.txns = map;
+    return map;
+  });
+}
+function mebAddrHtml(c) {
+  var t = (MEB.txns && MEB.txns[c.txnId]) || { title: c.title };
+  return '<a class="ebgrp-addr" href="#/t/' + h(c.txnId) + '">' + ebPendAddrHtml(t) + '</a>';
+}
+function mebComCard(c) {
+  return '<article class="ebent ebgrp mebcom" data-txn="' + h(c.txnId) + '"><div class="ebgrp-top"><div class="ebgrp-head">' +
+    mebAddrHtml(c) + (c.closedAt ? '<div class="ebgrp-date">' + h(ebDay(c.closedAt)) + '</div>' : '') +
+    '</div></div><div class="ebgrp-rows"><div class="ebgrp-row mebcom-row"><div class="ebent-cat"><span class="ebtype income">In</span><span class="ebent-cname">Commission Income</span></div>' +
+    '<b class="ebent-amt income">+' + ebM(c.amount) + '</b></div></div></article>';
+}
 function mebView() {
   loading('ebooks');
-  api('mebLoad', {}).then(function (d) { MEB.data = d; if (!MEB.year) MEB.year = String(new Date().getFullYear()); mebRender(); }, function (e) {
+  api('mebLoad', {}).then(function (d) { MEB.data = d; if (!MEB.year) MEB.year = String(new Date().getFullYear()); return mebLoadTxns(d); }).then(function () { mebRender(); }, function (e) {
     if (!(S.user && S.user.owner)) return failView('ebooks', e);
     var ready = EB.data ? Promise.resolve(EB.data) : api('ebLoad').then(function (d) { EB.data = d; return d; });
     ready.then(function (d) {
@@ -684,40 +713,38 @@ function mebView() {
         return { txnId: t.id, title: t.title, closedAt: t.closedAt, year: String(t.closedAt || '').slice(0, 4), amount: row ? row.amount : null, basis: row ? 'paid' : 'pending' };
       }) };
       if (!MEB.year) MEB.year = String(new Date().getFullYear());
-      mebRender();
-    }).catch(function (err) { failView('ebooks', err); });
+      return mebLoadTxns(MEB.data);
+    }).then(function () { mebRender(); }).catch(function (err) { failView('ebooks', err); });
   });
 }
-function mebAfter(msg) { return api('mebLoad', {}).then(function (d) { MEB.data = d; if (msg) toast(msg); page.keepScroll = true; mebRender(); }); }
+function mebAfter(msg) { return api('mebLoad', {}).then(function (d) { MEB.data = d; return mebLoadTxns(d); }).then(function () { if (msg) toast(msg); page.keepScroll = true; mebRender(); }); }
 function mebRender() {
   var d = MEB.data, Y = MEB.year;
-  var com = d.commission.filter(function (c) { return c.year === Y; }), ex = d.expenses.filter(function (e) { return String(e.date).slice(0, 4) === Y; });
-  var tin = com.reduce(function (s, c) { return s + (c.amount || 0); }, 0), tout = ex.reduce(function (s, e) { return s + e.amount; }, 0), pend = com.filter(function (c) { return c.amount === null; }).length;
+  var com = d.commission.filter(function (c) { return c.year === Y && mebHasAmount(c); }), ex = d.expenses.filter(function (e) { return String(e.date).slice(0, 4) === Y; });
+  var tin = com.reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0), tout = ex.reduce(function (s, e) { return s + e.amount; }, 0);
   var byCat = d.categories.map(function (c) { return { label: c, a: ex.filter(function (e) { return e.category === c; }).reduce(function (s, e) { return s + e.amount; }, 0), neg: true }; }).filter(function (r) { return r.a; });
   var basis = { paid: 'Paid by brokerage', split: 'Estimated from your split', pending: 'Not set yet', cda: 'Signed CDA', cda_pending: 'Signed CDA · Waiting for owner approval' };
   var html = '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('agent') + '</div>' +
-    '<div class="ebbar"><label class="ebyr">Year <select id="mY">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></label>' +
-    '<button class="btn red" id="mAdd">+ Expense</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
-    '<div class="ebsum"><div><small>Commission income</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed files</small><b>' + com.length + '</b></div></div>' +
-    '<h2 class="ebh2">Commission Earned</h2><p class="sub">From your closed transactions in ' + h(Y) + '. Read-only; the brokerage keeps these numbers.' + (pend ? ' ' + pend + ' file(s) have no amount yet.' : '') + '</p>' +
-    (com.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Closed</th><th>Transaction</th><th class="hm">Basis</th><th class="r">Amount</th></tr></thead><tbody>' + com.map(function (c) {
-      return '<tr><td data-l="Closed">' + h(fmtDate(c.closedAt)) + '</td><td data-l="Transaction"><a href="#/t/' + h(c.txnId) + '">' + h(c.title) + '</a></td><td data-l="Basis" class="hm"><small class="muted">' + basis[c.basis] + '</small></td><td data-l="Amount" class="r"><b>' + (c.amount === null ? '<span class="muted">—</span>' : ebM(c.amount)) + '</b></td></tr>';
-    }).join('') + '</tbody></table></div>' : '<div class="empty">No closed transactions in ' + h(Y) + '.</div>') +
+    '<div class="ebbar mebbar"><select id="mY" aria-label="Year">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
+    '<button class="btn red" id="mAdd">+ Expense</button><button class="ub" id="mYearSum">Year Summary</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
+    '<div class="ebsum"><div><small>Commission Income</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed Files</small><b>' + com.length + '</b></div></div>' +
+    '<h2 class="ebh2">Commission Earned</h2>' +
+    (com.length ? '<div class="eblist">' + com.map(mebComCard).join('') + '</div>' : '<div class="empty">No closed transactions in ' + h(Y) + '.</div>') +
     '<h2 class="ebh2">My Expenses</h2>' +
     (ex.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th class="hm">Memo</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + ex.map(function (e) {
       return '<tr data-id="' + h(e.id) + '"><td data-l="Date">' + h(fmtDate(e.date)) + '</td><td data-l="Category">' + h(e.category) + '</td><td data-l="Memo" class="hm">' + h(e.memo || '') + '</td><td data-l="Amount" class="r">' + ebM(-e.amount) + '</td>' +
         '<td class="acts">' + (e.receipt ? '<button class="ub sm mRc">Receipt</button>' : '') + '<button class="ub sm mEd">Edit</button><button class="ub sm mDl" aria-label="Delete">×</button></td></tr>';
-    }).join('') + '</tbody></table></div>' : '<div class="empty">No expenses in ' + h(Y) + ' yet. Add one with + Expense.</div>') +
-    '<h2 class="ebh2">Tax Summary ' + h(Y) + '</h2>' + mebSummaryTable(tin, tout, byCat) + (byCat.length ? '<div class="ebchart">' + ebBars(byCat) + '</div>' : '') + '</div>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">No expenses in ' + h(Y) + ' yet. Add one with + Expense.</div>') + '</div>';
   page('ebooks', html, function () {
     wireBooksSwitch();
     qs('#mY').onchange = function () { MEB.year = this.value; mebRender(); };
     qs('#mAdd').onclick = function () { mebModal(null); };
+    qs('#mYearSum').onclick = function () { mebYearSummary(Y, tin, tout, com.length); };
     qs('#mCsv').onclick = function () {
       var r = [['My E-Books tax summary', Y], [], ['Section', 'Date', 'Item', 'Category', 'Amount']];
-      com.forEach(function (c) { r.push(['Commission income', c.closedAt, c.title, basis[c.basis], c.amount === null ? '' : c.amount.toFixed(2)]); });
+      com.forEach(function (c) { r.push(['Commission Income', c.closedAt, c.title, basis[c.basis], Number(c.amount).toFixed(2)]); });
       ex.forEach(function (e) { r.push(['Expense', e.date, e.memo || '', e.category, (-e.amount).toFixed(2)]); });
-      r.push([]); r.push(['Total commission income', '', '', '', tin.toFixed(2)]); byCat.forEach(function (c) { r.push(['Expenses: ' + c.label, '', '', '', (-c.a).toFixed(2)]); }); r.push(['Total expenses', '', '', '', (-tout).toFixed(2)]); r.push(['Net', '', '', '', (tin - tout).toFixed(2)]);
+      r.push([]); r.push(['Total Commission Income', '', '', '', tin.toFixed(2)]); byCat.forEach(function (c) { r.push(['Expenses: ' + c.label, '', '', '', (-c.a).toFixed(2)]); }); r.push(['Total Expenses', '', '', '', (-tout).toFixed(2)]); r.push(['Net', '', '', '', (tin - tout).toFixed(2)]);
       ebCsv('my-ebooks-' + Y + '.csv', r);
     };
     qs('#mPrint').onclick = function () { ebPrint('My E-Books · Tax Summary ' + Y + ' · ' + (S.user.name || ''), mebSummaryTable(tin, tout, byCat) + (ex.length ? '<h2>Expenses</h2><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Memo</th><th class="r">Amount</th></tr></thead><tbody>' + ex.map(function (e) { return '<tr><td>' + h(fmtDate(e.date)) + '</td><td>' + h(e.category) + '</td><td>' + h(e.memo || '') + '</td><td class="r">' + ebM(-e.amount) + '</td></tr>'; }).join('') + '</tbody></table>' : '')); };
@@ -729,10 +756,20 @@ function mebRender() {
     });
   });
 }
+function mebYearSummary(Y, tin, tout, closed) {
+  var net = tin - tout;
+  var m = modal('<h2>Year Summary ' + h(Y) + '</h2><div class="mebyear">' +
+    '<div><span>Commission Income</span><b>' + ebM(tin) + '</b></div>' +
+    '<div><span>Total Expenses</span><b>' + ebM(tout) + '</b></div>' +
+    '<div class="' + (net < 0 ? 'neg' : '') + '"><span>Net</span><b>' + ebM(net) + '</b></div>' +
+    '<div><span>Closed Files</span><b>' + closed + '</b></div></div>' +
+    '<div class="actions"><button type="button" class="ub" id="mYsClose">Close</button></div>');
+  qs('#mYsClose', m).onclick = m.close;
+}
 function mebSummaryTable(tin, tout, byCat) {
-  return '<div class="ebtable"><table class="ebt mebsum"><tbody><tr><td data-l="">Commission income</td><td class="r"><b>' + ebM(tin) + '</b></td></tr>' +
-    byCat.map(function (c) { return '<tr><td data-l="">Expenses · ' + h(c.label) + '</td><td class="r">' + ebM(-c.a) + '</td></tr>'; }).join('') +
-    '<tr><td data-l="">Total expenses</td><td class="r"><b>' + ebM(-tout) + '</b></td></tr><tr><td data-l=""><b>Net</b></td><td class="r"><b' + (tin - tout < 0 ? ' class="neg"' : '') + '>' + ebM(tin - tout) + '</b></td></tr></tbody></table></div>';
+  return '<div class="ebtable"><table class="ebt mebsum"><tbody><tr><td>Commission Income</td><td class="r"><b>' + ebM(tin) + '</b></td></tr>' +
+    byCat.map(function (c) { return '<tr><td>Expenses · ' + h(c.label) + '</td><td class="r">' + ebM(-c.a) + '</td></tr>'; }).join('') +
+    '<tr><td>Total Expenses</td><td class="r"><b>' + ebM(-tout) + '</b></td></tr><tr><td><b>Net</b></td><td class="r"><b' + (tin - tout < 0 ? ' class="neg"' : '') + '>' + ebM(tin - tout) + '</b></td></tr></tbody></table></div>';
 }
 function mebModal(e) {
   e = e || { date: new Date().toISOString().slice(0, 10), amount: '', category: '', memo: '' };
@@ -860,7 +897,9 @@ function ebPendAddrHtml(t) {
 }
 function ebLoadPendTxns() {
   var ids = [];
-  (EB.cdaPending || []).forEach(function (r) { if (r.txnId && ids.indexOf(r.txnId) < 0) ids.push(r.txnId); });
+  function add(id) { if (id && ids.indexOf(id) < 0) ids.push(id); }
+  (EB.cdaPending || []).forEach(function (r) { add(r.txnId); });
+  ((EB.data && EB.data.entries) || []).forEach(function (e) { add(e.txnId); });
   if (!ids.length) { EB.txns = {}; return Promise.resolve(EB.txns); }
   return Promise.all(ids.map(function (id) {
     return api('getTransaction', { id: id }).then(function (pack) { return { id: id, txn: pack && pack.txn }; }, function (e) {
@@ -911,7 +950,7 @@ function ebCatOptions(type, sel, withArchived) {
 function ebPendingCat(r) {
   var mark = String((r && (r.kind || r.kinds)) || '') + ' ' + String((r && r.importKey) || '');
   if (r && r.type === 'expense') return 'Agent Commission Payouts';
-  if (mark.indexOf('admin_fee') >= 0) return 'Admin Fee';
+  if (mark.indexOf('admin_fee') >= 0) return 'Compliance Fee';
   return 'Commission Income';
 }
 function ebPendingVisible() {
@@ -988,16 +1027,70 @@ function ebIco(kind) {
   if (kind === 'del') return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M9 7V5h6v2M8 7l.8 13h6.4L16 7"/></svg>';
   return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 4h6l4 4v12H8zM14 4v4h4"/></svg>';
 }
+function ebPayeeKind(e) {
+  return e && e.payeeType === 'agent' ? 'Agent' : (e && e.payeeType === 'vendor' ? 'Vendor' : '');
+}
+function ebSignedAmt(amount, expense) {
+  return '<b class="ebent-amt ' + (expense ? 'expense' : 'income') + '">' + (expense ? '−' : '+') + ebM(Math.abs(Number(amount) || 0)) + '</b>';
+}
+function ebEntryActs(e) {
+  return '<div class="ebent-acts">' + (e.receiptId ? '<button type="button" class="ebico-btn ebRc" title="View Receipt" aria-label="View Receipt">' + ebIco('rc') + '</button>' : '') +
+    '<button type="button" class="ebico-btn ebEd" title="Edit Entry" aria-label="Edit Entry">' + ebIco('edit') + '</button>' +
+    '<button type="button" class="ebico-btn ebDel" title="Delete Entry" aria-label="Delete Entry">' + ebIco('del') + '</button></div>';
+}
 function ebEntryCard(e) {
-  var t = ebTxn(e.txnId), c = ebCat(e.categoryId), kind = e.payeeType === 'agent' ? 'Agent' : (e.payeeType === 'vendor' ? 'Vendor' : '');
+  var t = ebTxn(e.txnId), c = ebCat(e.categoryId), kind = ebPayeeKind(e);
   var meta = [kind, ebDay(e.date)].filter(Boolean).join(' · ');
   var addr = ebEntryAddrLines(e, t);
-  return '<article class="ebent" data-id="' + h(e.id) + '"><div class="ebent-top"><b class="ebent-payee">' + h(e.payeeName || '—') + '</b><b class="ebent-amt ' + e.type + '">' + (e.type === 'expense' ? '−' : '+') + ebM(e.amount) + '</b></div>' +
+  return '<article class="ebent" data-id="' + h(e.id) + '"><div class="ebent-top"><b class="ebent-payee">' + h(e.payeeName || '—') + '</b>' + ebSignedAmt(e.amount, e.type === 'expense') + '</div>' +
     '<div class="ebent-cat"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span><span class="ebent-cname">' + h(c.name) + '</span>' + (e.source === 'import' ? '<small class="ebimp">Imported</small>' : '') + '</div>' +
     (meta ? '<div class="ebent-meta">' + h(meta) + '</div>' : '') + ebAddrHtml(addr, t && t.id) +
-    '<div class="ebent-acts">' + (e.receiptId ? '<button type="button" class="ebico-btn ebRc" title="View Receipt" aria-label="View Receipt">' + ebIco('rc') + '</button>' : '') +
-    '<button type="button" class="ebico-btn ebEd" title="Edit Entry" aria-label="Edit Entry">' + ebIco('edit') + '</button>' +
-    '<button type="button" class="ebico-btn ebDel" title="Delete Entry" aria-label="Delete Entry">' + ebIco('del') + '</button></div></article>';
+    ebEntryActs(e) + '</article>';
+}
+function ebGroupNet(rows) {
+  var n = 0;
+  (rows || []).forEach(function (e) { n += e.type === 'expense' ? -(Number(e.amount) || 0) : (Number(e.amount) || 0); });
+  return Math.round(n * 100) / 100;
+}
+function ebGroupDate(rows) {
+  var best = '';
+  (rows || []).forEach(function (e) { if (e && e.date && String(e.date) > best) best = String(e.date); });
+  return best;
+}
+function ebLedgerItems(rows) {
+  var out = [], seen = {}, i, e, id, pack;
+  rows = rows || [];
+  for (i = 0; i < rows.length; i++) {
+    e = rows[i];
+    id = String(e.txnId || '');
+    if (!id) { out.push({ single: e }); continue; }
+    if (seen[id]) { seen[id].rows.push(e); continue; }
+    pack = { txnId: id, rows: [e] };
+    seen[id] = pack;
+    out.push(pack);
+  }
+  return out;
+}
+function ebGroupAddrHtml(txnId) {
+  var t = ebPendTxn({ txnId: txnId }), inner = ebPendAddrHtml(t);
+  return txnId ? '<a class="ebgrp-addr" href="#/t/' + h(txnId) + '">' + inner + '</a>' : '<div class="ebgrp-addr">' + inner + '</div>';
+}
+function ebGroupRow(e) {
+  var c = ebCat(e.categoryId), kind = ebPayeeKind(e);
+  return '<div class="ebgrp-row" data-id="' + h(e.id) + '"><div class="ebgrp-who"><b class="ebgrp-payee">' + h(e.payeeName || '—') + '</b>' +
+    (kind ? '<small class="ebgrp-kind">' + h(kind) + '</small>' : '') + '</div>' +
+    ebSignedAmt(e.amount, e.type === 'expense') +
+    '<div class="ebent-cat"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span><span class="ebent-cname">' + h(c.name) + '</span>' + (e.source === 'import' ? '<small class="ebimp">Imported</small>' : '') + '</div>' +
+    ebEntryActs(e) + '</div>';
+}
+function ebTxnCard(group) {
+  var rows = group.rows || [], net = ebGroupNet(rows), date = ebDay(ebGroupDate(rows));
+  return '<article class="ebent ebgrp" data-txn="' + h(group.txnId) + '"><div class="ebgrp-top"><div class="ebgrp-head">' +
+    ebGroupAddrHtml(group.txnId) + (date ? '<div class="ebgrp-date">' + h(date) + '</div>' : '') + '</div>' +
+    ebSignedAmt(net, net < 0) + '</div><div class="ebgrp-rows">' + rows.map(ebGroupRow).join('') + '</div></article>';
+}
+function ebLedgerCard(item) {
+  return item.single ? ebEntryCard(item.single) : ebTxnCard(item);
 }
 function ebLedger() {
   var f = EB.f, rows = ebFiltered(), tin = 0, tout = 0, waiting = ebPendingVisible();
@@ -1014,7 +1107,7 @@ function ebLedger() {
     var title = ebPendTitle(b);
     return '<article class="ebpend" data-cda="' + h(b.txnId) + '"><div class="ebpend-top"><span class="ebflag">Pending</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(ebPendTxn(b)) + '</h2><p class="ebpend-meta">CDA</p><div class="ebpend-amts"><div><small>In</small><b>' + ebM(inn) + '</b></div><div><small>Out</small><b>' + ebM(out) + '</b></div></div><button type="button" class="ebrev" aria-label="Review Pending CDA Amount for ' + h(title) + '">Review</button></article>';
   }).join('') + '</div>';
-  html += rows.length ? '<div class="eblist">' + rows.map(ebEntryCard).join('') + '</div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
+  html += rows.length ? '<div class="eblist">' + ebLedgerItems(rows).map(ebLedgerCard).join('') + '</div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
   return { html: html, wire: function () {
     var set = function (k, v) { EB.f[k] = v; if (k === 'type') EB.f.cat = ''; page.keepScroll = true; ebRender(); };
     qs('#fFrom').onchange = function () { set('from', this.value); }; qs('#fTo').onchange = function () { set('to', this.value); };
@@ -1023,11 +1116,11 @@ function ebLedger() {
     qs('#ebAddIn').onclick = function () { ebEntryModal(null, 'income'); }; qs('#ebAddEx').onclick = function () { ebEntryModal(null, 'expense'); };
     qs('#ebCsvL').onclick = function () { ebCsv('e-books-ledger.csv', [['Date', 'Type', 'Category', 'Payee', 'Payee type', 'Method', 'Memo', 'Transaction', 'Amount', 'Receipt']].concat(rows.map(function (e) { var t = ebTxn(e.txnId); return [e.date, e.type, ebCat(e.categoryId).name, e.payeeName, e.payeeType, e.method, e.memo, t ? t.title : '', (e.type === 'expense' ? -e.amount : e.amount).toFixed(2), e.receiptName || '']; }))); };
     qs('#ebPrintL').onclick = function () { ebPrint('Ledger' + ebRangeLabel(f.from, f.to), '<table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th>Memo</th><th class="r">Amount</th></tr></thead><tbody>' + rows.map(function (e) { return '<tr><td>' + h(fmtDate(e.date)) + '</td><td>' + h(ebCat(e.categoryId).name) + '</td><td>' + h(e.payeeName) + '</td><td>' + h(e.memo) + '</td><td class="r">' + (e.type === 'expense' ? '−' : '') + ebM(e.amount) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td colspan="4">Income ' + ebM(tin) + ' · Expenses ' + ebM(tout) + '</td><td class="r"><b>' + ebM(tin - tout) + '</b></td></tr></tfoot></table>'); };
-    qsa('.ebent[data-id]').forEach(function (card) {
+    qsa('.eblist [data-id]').forEach(function (card) {
       var id = card.getAttribute('data-id'), e = EB.data.entries.filter(function (x) { return x.id === id; })[0];
       var ed = qs('.ebEd', card), dl = qs('.ebDel', card), rc = qs('.ebRc', card);
-      ed.onclick = function () { ebEntryModal(e); };
-      dl.onclick = function () { ebDeleteEntry(e); };
+      if (ed) ed.onclick = function () { ebEntryModal(e); };
+      if (dl) dl.onclick = function () { ebDeleteEntry(e); };
       if (rc) rc.onclick = function () { ebOpenReceipt(e); };
     });
     qsa('.ebpend[data-cda] .ebrev').forEach(function (b) {
