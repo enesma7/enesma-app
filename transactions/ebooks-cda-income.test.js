@@ -118,11 +118,14 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
   }).then(function (book) {
     var list = rows(book.entries, txnId);
     assert.strictEqual(list.length, 3);
-    assert.ok(list.every(function (e) { return e.date === '2026-12-18'; }));
     var income = list.filter(function (e) { return e.importKey === 'cda:' + txnId + ':brokerage'; });
     var fee = list.filter(function (e) { return e.importKey === 'cda:' + txnId + ':admin_fee'; });
+    var expense = list.filter(function (e) { return e.payeeType === 'agent'; });
     assert.strictEqual(income.length, 1);
     assert.strictEqual(fee.length, 1);
+    assert.strictEqual(income[0].date, '2027-01-05');
+    assert.strictEqual(fee[0].date, '2027-01-05');
+    assert.strictEqual(expense[0].date, '2026-12-18');
     return call({ action: 'ebCdaPending', token: token });
   }).then(function () {
     return call({ action: 'ebLoad', token: token });

@@ -106,8 +106,8 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(fee[0].amount, 175);
     assert.strictEqual(bro[0].amount, M.round2(brokerAmt + agentAmt));
     assert.strictEqual(ag[0].amount, agentAmt);
-    assert.strictEqual(fee[0].date, '2026-12-31');
-    assert.strictEqual(bro[0].date, '2026-12-31');
+    assert.strictEqual(fee[0].date, '2027-01-04');
+    assert.strictEqual(bro[0].date, '2027-01-04');
     assert.strictEqual(book.categories.filter(function (c) { return c.id === fee[0].categoryId; })[0].name, 'Transaction/Admin Fees');
     return call({ action: 'eb1099', token: token, year: '2026' });
   }).then(function (y) {

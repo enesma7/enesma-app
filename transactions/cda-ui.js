@@ -645,47 +645,6 @@
     }
   }
 
-  function escrowHtml() {
-    var A = app();
-    if (!A || !A.S.txn || !A.S.user || !A.S.user.owner) return '';
-    var t = A.S.txn.txn;
-    if (!t || t.status !== 'Closed') return '';
-    var p = A.S.txn.cdaPack;
-    if (!p) return '';
-    var executed = p.executed || (p.cda && p.cda.status === 'executed' ? p.cda : null);
-    if (!executed) return '';
-    var expected = M.grossOf(p.header);
-    var chk = p.escrowCheck || {};
-    var h = A.h;
-    var prior = chk.date ? '<p class="' + (chk.match ? 'ok' : 'err') + '">Last confirmation ' + h(chk.date) + ' · check ' + h(chk.checkNumber || '') + ' · ' + money2(chk.amount) + (chk.match ? ' · match' : ' · mismatch ' + money2(chk.difference || 0)) + '.</p>' : '';
-    return '<div class="card gb cda-esc" id="cdaEsc"><h3>Broker Commission Check</h3><p class="sub">Confirm the commission check against the signed CDA total gross of <b>' + money2(expected) + '</b>.</p>' + prior +
-      '<div id="cdaEscErr"></div><div class="cda-who"><label>Date deposited<input type="date" id="escDate" value="' + h(chk.depositDate || '') + '"></label><label>Check #<input id="escNum" value="' + h(chk.checkNumber || '') + '" maxlength="40"></label><label>Amount<input id="escAmt" inputmode="decimal" value="' + h(chk.amount != null && chk.amount !== '' ? chk.amount : '') + '" placeholder="0.00"></label></div>' +
-      '<p id="escLive" class="sub"></p><button type="button" class="btn" id="escGo">Confirm Deposit</button></div>';
-  }
-  function wireEscrow(root) {
-    var A = app(), box = A.qs('#cdaEsc', root);
-    if (!box) return;
-    var expected = M.grossOf(A.S.txn.cdaPack && A.S.txn.cdaPack.header);
-    function live() {
-      var amt = A.qs('#escAmt', box).value.trim();
-      var host = A.qs('#escLive', box);
-      if (!amt) { host.textContent = ''; return; }
-      var diff = M.round2(M.num(amt) - expected);
-      host.textContent = diff === 0 ? 'Match. This check equals the signed CDA total gross.' : 'Mismatch ' + money2(diff) + ' versus the signed CDA. Books stay open until it matches.';
-    }
-    A.qs('#escAmt', box).oninput = live; live();
-    A.qs('#escGo', box).onclick = function () {
-      var date = A.qs('#escDate', box).value, num = A.qs('#escNum', box).value.trim(), amt = A.qs('#escAmt', box).value.trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !num || !(M.num(amt) > 0)) { A.qs('#cdaEscErr', box).innerHTML = '<div class="err">Enter the date the check was deposited, the check number, and the amount.</div>'; return; }
-      var b = this; b.disabled = true;
-      A.api('ebConfirmEscrowCheck', { txnId: A.S.txn.txn.id, depositDate: date, checkNumber: num, amount: amt }).then(function (d) {
-        var c = (d && d.escrowCheck) || {};
-        A.toast(c.match ? 'Check confirmed.' : 'Recorded. The check does not match the CDA.');
-        A.refresh();
-      }, function (e) { b.disabled = false; A.qs('#cdaEscErr', box).innerHTML = '<div class="err">' + A.h(e.message) + '</div>'; });
-    };
-  }
-
   function mountPending(host) {
     var A = app();
     if (!host) return;
@@ -728,5 +687,5 @@
     });
   }
 
-  window.TCCdaUi = { open: open, escrowHtml: escrowHtml, wireEscrow: wireEscrow, mountPending: mountPending };
+  window.TCCdaUi = { open: open, mountPending: mountPending };
 })();

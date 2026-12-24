@@ -153,8 +153,8 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
             assert.notStrictEqual(fee.amount, income.amount);
             var expense = rows.filter(function (e) { return e.importKey === 'cda:' + open.id + ':agent:U1'; })[0];
             assert.strictEqual(income.payeeId, '');
-            assert.strictEqual(income.date, '2026-12-31');
-            assert.strictEqual(fee.date, '2026-12-31');
+            assert.strictEqual(income.date, '2027-01-03');
+            assert.strictEqual(fee.date, '2027-01-03');
             assert.strictEqual(income.amount, M.round2(open.brokerLine + expense.amount));
             assert.strictEqual(expense.id, agentEntryId);
             assert.strictEqual(expense.date, '2026-12-31');

@@ -330,13 +330,47 @@ EB_ACTIONS.ebConfirmEscrowCheck = function (ctx) {
   var incomePosted = false;
   if (match) {
     ebBackfillCdaIncome_(ctx);
-    incomePosted = ebLiveEntries_().some(function (e) {
+    var ts = nowIso_();
+    ebLiveEntries_().forEach(function (e) {
       var key = String(e.importKey || '');
-      return key === 'cda:' + t.id + ':brokerage' || key === 'cda:' + t.id + ':admin_fee';
+      if (key !== 'cda:' + t.id + ':brokerage' && key !== 'cda:' + t.id + ':admin_fee') return;
+      update_('EB_Entries', e, { date: depositDate, updatedAt: ts }); incomePosted = true;
     });
   }
   audit_('escrow_check_confirmed', t.id, '', chk);
   return { escrowCheck: chk, incomePosted: incomePosted };
+};
+function ebDepositExpected_(t, c) {
+  var header = c && c.data && c.data.header;
+  if (header && header.totalGross !== undefined && header.totalGross !== '') return Number(header.totalGross) || 0;
+  return ebGross_(t);
+}
+function ebDepositOut_(t, c) {
+  var i = t.intake || {}, chk = (c && c.escrowCheck) || {};
+  if (typeof chk === 'string') { try { chk = JSON.parse(chk); } catch (e) { chk = {}; } }
+  return {
+    txnId: t.id, closedAt: String(t.closedAt || '').slice(0, 10), expected: ebDepositExpected_(t, c),
+    address: t.address || i.address || '', unit: i.unit || '', city: t.city || i.city || '', state: i.state || '', zip: t.zip || i.zip || '',
+    intake: { address: i.address || t.address || '', unit: i.unit || '', city: i.city || t.city || '', state: i.state || '', zip: i.zip || t.zip || '' },
+    depositDate: String(chk.depositDate || chk.date || ''), checkNumber: String(chk.checkNumber || ''), amount: chk.amount === undefined || chk.amount === '' ? '' : Number(chk.amount), match: chk.match === true || chk.match === 'true'
+  };
+}
+/** Owner list of closed files with an executed CDA. Pending means no deposit date is stored yet. */
+EB_ACTIONS.ebDeposits = function (ctx) {
+  ebOwner_(ctx);
+  if (typeof cdaBackfillAdminFees_ === 'function') cdaBackfillAdminFees_();
+  ebBackfillCdaIncome_(ctx);
+  var pending = [], registered = [];
+  all_('Transactions').forEach(function (t) {
+    if (typeof booksReady_ === 'function' ? !booksReady_(t) : t.status !== 'Closed') return;
+    var c = typeof cdaExecuted_ === 'function' ? cdaExecuted_(t.id) : null;
+    if (!c) return;
+    var row = ebDepositOut_(t, c);
+    if (row.depositDate) registered.push(row); else pending.push(row);
+  });
+  pending.sort(function (a, b) { return String(b.closedAt).localeCompare(String(a.closedAt)); });
+  registered.sort(function (a, b) { return String(b.depositDate).localeCompare(String(a.depositDate)); });
+  return { pending: pending, registered: registered.slice(0, 20) };
 };
 
 /** 1099-NEC worksheet for a calendar year: every agent paid (all expense entries to the agent) and every 1099-eligible vendor. */

@@ -927,6 +927,17 @@ DB.cda = {}; DB.cdaPending = [];
   DB.cdaPending.push({ id: 'CPsampleF', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':admin_fee', type: 'income', amount: 175, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Admin fee · CDA v1' });
   DB.cdaPending.push({ id: 'CPsampleA', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':agent:U2', type: 'expense', amount: 2560, payeeName: 'Alex Rivera', payeeType: 'agent', payeeId: 'U2', kind: 'primary', status: 'pending', memo: 'Agent commission · CDA v1' });
 })();
+(function () {
+  var t = mkTxn('purchase', { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316', side: 'seller', contractDate: '2026-11-20', estCloseDate: '2026-12-18', purchasePrice: '535000', finalPrice: '535000', emdAmount: '10000', buyers: [P('Sample Buyer')], sellers: [P('Sample Seller')], otherAgentName: 'Sample Agent', otherAgentBrokerage: 'Sample Realty', escrowCompany: 'Inland Escrow', listingCommission: '5350', listingCommissionType: 'amount', commission: '5350', commissionType: 'amount' }, 'U2', { status: 'Closed', closedAt: '2026-12-18', retentionUntil: addYears('2026-12-18', 7) });
+  var header = { address: '17455 Marygold Ave', street: '17455 Marygold Ave', city: 'Bloomington', state: 'CA', zip: '92316', price: 535000, commission: 5350, commissionType: 'amount', totalGross: 5350, agentName: 'Alex Rivera', side: 'seller', type: 'purchase' };
+  var lines = [
+    { kind: 'brokerage', amount: 250, name: 'ENESMA Realty', agentId: '', note: '' },
+    { kind: 'primary', amount: 4750, name: 'Alex Rivera', agentId: 'U2', note: '' },
+    { kind: 'admin_fee', amount: 350, name: 'ENESMA Realty', agentId: '', note: '' }
+  ];
+  var cda = { txnId: t.id, version: 1, status: 'executed', lines: lines, envelopeId: 'env-marygold', header: header, updatedAt: now() };
+  DB.cda[t.id] = { cda: cda, executed: JSON.parse(JSON.stringify(cda)), versions: [{ version: 1, status: 'executed', at: now() }] };
+})();
 function cdaAgentBrief() {
   return DB.users.filter(function (x) { return x.active && (x.role === 'agent' || x.role === 'admin'); }).map(function (x) { return { id: x.id, name: x.name }; });
 }
@@ -1119,6 +1130,7 @@ function cdaBackfillApprovedIncome() {
   return n;
 }
 function cdaBackfillAdmin() {
+  if (!window.TCCda) return 0;
   var n = 0;
   Object.keys(DB.cda || {}).forEach(function (txnId) {
     var rec = DB.cda[txnId], cur = rec && rec.executed, file = txn(txnId);
@@ -1168,9 +1180,40 @@ A.ebConfirmEscrowCheck = function (b, u) {
   var incomePosted = false;
   if (match) {
     cdaBackfillApprovedIncome();
-    incomePosted = ebLive().some(function (e) { var key = String(e.importKey || ''); return key === 'cda:' + t.id + ':brokerage' || key === 'cda:' + t.id + ':admin_fee'; });
+    [':brokerage', ':admin_fee'].forEach(function (suffix) {
+      var live = ebLive().filter(function (e) { return e.importKey === 'cda:' + t.id + suffix; })[0];
+      if (live) { live.date = depositDate; live.updatedAt = now(); incomePosted = true; }
+    });
   }
   return { escrowCheck: rec.escrowCheck, incomePosted: incomePosted };
+};
+function cdaDepositExpected(t, rec) {
+  var header = rec && rec.executed && rec.executed.header;
+  if (header && window.TCCda) return window.TCCda.grossOf(header);
+  return ebGrossM(t);
+}
+function cdaDepositOut(t, rec) {
+  var i = t.intake || {}, chk = (rec && rec.escrowCheck) || null;
+  return {
+    txnId: t.id, closedAt: String(t.closedAt || '').slice(0, 10), expected: cdaDepositExpected(t, rec),
+    address: t.address || i.address || '', unit: i.unit || '', city: t.city || i.city || '', state: i.state || t.state || '', zip: t.zip || i.zip || '',
+    intake: { address: i.address || t.address || '', unit: i.unit || '', city: i.city || t.city || '', state: i.state || '', zip: i.zip || t.zip || '' },
+    depositDate: chk ? String(chk.depositDate || chk.date || '') : '', checkNumber: chk ? String(chk.checkNumber || '') : '', amount: chk && chk.amount != null ? chk.amount : '', match: !!(chk && chk.match)
+  };
+}
+A.ebDeposits = function (b, u) {
+  ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome();
+  var pending = [], registered = [];
+  DB.txns.forEach(function (t) {
+    if (!booksReady(t)) return;
+    var rec = DB.cda[t.id];
+    if (!rec || !rec.executed) return;
+    var row = cdaDepositOut(t, rec);
+    if (row.depositDate) registered.push(row); else pending.push(row);
+  });
+  pending.sort(function (a, c) { return String(c.closedAt).localeCompare(String(a.closedAt)); });
+  registered.sort(function (a, c) { return String(c.depositDate).localeCompare(String(a.depositDate)); });
+  return { pending: pending, registered: registered.slice(0, 20) };
 };
 function crmGate(u) { if (!u || !u.active || (u.role !== 'admin' && u.role !== 'agent')) Fail('CRM is not available in this view.', 'FORBIDDEN'); }
 var CRM_WS_NOW = 'personal';
