@@ -61,6 +61,9 @@ assert.ok(modalFn.indexOf('ebPendAddrHtml(ebPendTxn(batch))') >= 0, 'Review CDA 
 assert.ok(modalFn.indexOf('h(t.title)') < 0, 'Review CDA Batch no longer prints the short street, city title');
 assert.ok(css.indexOf('.ebaddr1,.ebaddr2{display:block') >= 0);
 assert.ok(css.indexOf('.ebaddr2{') >= 0);
+assert.ok(css.indexOf('.ebpend-title .ebaddr1,.ebpend-title .ebaddr2{font-weight:700}') >= 0);
+assert.ok(css.indexOf('.modal .ebkv .ebaddr1,.modal .ebkv .ebaddr2{font-weight:400') >= 0);
+assert.ok(css.indexOf('.ebaddr2{margin-top:2px;font-weight:600') < 0, 'modal city line is not independently bold');
 
 function grab(name) {
   var start = app.indexOf('function ' + name + '(');
