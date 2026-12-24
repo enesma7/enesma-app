@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=42';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=47';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -98,7 +98,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -776,7 +776,7 @@ function mebReceipt(e) {
 /* ---------------- E-Books (1.6.0): owner-only bookkeeping. The server refuses every eb* call from anyone but the owner. ---------------- */
 function canEbooks() { return !!S.user && !!S.user.owner && isAdmin() && (S.ebooks || DEMO); }
 var EB = { data: null, tab: 'ledger', mode: '', f: { from: '', to: '', type: '', cat: '', q: '' }, rep: 'pl', rf: '', rt: '', year: '', txns: {} };
-var EB_TABS = [['ledger', 'Ledger'], ['payees', 'Payees'], ['categories', 'Categories'], ['1099', '1099-NEC'], ['reports', 'Reports']];
+var EB_TABS = [['ledger', 'Ledger'], ['deposits', 'Deposits'], ['payees', 'Payees'], ['categories', 'Categories'], ['1099', '1099-NEC'], ['reports', 'Reports']];
 function booksMode() { return (S.user && S.user.owner && EB.mode !== 'agent') ? 'owner' : 'agent'; }
 function ebSwitch(mode) {
   var ownerOk = !!(S.user && S.user.owner);
@@ -877,14 +877,21 @@ function ebLoadPendTxns() {
 function ebReload() {
   return api('ebLoad').then(function (d) {
     EB.data = d;
-    return api('ebCdaPending').then(function (p) { EB.cdaPending = (p && p.pending) || []; }, function () { EB.cdaPending = []; }).then(ebLoadPendTxns);
+    return api('ebCdaPending').then(function (p) { EB.cdaPending = (p && p.pending) || []; }, function () { EB.cdaPending = []; }).then(function () {
+      return api('ebDeposits').then(function (d) { EB.deposits = d || { pending: [], registered: [] }; }, function () { EB.deposits = { pending: [], registered: [] }; });
+    }).then(ebLoadPendTxns);
   });
 }
 function ebAfter(msg) { return ebReload().then(function () { if (msg) toast(msg); page.keepScroll = true; ebRender(); }); }
 function ebRender() {
   var pendN = ebPendingBatches().length;
-  var tabs = '<div class="ebtabs" role="tablist">' + EB_TABS.map(function (t) { return '<a role="tab" href="#/ebooks/' + t[0] + '" class="' + (EB.tab === t[0] ? 'on' : '') + '" aria-selected="' + (EB.tab === t[0]) + '">' + t[1] + (t[0] === 'ledger' && pendN ? ' <span class="ebflag" aria-label="' + pendN + ' waiting for approval">' + pendN + '</span>' : '') + '</a>'; }).join('') + '</div>';
-  var body = ({ ledger: ebLedger, payees: ebPayees, categories: ebCats, '1099': eb1099View, reports: ebReports })[EB.tab]();
+  var depN = ((EB.deposits && EB.deposits.pending) || []).length;
+  var tabs = '<div class="ebtabs" role="tablist">' + EB_TABS.map(function (t) {
+    var n = t[0] === 'ledger' ? pendN : (t[0] === 'deposits' ? depN : 0);
+    var label = t[0] === 'ledger' ? ' waiting for approval' : ' waiting for deposit';
+    return '<a role="tab" href="#/ebooks/' + t[0] + '" class="' + (EB.tab === t[0] ? 'on' : '') + '" aria-selected="' + (EB.tab === t[0]) + '">' + t[1] + (n ? ' <span class="ebflag" aria-label="' + n + label + '">' + n + '</span>' : '') + '</a>';
+  }).join('') + '</div>';
+  var body = ({ ledger: ebLedger, deposits: ebDepositsView, payees: ebPayees, categories: ebCats, '1099': eb1099View, reports: ebReports })[EB.tab]();
   page('ebooks', '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('owner') + '</div>' + tabs + '<div id="ebbody">' + body.html + '</div></div>', function () { wireBooksSwitch(); if (body.wire) body.wire(); });
 }
 
@@ -1059,7 +1066,6 @@ function ebCdaBatch(batch, opener) {
       if (decision === 'reject') parts.push('Rejected. Nothing was posted.');
       else {
         if (res.approved) parts.push('Recorded ' + res.approved + ' amount' + (res.approved === 1 ? '' : 's') + '.');
-        if (res.awaitingDeposit) parts.push('Brokerage income was not added. It waits for the deposit date.');
         if (res.missingCloseDate) parts.push('Agent commission was not recorded. The actual escrow closing date is missing.');
         if (!parts.length) parts.push('Nothing new was posted.');
       }
@@ -1068,6 +1074,55 @@ function ebCdaBatch(batch, opener) {
   }
   qs('#cdaRj', m).onclick = function () { decide('reject'); };
   qs('#cdaYes', m).onclick = function () { decide('approve'); };
+}
+function ebDepositCard(row, registered) {
+  var title = ebFullAddr(row, '') || 'Transaction';
+  var meta = registered
+    ? '<p class="ebpend-meta">Registered · ' + h(fmtDate(row.depositDate)) + (row.checkNumber ? ' · Check ' + h(row.checkNumber) : '') + '</p>'
+    : '';
+  var amtLabel = registered ? 'Amount' : 'Expected Check';
+  var amt = registered && row.amount !== '' && row.amount != null ? row.amount : row.expected;
+  return '<article class="ebpend ebdep" data-dep="' + h(row.txnId) + '"><div class="ebpend-top"><span class="ebflag">' + (registered ? 'Registered' : 'Pending') + '</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(row) + '</h2>' + meta +
+    '<div class="ebpend-amts"><div><small>Closing Date</small><b>' + h(fmtDate(row.closedAt) || '—') + '</b></div><div><small>' + amtLabel + '</small><b>' + ebM(amt) + '</b></div></div>' +
+    (registered ? '' : '<button type="button" class="ebrev ebdepGo" aria-label="Register Deposit for ' + h(title) + '">Register Deposit</button>') + '</article>';
+}
+function ebDepositsView() {
+  var pack = EB.deposits || { pending: [], registered: [] };
+  var pending = pack.pending || [], registered = pack.registered || [];
+  var html = pending.length ? '<div class="ebpends">' + pending.map(function (row) { return ebDepositCard(row, false); }).join('') + '</div>' : '<div class="empty">No deposits are waiting.</div>';
+  if (registered.length) html += '<h2 class="ebh2">Registered</h2><div class="ebpends">' + registered.map(function (row) { return ebDepositCard(row, true); }).join('') + '</div>';
+  return { html: html, wire: function () {
+    qsa('.ebdepGo').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('[data-dep]').getAttribute('data-dep');
+        var row = pending.filter(function (x) { return x.txnId === id; })[0];
+        if (row) ebDepositModal(row, this);
+      };
+    });
+  } };
+}
+function ebDepositModal(row, opener) {
+  opener = opener || document.activeElement;
+  var m = modal('<h2>Register Deposit</h2><div id="depRv"></div><dl class="ebkv"><div><dt>Transaction</dt><dd>' + ebPendAddrHtml(row) + '</dd></div><div><dt>Closing Date</dt><dd>' + h(fmtDate(row.closedAt) || '—') + '</dd></div><div><dt>Expected Check</dt><dd>' + ebM(row.expected) + '</dd></div></dl>' +
+    '<div class="ebform"><label>Date Deposited<input type="date" id="depDate"></label><label>Check #<input id="depNum" maxlength="40" autocomplete="off"></label><label>Amount<input id="depAmt" inputmode="decimal" placeholder="0.00" autocomplete="off"></label></div>' +
+    '<div class="actions"><button type="button" class="ub" id="depNo">Not Now</button><button type="button" class="btn" id="depYes">Register Deposit</button></div>', true);
+  function restore() { if (opener && opener.focus) setTimeout(function () { opener.focus(); }, 0); }
+  function dismiss() { m.close(); restore(); }
+  qs('.close', m).onclick = dismiss;
+  m.addEventListener('click', function (e) { if (e.target === m) restore(); });
+  m.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
+  qs('#depNo', m).onclick = dismiss;
+  qs('#depDate', m).focus();
+  qs('#depYes', m).onclick = function () {
+    var date = qs('#depDate', m).value, num = qs('#depNum', m).value.trim(), amt = qs('#depAmt', m).value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !num || !(Number(String(amt).replace(/[$,\s]/g, '')) > 0)) { qs('#depRv', m).innerHTML = '<div class="err">Enter the date deposited, the check number, and the amount.</div>'; return; }
+    var b = this; b.disabled = true;
+    api('ebConfirmEscrowCheck', { txnId: row.txnId, depositDate: date, checkNumber: num, amount: amt }).then(function (d) {
+      var c = (d && d.escrowCheck) || {};
+      m.close();
+      return ebAfter(c.match ? 'Deposit registered.' : 'Recorded. The check does not match the CDA.');
+    }, function (e) { b.disabled = false; qs('#depRv', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+  };
 }
 function ebRangeLabel(from, to) { return from || to ? ' · ' + (from ? fmtDate(from) : 'Start') + ' – ' + (to ? fmtDate(to) : 'Today') : ''; }
 function ebDeleteEntry(e) {
@@ -1722,7 +1777,6 @@ function drawTab() {
     act = act.filter(function (it) { return !it.cancel; }).concat(act.filter(function (it) { return it.cancel; }));   // Cancellation always sits at the very end
     var missingOnly = checklistMissingOnly();
     if (missingOnly) act = act.filter(checklistItemMissing);   // view only: headings below are emitted from the items that remain
-    var escrow = (window.TCCdaUi && TCCdaUi.escrowHtml) ? TCCdaUi.escrowHtml() : '';
     if (!act.length && missingOnly) html = '<div class="ok miss-empty" role="status">All Required Files Approved</div>';
     var cats = v15 ? checklistCats(act) : [];
     act.forEach(function (it, idx) {
@@ -1750,8 +1804,7 @@ function drawTab() {
     });
     if (groups) html += '</div>';
     var foot = (!act.length && missingOnly) ? '' : '<p class="sub clfoot"><span class="req-dot"></span> Required for compliance · Only admins can remove uploaded documents.</p>';
-    c.innerHTML = escrow + html + foot;
-    if (window.TCCdaUi && TCCdaUi.wireEscrow) TCCdaUi.wireEscrow(c);
+    c.innerHTML = html + foot;
     qsa('.cdaBtn', c).forEach(function (b) { b.onclick = function () { if (window.TCCdaUi) TCCdaUi.open(b.getAttribute('data-item')); }; });
     qsa('.up', c).forEach(function (inp) { inp.onchange = function () { var f = inp.files[0], id = inp.getAttribute('data-item'); inp.value = ''; if (!f) return; var it = d.items.filter(function (x) { return x.id === id; })[0];
       if (S.v150 && needsMiscTitle(it)) return titleModal(it, function (mt) { return uploadFile(f, id, false, mt); });

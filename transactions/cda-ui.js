@@ -645,47 +645,6 @@
     }
   }
 
-  function escrowHtml() {
-    var A = app();
-    if (!A || !A.S.txn || !A.S.user || !A.S.user.owner) return '';
-    var t = A.S.txn.txn;
-    if (!t || t.status !== 'Closed') return '';
-    var p = A.S.txn.cdaPack;
-    if (!p) return '';
-    var executed = p.executed || (p.cda && p.cda.status === 'executed' ? p.cda : null);
-    if (!executed) return '';
-    var expected = M.grossOf(p.header);
-    var chk = p.escrowCheck || {};
-    var h = A.h;
-    var prior = chk.date ? '<p class="' + (chk.match ? 'ok' : 'err') + '">Last confirmation ' + h(chk.date) + ' · check ' + h(chk.checkNumber || '') + ' · ' + money2(chk.amount) + (chk.match ? ' · match' : ' · mismatch ' + money2(chk.difference || 0)) + '.</p>' : '';
-    return '<div class="card gb cda-esc" id="cdaEsc"><h3>Broker Commission Check</h3><p class="sub">Confirm the commission check against the signed CDA total gross of <b>' + money2(expected) + '</b>. Brokerage commission and the admin fee are recorded only after you enter the date that check was deposited, and only for those approved amounts. Agent commission amounts are not dated from this deposit.</p>' + prior +
-      '<div id="cdaEscErr"></div><div class="cda-who"><label>Date deposited<input type="date" id="escDate" value="' + h(chk.depositDate || '') + '"></label><label>Check #<input id="escNum" value="' + h(chk.checkNumber || '') + '" maxlength="40"></label><label>Amount<input id="escAmt" inputmode="decimal" value="' + h(chk.amount != null && chk.amount !== '' ? chk.amount : '') + '" placeholder="0.00"></label></div>' +
-      '<p id="escLive" class="sub"></p><button type="button" class="btn" id="escGo">Confirm Deposit</button></div>';
-  }
-  function wireEscrow(root) {
-    var A = app(), box = A.qs('#cdaEsc', root);
-    if (!box) return;
-    var expected = M.grossOf(A.S.txn.cdaPack && A.S.txn.cdaPack.header);
-    function live() {
-      var amt = A.qs('#escAmt', box).value.trim();
-      var host = A.qs('#escLive', box);
-      if (!amt) { host.textContent = ''; return; }
-      var diff = M.round2(M.num(amt) - expected);
-      host.textContent = diff === 0 ? 'Match. This check equals the signed CDA total gross.' : 'Mismatch ' + money2(diff) + ' versus the signed CDA. Books stay open until it matches.';
-    }
-    A.qs('#escAmt', box).oninput = live; live();
-    A.qs('#escGo', box).onclick = function () {
-      var date = A.qs('#escDate', box).value, num = A.qs('#escNum', box).value.trim(), amt = A.qs('#escAmt', box).value.trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !num || !(M.num(amt) > 0)) { A.qs('#cdaEscErr', box).innerHTML = '<div class="err">Enter the date the check was deposited, the check number, and the amount.</div>'; return; }
-      var b = this; b.disabled = true;
-      A.api('ebConfirmEscrowCheck', { txnId: A.S.txn.txn.id, depositDate: date, checkNumber: num, amount: amt }).then(function (d) {
-        var c = (d && d.escrowCheck) || {};
-        A.toast(c.match ? (d.incomePosted ? 'Brokerage income recorded on the deposit date.' : 'Deposit date saved. Brokerage income is recorded when the signed CDA amount is approved.') : 'Recorded. The check does not match the CDA, so brokerage income was not recorded.');
-        A.refresh();
-      }, function (e) { b.disabled = false; A.qs('#cdaEscErr', box).innerHTML = '<div class="err">' + A.h(e.message) + '</div>'; });
-    };
-  }
-
   function mountPending(host) {
     var A = app();
     if (!host) return;
@@ -694,7 +653,7 @@
       var rows = (d && d.pending) || [];
       if (!rows.length) { host.innerHTML = '<p class="sub">No signed-CDA amounts are waiting for approval.</p>'; return; }
       var h = A.h;
-      host.innerHTML = '<h2 class="ebh2">Owner Amount Approval</h2><p class="sub">This is not checklist compliance review. Compliance review is the separate Approve or Reject step on the CDA checklist item. Approving here records the latest signed CDA amounts: each ENESMA agent amount on the actual escrow closing date, with no agent deposit date. If that closing date is missing, the agent amount stays unrecorded. Brokerage income stays off the books until the check deposit date is confirmed. TC fee, admin fee, outside referral, other, and credits are not here.</p>' +
+      host.innerHTML = '<h2 class="ebh2">Owner Amount Approval</h2><p class="sub">This is not checklist compliance review. Compliance review is the separate Approve or Reject step on the CDA checklist item. Approving here records the latest signed CDA amounts on the actual escrow closing date. If that closing date is missing, the amounts stay unrecorded. TC fee, outside referral, other, and credits are not here.</p>' +
         '<div class="ebtable"><table class="ebt" id="cdaPendTbl"><thead><tr><th></th><th>File</th><th>Op</th><th>Payee</th><th>Kind</th><th class="r">Amount</th></tr></thead><tbody>' +
         rows.map(function (r) {
           return '<tr data-id="' + h(r.id) + '"><td><input type="checkbox" class="cdaP" checked aria-label="Include"></td><td>' + h(r.title || r.txnId || '') + '</td><td>' + h(r.op || '') + '</td><td>' + h(r.payeeName || r.name || '—') + '</td><td>' + h(r.kind || r.importKey || '') + '</td><td class="r">' + money2(r.amount) + '</td></tr>';
@@ -708,7 +667,6 @@
           if (decision === 'reject') parts.push('Rejected ' + (res.rejected || 0) + '.');
           else {
             if (res.approved) parts.push('Recorded ' + res.approved + ' commission amount' + (res.approved === 1 ? '' : 's') + '.');
-            if (res.awaitingDeposit) parts.push('Brokerage income waits for the deposit date.');
             if (res.missingCloseDate) parts.push('Agent commission was not recorded. The actual escrow closing date is missing.');
             if (!parts.length) parts.push('Nothing new was recorded.');
           }
@@ -729,5 +687,5 @@
     });
   }
 
-  window.TCCdaUi = { open: open, escrowHtml: escrowHtml, wireEscrow: wireEscrow, mountPending: mountPending };
+  window.TCCdaUi = { open: open, mountPending: mountPending };
 })();
