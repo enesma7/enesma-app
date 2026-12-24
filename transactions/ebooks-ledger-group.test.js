@@ -10,7 +10,7 @@ var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=93') >= 0);
+assert.ok(html.indexOf('app.js?v=94') >= 0);
 assert.ok(html.indexOf('app.css?v=82') >= 0);
 assert.ok(app.indexOf('function ebLedgerItems') >= 0);
 assert.ok(app.indexOf('function ebTxnCard') >= 0);
@@ -45,7 +45,7 @@ var box = {
       categories: [
         { id: 'C1', name: 'Commission Income' },
         { id: 'C2', name: 'Compliance Fee' },
-        { id: 'C3', name: 'Agent Commission Payouts' },
+        { id: 'C3', name: 'Agent Commission' },
         { id: 'C4', name: 'Advertising & Marketing' }
       ],
       txns: [{ id: 'Tmary', title: '17455 Marygold Ave, Bloomington' }],
@@ -97,7 +97,8 @@ assert.ok(card.indexOf('Lilia Amador') >= 0);
 assert.ok(card.indexOf('ebgrp-kind">Agent<') >= 0);
 assert.ok(card.indexOf('Commission Income') >= 0);
 assert.ok(card.indexOf('Compliance Fee') >= 0);
-assert.ok(card.indexOf('Agent Commission Payouts') >= 0);
+assert.ok(card.indexOf('Agent Commission') >= 0);
+assert.ok(card.indexOf('Agent Commission Payouts') < 0);
 assert.ok(card.indexOf('+$5,000.00') >= 0);
 assert.ok(card.indexOf('+$350.00') >= 0);
 assert.ok(card.indexOf('−$4,750.00') >= 0);

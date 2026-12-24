@@ -27,6 +27,10 @@ assert.ok(books.indexOf('ebBackfillCdaIncome_') >= 0);
 assert.ok(books.indexOf('ebCdaGrossCommission_') >= 0);
 assert.ok(books.indexOf("'Compliance Fee'") >= 0);
 assert.ok(books.indexOf('ebAdminFeeCat_') >= 0);
+assert.ok(books.indexOf("expense: ['Agent Commission', 'Referral Fees Paid'") >= 0);
+assert.ok(books.indexOf("c.name === 'Agent Commission' || c.name === 'Agent Commission Payouts'") >= 0);
+assert.ok(books.indexOf("name === 'Agent Commission' && rows.some(ebIsAgentPayCat_)") >= 0);
+assert.ok(books.indexOf('ebAgentPayCat_(cats)') >= 0);
 
 function call(body) {
   return mock.call(body).then(function (r) {
@@ -92,7 +96,8 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(expense.amount, agentAmt);
     assert.strictEqual(expense.payeeId, 'U2');
     assert.strictEqual(expense.date, '2026-12-18');
-    assert.strictEqual(book.categories.filter(function (c) { return c.id === expense.categoryId; })[0].name, 'Agent Commission Payouts');
+    assert.strictEqual(book.categories.filter(function (c) { return c.id === expense.categoryId; })[0].name, 'Agent Commission');
+    assert.strictEqual(book.categories.filter(function (c) { return c.type === 'expense' && (c.name === 'Agent Commission' || c.name === 'Agent Commission Payouts'); }).length, 1);
     assert.strictEqual(sum(list, 'income'), M.round2(250 + agentAmt + 350));
     assert.strictEqual(sum(list, 'expense'), agentAmt);
     assert.strictEqual(M.round2(sum(list, 'income') - sum(list, 'expense')), 600);
@@ -168,6 +173,36 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     return call({ action: 'ebLoad', token: token });
   }).then(function (repeat) {
     assert.strictEqual(rows(repeat.entries, txnId).filter(function (e) { return e.type === 'income'; }).length, 2);
-    console.log('cda income on close checks passed');
+    var window2 = {};
+    var context2 = { window: window2, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout };
+    vm.createContext(context2);
+    vm.runInContext(fs.readFileSync(__dirname + '/cda-math.js', 'utf8'), context2);
+    vm.runInContext(mockSrc, context2);
+    var mock2 = context2.window.TC_MOCK;
+    var pay = context2.window.TC_MOCK_EBD.cats.filter(function (c) { return c.name === 'Agent Commission'; })[0];
+    assert.ok(pay);
+    pay.name = 'Agent Commission Payouts';
+    function call2(body) {
+      return mock2.call(body).then(function (r) {
+        if (!r.ok) { var e = new Error(r.error); e.code = r.code; throw e; }
+        return r.data;
+      });
+    }
+    return call2({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(function (admin) {
+      return call2({ action: 'ebCdaDecide', token: admin.token, ids: ['CPsampleA'], decision: 'approve' }).then(function () {
+        return call2({ action: 'ebLoad', token: admin.token });
+      }).then(function (book) {
+        var posted = book.entries.filter(function (e) { return e.importKey && e.importKey.indexOf(':agent:U2') >= 0 && e.payeeId === 'U2' && e.amount === 2560; })[0];
+        assert.ok(posted, 'legacy Agent Commission Payouts category still receives the payout');
+        assert.strictEqual(book.categories.filter(function (c) { return c.id === posted.categoryId; })[0].name, 'Agent Commission Payouts');
+        assert.strictEqual(book.categories.filter(function (c) { return c.type === 'expense' && (c.name === 'Agent Commission' || c.name === 'Agent Commission Payouts'); }).length, 1);
+        return call2({ action: 'eb1099', token: admin.token, year: '2026' });
+      }).then(function (y) {
+        var payee = (y.payees || []).filter(function (p) { return p.id === 'U2'; })[0];
+        assert.ok(payee);
+        assert.ok(payee.fromTxns >= 2560);
+        console.log('cda income on close checks passed');
+      });
+    });
   });
 }).catch(function (e) { console.error(e); process.exit(1); });

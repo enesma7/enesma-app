@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=48';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=49';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -698,7 +698,7 @@ function mebAddrHtml(c) {
 function mebComCard(c) {
   return '<article class="ebent ebgrp mebcom" data-txn="' + h(c.txnId) + '"><div class="ebgrp-top"><div class="ebgrp-head">' +
     mebAddrHtml(c) + (c.closedAt ? '<div class="ebgrp-date">' + h(ebDay(c.closedAt)) + '</div>' : '') +
-    '</div></div><div class="ebgrp-rows"><div class="ebgrp-row mebcom-row"><div class="ebent-cat"><span class="ebtype income">In</span><span class="ebent-cname">Commission Income</span></div>' +
+    '</div></div><div class="ebgrp-rows"><div class="ebgrp-row mebcom-row"><div class="ebent-cat"><span class="ebtype income">In</span><span class="ebent-cname">Agent Commission</span></div>' +
     '<b class="ebent-amt income">+' + ebM(c.amount) + '</b></div></div></article>';
 }
 function mebView() {
@@ -727,7 +727,7 @@ function mebRender() {
   var html = '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('agent') + '</div>' +
     '<div class="ebbar mebbar"><select id="mY" aria-label="Year">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
     '<button class="btn red" id="mAdd">+ Expense</button><button class="ub" id="mYearSum">Year Summary</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
-    '<div class="ebsum"><div><small>Commission Income</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed Files</small><b>' + com.length + '</b></div></div>' +
+    '<div class="ebsum"><div><small>Agent Commission</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed Files</small><b>' + com.length + '</b></div></div>' +
     '<h2 class="ebh2">Commission Earned</h2>' +
     (com.length ? '<div class="eblist">' + com.map(mebComCard).join('') + '</div>' : '<div class="empty">No closed transactions in ' + h(Y) + '.</div>') +
     '<h2 class="ebh2">My Expenses</h2>' +
@@ -742,9 +742,9 @@ function mebRender() {
     qs('#mYearSum').onclick = function () { mebYearSummary(Y, tin, tout, com.length); };
     qs('#mCsv').onclick = function () {
       var r = [['My E-Books tax summary', Y], [], ['Section', 'Date', 'Item', 'Category', 'Amount']];
-      com.forEach(function (c) { r.push(['Commission Income', c.closedAt, c.title, basis[c.basis], Number(c.amount).toFixed(2)]); });
+      com.forEach(function (c) { r.push(['Agent Commission', c.closedAt, c.title, basis[c.basis], Number(c.amount).toFixed(2)]); });
       ex.forEach(function (e) { r.push(['Expense', e.date, e.memo || '', e.category, (-e.amount).toFixed(2)]); });
-      r.push([]); r.push(['Total Commission Income', '', '', '', tin.toFixed(2)]); byCat.forEach(function (c) { r.push(['Expenses: ' + c.label, '', '', '', (-c.a).toFixed(2)]); }); r.push(['Total Expenses', '', '', '', (-tout).toFixed(2)]); r.push(['Net', '', '', '', (tin - tout).toFixed(2)]);
+      r.push([]); r.push(['Total Agent Commission', '', '', '', tin.toFixed(2)]); byCat.forEach(function (c) { r.push(['Expenses: ' + c.label, '', '', '', (-c.a).toFixed(2)]); }); r.push(['Total Expenses', '', '', '', (-tout).toFixed(2)]); r.push(['Net', '', '', '', (tin - tout).toFixed(2)]);
       ebCsv('my-ebooks-' + Y + '.csv', r);
     };
     qs('#mPrint').onclick = function () { ebPrint('My E-Books · Tax Summary ' + Y + ' · ' + (S.user.name || ''), mebSummaryTable(tin, tout, byCat) + (ex.length ? '<h2>Expenses</h2><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Memo</th><th class="r">Amount</th></tr></thead><tbody>' + ex.map(function (e) { return '<tr><td>' + h(fmtDate(e.date)) + '</td><td>' + h(e.category) + '</td><td>' + h(e.memo || '') + '</td><td class="r">' + ebM(-e.amount) + '</td></tr>'; }).join('') + '</tbody></table>' : '')); };
@@ -759,7 +759,7 @@ function mebRender() {
 function mebYearSummary(Y, tin, tout, closed) {
   var net = tin - tout;
   var m = modal('<h2>Year Summary ' + h(Y) + '</h2><div class="mebyear">' +
-    '<div><span>Commission Income</span><b>' + ebM(tin) + '</b></div>' +
+    '<div><span>Agent Commission</span><b>' + ebM(tin) + '</b></div>' +
     '<div><span>Total Expenses</span><b>' + ebM(tout) + '</b></div>' +
     '<div class="' + (net < 0 ? 'neg' : '') + '"><span>Net</span><b>' + ebM(net) + '</b></div>' +
     '<div><span>Closed Files</span><b>' + closed + '</b></div></div>' +
@@ -767,7 +767,7 @@ function mebYearSummary(Y, tin, tout, closed) {
   qs('#mYsClose', m).onclick = m.close;
 }
 function mebSummaryTable(tin, tout, byCat) {
-  return '<div class="ebtable"><table class="ebt mebsum"><tbody><tr><td>Commission Income</td><td class="r"><b>' + ebM(tin) + '</b></td></tr>' +
+  return '<div class="ebtable"><table class="ebt mebsum"><tbody><tr><td>Agent Commission</td><td class="r"><b>' + ebM(tin) + '</b></td></tr>' +
     byCat.map(function (c) { return '<tr><td>Expenses · ' + h(c.label) + '</td><td class="r">' + ebM(-c.a) + '</td></tr>'; }).join('') +
     '<tr><td>Total Expenses</td><td class="r"><b>' + ebM(-tout) + '</b></td></tr><tr><td><b>Net</b></td><td class="r"><b' + (tin - tout < 0 ? ' class="neg"' : '') + '>' + ebM(tin - tout) + '</b></td></tr></tbody></table></div>';
 }
@@ -949,7 +949,7 @@ function ebCatOptions(type, sel, withArchived) {
 }
 function ebPendingCat(r) {
   var mark = String((r && (r.kind || r.kinds)) || '') + ' ' + String((r && r.importKey) || '');
-  if (r && r.type === 'expense') return 'Agent Commission Payouts';
+  if (r && r.type === 'expense') return 'Agent Commission';
   if (mark.indexOf('admin_fee') >= 0) return 'Compliance Fee';
   return 'Commission Income';
 }

@@ -773,7 +773,7 @@ A.declineClose = function (b, u) {
 var EBD = { cats: [], vendors: [], agents: {}, entries: [] };
 (function () {
   var o = 0;
-  [['income', ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income']], ['expense', ['Agent Commission Payouts', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']]].forEach(function (g) {
+  [['income', ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income']], ['expense', ['Agent Commission', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']]].forEach(function (g) {
     g[1].forEach(function (n) { EBD.cats.push({ id: 'EC' + (++o), type: g[0], name: n, archived: false, ord: o }); });
   });
   EBD.vendors.push({ id: 'EV1', name: 'Bright Signs Co.', email: 'hello@brightsigns.test', phone: '', address: '10 Main St, Riverside, CA 92501', tin: '', is1099: true, archived: false });
@@ -781,12 +781,18 @@ var EBD = { cats: [], vendors: [], agents: {}, entries: [] };
   EBD.agents.U1 = { address: '', tin: '', splitPct: 90, capAmount: '', capNote: '' };
   EBD.agents.U2 = { address: '', tin: '', splitPct: 70, capAmount: '', capNote: '' };
   EBD.agents.U6gIZHfhfvzyi5I = { address: '', tin: '', splitPct: '', capAmount: '', capNote: '' };
-  var y = new Date().getFullYear(), cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  var y = new Date().getFullYear(), cat = function (n) { return ebCatByName(n).id; };
   [['expense', y + '-01-15', 450, 'Advertising & Marketing', 'vendor', 'EV1', 'Credit Card', 'Yard signs'], ['expense', y + '-02-01', 89.99, 'Software & Subscriptions', '', '', 'Credit Card', 'Transaction software'], ['expense', y + '-02-10', 320, 'MLS/Association Dues', 'vendor', 'EV2', 'ACH/Transfer', 'Quarterly dues'],
-   ['income', y + '-03-05', 1500, 'Referral Income', '', '', 'Check', 'Referral from Phoenix office'], ['expense', y + '-03-20', 12600, 'Agent Commission Payouts', 'agent', 'U2', 'ACH/Transfer', 'Sample payout'], ['expense', y + '-04-02', 275, 'Advertising & Marketing', 'vendor', 'EV1', 'Check', 'Open house signs']].forEach(function (r, i) {
+   ['income', y + '-03-05', 1500, 'Referral Income', '', '', 'Check', 'Referral from Phoenix office'], ['expense', y + '-03-20', 12600, 'Agent Commission', 'agent', 'U2', 'ACH/Transfer', 'Sample payout'], ['expense', y + '-04-02', 275, 'Advertising & Marketing', 'vendor', 'EV1', 'Check', 'Open house signs']].forEach(function (r, i) {
     EBD.entries.push({ id: 'EE' + (i + 1), type: r[0], date: r[1], amount: r[2], categoryId: cat(r[3]), payeeType: r[4], payeeId: r[5], payeeName: '', method: r[6], memo: r[7], txnId: '', source: 'manual', importKey: '', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
   });
 })();
+function ebCatByName(n) {
+  var hit = EBD.cats.filter(function (c) { return c.name === n; })[0];
+  if (!hit && (n === 'Agent Commission' || n === 'Agent Commission Payouts')) hit = EBD.cats.filter(function (c) { return c.name === 'Agent Commission' || c.name === 'Agent Commission Payouts'; })[0];
+  if (!hit && (n === 'Compliance Fee' || n === 'Admin Fee' || n === 'Transaction/Admin Fees')) hit = EBD.cats.filter(function (c) { return c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees'; })[0];
+  return hit;
+}
 function ebGate(u) { if (!u || !u.owner || u.role !== 'admin') Fail('E-Books is only available to the owner.', 'FORBIDDEN'); }
 function ebPName(e) { if (e.payeeType === 'agent') return (user(e.payeeId) || {}).name || ''; if (e.payeeType === 'vendor') return (EBD.vendors.filter(function (v) { return v.id === e.payeeId; })[0] || {}).name || ''; return e.payeeName || ''; }
 function ebEOut(e) { return { id: e.id, type: e.type, date: e.date, amount: e.amount, categoryId: e.categoryId, payeeType: e.payeeType, payeeId: e.payeeId, payeeName: ebPName(e), method: e.method, memo: e.memo, txnId: e.txnId, source: e.source, importKey: e.importKey, receiptId: e.receipt ? '1' : '', receiptName: e.receipt ? e.receipt.name : '', createdAt: e.createdAt, updatedAt: e.updatedAt }; }
@@ -900,14 +906,14 @@ function saveSplit(id, p) {
 A.setAgentSplit = function (b, u) { needAdmin(u); return saveSplit(b.userId, b); };
 A.ebImport = function (b, u) {
   ebGate(u); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
-  var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; }, added = 0, skipped = 0;
+  var cat = function (n) { return ebCatByName(n).id; }, added = 0, skipped = 0;
   (b.items || []).forEach(function (it) {
     var t = txn(it.txnId); if (!t || t.status !== 'Closed') { skipped++; return; }
     if (Object.keys(keys).some(function (k) { return k.indexOf('cda:' + t.id + ':') === 0; })) { skipped++; return; }
     var date = String(t.closedAt || now()).slice(0, 10), title = ebTitle(t);
     var add = function (key, type, c, amount, pt, pid, memo) { if (keys[key]) { skipped++; return; } var a = ebNum(amount); if (isNaN(a) || a <= 0) return; EBD.entries.push({ id: nid('EE'), type: type, date: date, amount: a, categoryId: c, payeeType: pt, payeeId: pid, payeeName: '', method: 'Escrow Disbursement', memo: memo, txnId: t.id, source: 'import', importKey: key, receipt: null, createdAt: now(), updatedAt: now(), deleted: false }); keys[key] = 1; added++; };
     if (it.gross !== undefined) add('txn:' + t.id + ':income', 'income', cat('Commission Income'), it.gross, '', '', 'Gross commission · ' + title);
-    if (it.payout !== undefined && t.agentId) add('txn:' + t.id + ':payout:' + t.agentId, 'expense', cat('Agent Commission Payouts'), it.payout, 'agent', t.agentId, 'Agent commission payout · ' + title);
+    if (it.payout !== undefined && t.agentId) add('txn:' + t.id + ':payout:' + t.agentId, 'expense', cat('Agent Commission'), it.payout, 'agent', t.agentId, 'Agent commission payout · ' + title);
   });
   return { added: added, skipped: skipped };
 };
@@ -940,10 +946,10 @@ DB.cda = {}; DB.cdaPending = [];
   ];
   var cda = { txnId: t.id, version: 1, status: 'executed', lines: lines, envelopeId: 'env-marygold', header: header, updatedAt: now() };
   DB.cda[t.id] = { cda: cda, executed: JSON.parse(JSON.stringify(cda)), versions: [{ version: 1, status: 'executed', at: now() }] };
-  var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  var cat = function (n) { return ebCatByName(n).id; };
   EBD.entries.push({ id: 'EEmaryInc', type: 'income', date: '2026-12-18', amount: 5000, categoryId: cat('Commission Income'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Gross commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':brokerage', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
   EBD.entries.push({ id: 'EEmaryFee', type: 'income', date: '2026-12-18', amount: 350, categoryId: cat('Compliance Fee'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Compliance fee · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':admin_fee', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
-  EBD.entries.push({ id: 'EEmaryPay', type: 'expense', date: '2026-12-18', amount: 4750, categoryId: cat('Agent Commission Payouts'), payeeType: 'agent', payeeId: 'U6gIZHfhfvzyi5I', payeeName: 'Lilia Amador', method: 'Escrow Disbursement', memo: 'Agent commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':agent:U6gIZHfhfvzyi5I', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  EBD.entries.push({ id: 'EEmaryPay', type: 'expense', date: '2026-12-18', amount: 4750, categoryId: cat('Agent Commission'), payeeType: 'agent', payeeId: 'U6gIZHfhfvzyi5I', payeeName: 'Lilia Amador', method: 'Escrow Disbursement', memo: 'Agent commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':agent:U6gIZHfhfvzyi5I', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
 })();
 function cdaAgentBrief() {
   return DB.users.filter(function (x) { return x.active && (x.role === 'agent' || x.role === 'admin'); }).map(function (x) { return { id: x.id, name: x.name }; });
@@ -1116,16 +1122,12 @@ function cdaGrossCommission(txnId, brokerageAmt) {
 }
 function cdaPostAmount(i) { return cdaBrokerageRow(i) ? cdaGrossCommission(i.txnId, i.amount) : i.amount; }
 function upsertCda(i, date, setDate) {
-  var cat = function (n) {
-    var hit = EBD.cats.filter(function (c) { return c.name === n; })[0];
-    if (!hit && (n === 'Compliance Fee' || n === 'Admin Fee' || n === 'Transaction/Admin Fees')) hit = EBD.cats.filter(function (c) { return c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees'; })[0];
-    return hit.id;
-  };
+  var cat = function (n) { return ebCatByName(n).id; };
   var amount = cdaPostAmount(i);
   var live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   if (i.op === 'remove') { if (live) live.deleted = true; }
   else if (live) { live.amount = amount; live.updatedAt = now(); if (setDate) live.date = date; }
-  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Compliance Fee' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission Payouts')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Compliance Fee' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
   live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   i.status = 'approved';
   i.entryId = live ? live.id : (i.entryId || '');
