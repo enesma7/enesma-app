@@ -426,14 +426,16 @@ function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
   seedApprove(j, 12, 'U2');
   var ci = itemsOf(j.id).filter(function (x) { return x.cancel && x.active; })[0]; addDoc(j, ci, 'Cancellation of Contract signed.pdf', 'U2', 'Pending');
   j.cancelRequest = { state: 'pending', requestedAt: daysAgo(0), requestedBy: 'U2', requestedByName: 'Zina (sample agent)', reason: 'Buyer could not qualify for the loan.', relist: true };
-  mkTxn('purchase', { address: '15 Blank St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-3), estCloseDate: day(21), purchasePrice: '400000', emdAmount: '5000', buyers: [P('Casey Client')], sellers: [P('Seller of record')], otherAgentName: 'Pat Lee', otherAgentBrokerage: 'Other Co', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-15', commission: '2.5', commissionType: 'percent' }, 'U4');
+  var blank = mkTxn('purchase', { address: '15 Blank St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-3), estCloseDate: day(21), purchasePrice: '400000', emdAmount: '5000', buyers: [P('Casey Client')], sellers: [P('Seller of record')], otherAgentName: 'Pat Lee', otherAgentBrokerage: 'Other Co', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-15', commission: '2.5', commissionType: 'percent' }, 'U4');
+  seedApprove(blank, 999, 'U4');
+  blank.closeRequest = { state: 'pending', closeDate: day(2), finalPrice: '400000', requestedBy: 'U4', requestedByName: 'Casey Blank', requestedAt: daysAgo(0) };
   DB.txns.forEach(function (t, k) { t.updatedAt = daysAgo(k); audit(t.id, (user(t.agentId) || {}).username, 'transaction_created'); });
 })();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -628,7 +630,16 @@ A.reviewQueue = function (b, u) {
   });
   groups.sort(function (a, c) { return String(c.newest).localeCompare(String(a.newest)); });
   var cancels = DB.txns.filter(function (t) { return t.cancelRequest && t.cancelRequest.state === 'pending'; }).map(function (t) { return { txnId: t.id, title: title(t), typeLabel: TYPE_LABELS[t.type], side: t.side, agentName: (user(t.agentId) || {}).name, request: t.cancelRequest }; });
-  return { items: items, groups: groups, cancellations: cancels };
+  var pendingTxn = {};
+  items.forEach(function (it) { pendingTxn[it.txnId] = 1; });
+  var closeRequests = DB.txns.filter(function (t) {
+    if (t.closeRequest && t.closeRequest.state === 'pending') return true;
+    if (t.status === 'Close Requested' || t.status === 'Closing Requested') return true;
+    return t.status === 'Closed' && pendingTxn[t.id];
+  }).map(function (t) {
+    return { id: t.id, txnId: t.id, title: title(t), txnTitle: title(t), typeLabel: TYPE_LABELS[t.type], side: t.side, status: t.status, agentName: (user(t.agentId) || {}).name, address: t.address, city: t.city, zip: t.zip, intake: t.intake, closeRequest: t.closeRequest || null, progress: progress(itemsOf(t.id)) };
+  });
+  return { items: items, groups: groups, cancellations: cancels, closeRequests: closeRequests };
 };
 A.reviewItem = function (b, u) {
   needAdmin(u); var i = DB.items.filter(function (x) { return x.id === b.itemId; })[0]; if (!i) Fail('Item not found.');

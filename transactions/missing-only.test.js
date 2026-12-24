@@ -7,8 +7,8 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=85') >= 0);
-assert.ok(html.indexOf('app.css?v=75') >= 0);
+assert.ok(html.indexOf('app.js?v=86') >= 0);
+assert.ok(html.indexOf('app.css?v=76') >= 0);
 assert.ok(app.indexOf('role="switch"') >= 0);
 assert.ok(app.indexOf('aria-checked') >= 0);
 assert.ok(app.indexOf('aria-label="Missing Only"') >= 0);
@@ -19,7 +19,7 @@ assert.ok(app.indexOf('localStorage.getItem(MISS_ONLY_KEY)') >= 0);
 assert.ok(app.indexOf('localStorage.setItem(MISS_ONLY_KEY') >= 0);
 assert.ok(app.indexOf('act = act.filter(checklistItemMissing)') >= 0);
 var filterAt = app.indexOf('act = act.filter(checklistItemMissing)');
-var eachAt = app.indexOf('act.forEach(function (it)', filterAt);
+var eachAt = app.indexOf('act.forEach(function (it, idx)', filterAt);
 assert.ok(filterAt > 0 && eachAt > filterAt, 'missing items are chosen before section headings are emitted');
 assert.ok(app.indexOf("p.approved + ' of ' + p.required + ' required approved") >= 0);
 assert.ok(css.indexOf('.tabs button.missw') >= 0);
@@ -55,18 +55,22 @@ function call(body) {
   });
 }
 var CATS = ['Listing Documents', 'Buyer Representation', 'Sales Documentation', 'Escrow Documentation', 'Disclosures', 'Misc', 'Reports and Invoices', 'Closing Documents'];
-function itemCat(it) {
-  if (it.misc) return 'Misc';
+function itemOwnCat(it) {
   if (it.cancel) return 'Cancellation';
+  var raw = String(it.category || '').trim();
+  if (raw && raw !== 'Misc') return raw;
+  if (it.misc) return '';
   var c = String(it.forms || '').split(' · ')[0].trim();
-  return CATS.indexOf(c) >= 0 ? c : '';
+  return CATS.indexOf(c) >= 0 && c !== 'Misc' ? c : '';
 }
 function headingsFor(items) {
-  var out = [], lastPhase = null, lastCat = null;
+  var out = [], lastPhase = null, lastCat = null, last = '';
   items.forEach(function (it) {
     var ph = it.phase;
-    if (ph !== lastPhase) { out.push('phase:' + ph); lastPhase = ph; lastCat = null; }
-    var cat = itemCat(it);
+    if (ph !== lastPhase) { out.push('phase:' + ph); lastPhase = ph; lastCat = null; last = ''; }
+    var cat = itemOwnCat(it);
+    if (it.misc || String(it.category || '').trim() === 'Misc') cat = last;
+    else if (cat) last = cat;
     if (cat && cat !== lastCat) { out.push('cat:' + cat); lastCat = cat; }
   });
   return out;

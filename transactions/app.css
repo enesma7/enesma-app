@@ -164,6 +164,12 @@ textarea{min-height:84px;resize:vertical}
 .docs{margin-top:8px;display:flex;flex-direction:column;gap:4px}
 .docs a,.docs button.dl{font-size:13px;text-align:left;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;color:var(--k)}
 .req-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-left:6px;vertical-align:middle}
+.clfoot{margin:18px 2px 10px;padding:0;font-size:13px;line-height:1.45;color:var(--soft)}
+.clfoot .req-dot{margin:0 8px 0 0}
+.clrev{padding:18px;margin:0 0 14px}
+.clrev .pills{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+.clrev .acts{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:390px){.clfoot{margin:16px 0 8px;font-size:12px;line-height:1.4}.clrev{padding:14px}.clrev .btn{width:100%;justify-content:center}}
 .pbar{position:fixed;left:0;right:0;bottom:0;z-index:15;background:var(--w);padding:12px 28px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(0,0,7,.08)}
 .pbar .in{max-width:var(--max,1120px);margin:0 auto;display:flex;align-items:center;gap:16px}
 .pbar .bar{flex:1;margin:0}.pbar b{white-space:nowrap;font-size:14px}

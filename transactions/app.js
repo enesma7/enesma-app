@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=41';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=42';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -1629,10 +1629,11 @@ function drawTab() {
     if (missingOnly) act = act.filter(checklistItemMissing);   // view only: headings below are emitted from the items that remain
     var escrow = (window.TCCdaUi && TCCdaUi.escrowHtml) ? TCCdaUi.escrowHtml() : '';
     if (!act.length && missingOnly) html = '<div class="ok miss-empty" role="status">All Required Files Approved</div>';
-    act.forEach(function (it) {
+    var cats = v15 ? checklistCats(act) : [];
+    act.forEach(function (it, idx) {
       var ph = it.cancel && lastPhase ? lastPhase : phaseLabel(it.phase);
       if (ph !== lastPhase) { if (groups++) html += '</div><div class="phsep" role="separator" aria-hidden="true"></div>'; html += '<div class="gb" style="padding:4px 0;margin-bottom:16px"><div class="phase">' + h(ph) + ' Checklist</div>'; lastPhase = ph; lastCat = null; }
-      var cat = v15 ? itemCat(it) : '', rest = v15 ? formsRest(it) : it.forms;
+      var cat = v15 ? cats[idx] : '', rest = v15 ? formsRest(it) : it.forms;
       if (v15 && cat && cat !== lastCat) { html += '<div class="cat">' + h(cat) + '</div>'; lastCat = cat; }
       var docs = docsOf(it.id), allNotes = itemNoteList(d, it), notes = allNotes.filter(function (n) { return n.kind !== 'rejection'; }).slice(-3);
       var untitled = needsMiscTitle(it);
@@ -1653,7 +1654,7 @@ function drawTab() {
         '<div class="cl-nt">' + noteHtml + '</div></div>';
     });
     if (groups) html += '</div>';
-    var foot = (!act.length && missingOnly) ? '' : '<p class="sub"><span class="req-dot"></span> Required for compliance. Agents can upload but cannot delete; only an admin can remove a document, and it stays in the archive.' + (v15 ? ' The note bubble on each item shows how many notes it has; tap it to read or add notes.' : '') + '</p>';
+    var foot = (!act.length && missingOnly) ? '' : '<p class="sub clfoot"><span class="req-dot"></span> Required for compliance · Only admins can remove uploaded documents.</p>';
     c.innerHTML = escrow + html + foot;
     if (window.TCCdaUi && TCCdaUi.wireEscrow) TCCdaUi.wireEscrow(c);
     qsa('.cdaBtn', c).forEach(function (b) { b.onclick = function () { if (window.TCCdaUi) TCCdaUi.open(b.getAttribute('data-item')); }; });
@@ -2274,17 +2275,87 @@ function loadReviewTxns(ids) {
     return map;
   });
 }
+function isCloseReviewTxn(t, pendingIds) {
+  if (!t) return false;
+  if (t.closeRequest && t.closeRequest.state === 'pending') return true;
+  var st = String(t.status || '');
+  if (st === 'Close Requested' || st === 'Closing Requested') return true;
+  if (st === 'Closed' && pendingIds && pendingIds[t.id]) return true;
+  return false;
+}
+function pendingReviewIds(queue) {
+  var ids = {};
+  ((queue && queue.items) || []).forEach(function (it) { if (it && it.txnId) ids[it.txnId] = 1; });
+  ((queue && queue.groups) || []).forEach(function (g) { if (g && g.txnId) ids[g.txnId] = 1; });
+  return ids;
+}
+function closeReviewTxn(row, map) {
+  if (!row) return null;
+  if (row.intake || row.closeRequest || row.progress) return row;
+  var id = row.txnId || row.id;
+  return (map && id && map[id]) || row;
+}
+function loadCloseReviews(queue) {
+  var pendingIds = pendingReviewIds(queue);
+  if (queue && Array.isArray(queue.closeRequests) && queue.closeRequests.length) {
+    return Promise.resolve(queue.closeRequests.map(function (r) { return closeReviewTxn(r); }).filter(function (t) {
+      return isCloseReviewTxn(t, pendingIds);
+    }));
+  }
+  return api('dashboard', { scope: 'company' }).then(function (dash) {
+    var rows = (dash && dash.transactions) || [];
+    return Promise.all(rows.map(function (row) {
+      if (!row || row.status === 'Cancelled' || row.status === 'Expired Contract') return Promise.resolve(null);
+      if (row.status === 'Closed' && !pendingIds[row.id]) return Promise.resolve(null);
+      return api('getTransaction', { id: row.id }).then(function (pack) { return pack && pack.txn; }, function (e) {
+        if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+        return null;
+      });
+    })).then(function (txns) {
+      return txns.filter(function (t) { return isCloseReviewTxn(t, pendingIds); });
+    });
+  });
+}
+function closeReviewCards(closes, map) {
+  if (!closes || !closes.length) return '';
+  return '<h2>Close Requests</h2>' + closes.map(function (row) {
+    var t = closeReviewTxn(row, map) || {};
+    var id = t.id || row.txnId || row.id;
+    var p = t.progress || row.progress || {};
+    var pending = t.closeRequest && t.closeRequest.state === 'pending';
+    var label = pending || (t.status !== 'Closed' && row.status !== 'Closed') ? 'Closing Requested' : 'Closed';
+    var src = reviewAddrSource({ txnId: id, txnTitle: t.title || row.txnTitle || row.title }, map);
+    if (t.intake || t.address) src = t;
+    return '<div class="rb card clrev"><div class="top"><div>' + reviewAddrHtml(src, 'b') +
+      '<div class="pills">' + statusPill(t.status || row.status) + '<span class="pill p-rej"><span class="rt">' + h(label) + '</span></span></div>' +
+      '<div class="note">' + h((p.approved || 0) + ' of ' + (p.required || 0) + ' required approved') + '</div></div>' +
+      '<div class="acts"><a class="btn" href="#/t/' + h(id) + '">Review Transaction</a></div></div></div>';
+  }).join('');
+}
+function sortCloseFirst(rows, closes) {
+  var pri = {};
+  (closes || []).forEach(function (t) { var id = t && (t.id || t.txnId); if (id) pri[id] = 1; });
+  return (rows || []).slice().sort(function (a, b) {
+    return (pri[b.txnId] ? 1 : 0) - (pri[a.txnId] ? 1 : 0);
+  });
+}
 function reviewView() {
   loading('review');
   var my = NAVSEQ;
   api('reviewQueue').then(function (d) {
     if (my !== NAVSEQ) return;
-    S.badges.review = d.items.length + d.cancellations.length;
+    return loadCloseReviews(d).then(function (closes) {
+    if (my !== NAVSEQ) return;
+    S.badges.review = d.items.length + d.cancellations.length + closes.length;
     var ids = (S.batchReview && d.groups) ? reviewIds(d.groups, d.cancellations) : reviewIds(d.items, d.cancellations);
+    closes.forEach(function (t) { if (t && (t.id || t.txnId) && ids.indexOf(t.id || t.txnId) < 0) ids.push(t.id || t.txnId); });
     return loadReviewTxns(ids).then(function (map) {
     if (my !== NAVSEQ) return;
-    if (S.batchReview && d.groups) return batchQueue(d, map);
+    closes.forEach(function (t) { if (t && t.id) map[t.id] = t; });
+    if (S.batchReview && d.groups) return batchQueue(d, map, closes);
+    d.items = sortCloseFirst(d.items, closes);
     var inner = '<h1>Review</h1><p class="sub">Admin only. Approve each submitted checklist item, or reject it with a note that goes back to the agent.</p>' +
+      closeReviewCards(closes, map) +
       cancelCards(d.cancellations, map) +
       '<h2>Checklist Items Waiting (' + d.items.length + ')</h2>' +
       (d.items.length ? '<div class="gb" style="padding:4px 0">' + d.items.map(function (it) {
@@ -2313,6 +2384,7 @@ function reviewView() {
       });
     });
     });
+    });
   }).catch(function (e) { if (my !== NAVSEQ) return; failView('review', e); });
 }
 
@@ -2339,11 +2411,13 @@ function wireCancelCards() {
     };
   });
 }
-function batchQueue(d, map) {
+function batchQueue(d, map, closes) {
+  var groups = sortCloseFirst(d.groups, closes);
   var inner = '<h1>Review</h1><p class="sub">Admin only. New uploads are grouped by transaction. Open one to review everything waiting on it, then submit once. The agent and TC get one email with all your decisions.</p>' +
+    closeReviewCards(closes, map) +
     cancelCards(d.cancellations, map) +
-    '<h2>Transactions Waiting (' + d.groups.length + ')</h2>' +
-    (d.groups.length ? '<div class="gb" style="padding:4px 0">' + d.groups.map(function (g) {
+    '<h2>Transactions Waiting (' + groups.length + ')</h2>' +
+    (groups.length ? '<div class="gb" style="padding:4px 0">' + groups.map(function (g) {
       var dr = S.reviewDraft[g.txnId] || {}, drafted = Object.keys(dr).filter(function (k) { return dr[k] && dr[k].decision; }).length;
       return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit;align-items:flex-start"><div class="n">' + reviewAddrHtml(reviewAddrSource(g, map), 'b') + '<small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
         '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
@@ -3331,10 +3405,42 @@ var CL_CATS = ['Listing Documents', 'Buyer Representation', 'Sales Documentation
 function isLeader() { return !!(S.v150 && S.user && S.user.team && S.user.team.leader); }
 function canGoals() { return !!(S.v150 && S.user && !isTC() && (isAdmin() || rolesOf(S.user).indexOf('agent') >= 0)); }
 function canDelNotes() { return !!(S.v150 && isAdmin()); }
-function itemCat(it) {
-  if (it.category) return it.category;
-  if (it.misc) return 'Misc'; if (it.cancel) return 'Cancellation';
-  var c = String(it.forms || '').split(' · ')[0].trim(); return CL_CATS.indexOf(c) >= 0 ? c : '';
+function itemOwnCat(it) {
+  if (!it) return '';
+  if (it.cancel) return 'Cancellation';
+  var raw = String(it.category || '').trim();
+  if (raw && raw !== 'Misc') return raw;
+  if (it.misc) return '';
+  var c = String(it.forms || '').split(' · ')[0].trim();
+  return CL_CATS.indexOf(c) >= 0 && c !== 'Misc' ? c : '';
+}
+function itemCat(it, parentCat) {
+  var own = itemOwnCat(it);
+  if (it && !it.cancel && (it.misc || String(it.category || '').trim() === 'Misc')) return own || parentCat || '';
+  return own;
+}
+function checklistCats(items) {
+  var list = items || [], out = [], lastPhase = null, last = '', i, next, ph;
+  for (i = 0; i < list.length; i++) {
+    var it = list[i];
+    ph = it.cancel && lastPhase ? lastPhase : String(it.phase || '');
+    if (ph !== lastPhase) { lastPhase = ph; last = ''; }
+    if (it.cancel) { out[i] = 'Cancellation'; continue; }
+    var own = itemOwnCat(it);
+    if (it.misc || String(it.category || '').trim() === 'Misc') out[i] = last;
+    else { out[i] = own; if (own) last = own; }
+  }
+  next = ''; lastPhase = null;
+  for (i = list.length - 1; i >= 0; i--) {
+    var it2 = list[i];
+    if (it2.cancel) { next = ''; continue; }
+    ph = String(it2.phase || '');
+    if (lastPhase !== null && ph !== lastPhase) next = '';
+    lastPhase = ph;
+    if (out[i]) next = out[i];
+    else if (it2.misc || String(it2.category || '').trim() === 'Misc') out[i] = next;
+  }
+  return out;
 }
 function formsRest(it) {   // the forms text minus the category (now a subtitle) and the misc hint
   if (it.misc) return '';
