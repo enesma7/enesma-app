@@ -8,7 +8,7 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=86') >= 0);
+assert.ok(html.indexOf('app.js?v=87') >= 0);
 assert.ok(app.indexOf('function loadCloseReviews') >= 0);
 assert.ok(app.indexOf('function closeReviewCards') >= 0);
 assert.ok(app.indexOf('>Review Transaction<') >= 0);

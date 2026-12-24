@@ -10,12 +10,12 @@ var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 var gs = fs.readFileSync(__dirname + '/checklists-backend/Checklists.gs', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=86') >= 0);
+assert.ok(html.indexOf('app.js?v=87') >= 0);
 assert.ok(app.indexOf('Admin note:') < 0);
 assert.ok(app.indexOf('Add Note &amp; Resubmit') < 0);
 assert.ok(app.indexOf('Rejection Note') >= 0);
 assert.ok(app.indexOf('function itemNoteList') >= 0);
-assert.ok(html.indexOf('app.css?v=76') >= 0);
+assert.ok(html.indexOf('app.css?v=77') >= 0);
 assert.ok(css.indexOf('.clrow .n b{display:flex;flex-wrap:nowrap;align-items:center;min-width:0;min-height:18px;font-size:12px;line-height:1.25}') >= 0);
 assert.ok(app.indexOf('class="ttl-txt"') >= 0);
 assert.ok(css.indexOf('.phase{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.25;padding:16px 18px 8px;color:var(--k)}') >= 0);

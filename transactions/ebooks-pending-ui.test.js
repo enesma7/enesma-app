@@ -18,12 +18,51 @@ assert.ok(app.indexOf('>Pending</span>') >= 0);
 assert.ok(app.indexOf("e.key === 'Escape'") >= 0);
 assert.ok(app.indexOf('does not add it to income') >= 0);
 assert.ok(app.indexOf('actual escrow closing date') >= 0);
-assert.ok(app.indexOf('Checklist compliance review is separate') >= 0 || app.indexOf('Compliance review stays separate') >= 0);
+assert.ok(app.indexOf('Compliance review stays separate') >= 0);
 assert.ok(css.indexOf('.ebred{') >= 0);
+assert.ok(css.indexOf('.ebpend{') >= 0);
+assert.ok(css.indexOf('.ebrev{') >= 0);
+assert.ok(css.indexOf('rgba(154,0,7,.06)') < 0);
+assert.ok(css.indexOf('.ebpendrow') < 0);
 var ledger = app.slice(app.indexOf('function ebLedger'), app.indexOf('function ebRangeLabel'));
 assert.ok(ledger.indexOf("if (e.type === 'income') tin += e.amount") >= 0);
 assert.ok(ledger.indexOf('tin += r.amount') < 0);
 assert.ok(ledger.indexOf('tin += waiting') < 0);
+assert.ok(ledger.indexOf('Each closed, archived file is one batch') < 0);
+assert.ok(ledger.indexOf('class="ebpend"') >= 0);
+assert.ok(ledger.indexOf('class="ebrev"') >= 0);
+assert.ok(ledger.indexOf('ebpend-meta">CDA<') >= 0);
+assert.ok(ledger.indexOf('ebpend-meta">Signed CDA<') < 0);
+var pendCard = ledger.slice(ledger.indexOf('class="ebpends"'), ledger.indexOf('html += rows.length'));
+assert.ok(pendCard.indexOf('data-l="Source"') < 0);
+assert.ok(pendCard.indexOf('Version ') < 0);
+assert.ok(pendCard.indexOf(' lines') < 0);
+assert.ok(pendCard.indexOf('ebpend-title') >= 0);
+assert.ok(pendCard.indexOf('ebpendrow') < 0);
+assert.ok(pendCard.indexOf('class="ebred"') < 0);
+assert.ok(pendCard.indexOf('aria-hidden="true">!</span>') < 0);
+assert.ok(app.indexOf('function ebPendTitle') >= 0);
+assert.ok(app.indexOf('function ebLoadPendTxns') >= 0);
+assert.ok(app.indexOf("api('getTransaction', { id: id })") >= 0);
+assert.ok(ledger.indexOf('ebPendTitle(b)') >= 0);
+assert.ok(app.indexOf('addrLines(t)') >= 0);
+
+function grab(name) {
+  var start = app.indexOf('function ' + name + '(');
+  assert.ok(start >= 0, name);
+  var i = app.indexOf('{', start), depth = 0, j;
+  for (j = i; j < app.length; j++) {
+    if (app[j] === '{') depth++;
+    else if (app[j] === '}') { depth--; if (!depth) return app.slice(start, j + 1); }
+  }
+  throw new Error('unclosed ' + name);
+}
+var addrBox = {};
+vm.createContext(addrBox);
+vm.runInContext(grab('addrLines') + '\n' + grab('ebFullAddr') + '\nthis.addrLines=addrLines;this.ebFullAddr=ebFullAddr;', addrBox);
+assert.strictEqual(addrBox.ebFullAddr({ intake: { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316' } }), '17455 Marygold Ave #74, Bloomington, CA 92316');
+assert.strictEqual(addrBox.ebFullAddr({ address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507', intake: { address: '3021 Mission Inn Ave', city: 'Riverside', zip: '92507' } }), '3021 Mission Inn Ave, Riverside, CA 92507');
+assert.strictEqual(addrBox.ebFullAddr({ title: '3021 Mission Inn Ave, Riverside' }, '3021 Mission Inn Ave, Riverside'), '3021 Mission Inn Ave, Riverside, CA');
 
 function call(body) {
   return mock.call(body).then(function (r) {
