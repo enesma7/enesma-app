@@ -11,7 +11,7 @@
  */
 var EB_ACTIONS = {};
 var EB_DEFAULT_CATS_ = {
-  income: ['Commission Income', 'Referral Income', 'Transaction/Admin Fees', 'Other Income'],
+  income: ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income'],
   expense: ['Agent Commission Payouts', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']
 };
 var EB_METHODS_ = ['Check', 'ACH/Transfer', 'Wire', 'Credit Card', 'Debit Card', 'Cash', 'Zelle', 'Escrow Disbursement', 'Other'];
@@ -52,12 +52,24 @@ function ebDecTin_(id, enc) {
 }
 function ebFmtTin_(d) { return d ? (d.slice(0, 3) + '-' + d.slice(3, 5) + '-' + d.slice(5)) : ''; }
 
+function ebIsAdminFeeCat_(c) {
+  return c && c.type === 'income' && (c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees');
+}
+function ebAdminFeeCat_(cats) {
+  return (cats || []).filter(function (c) { return c.type === 'income' && c.name === 'Compliance Fee'; })[0]
+    || (cats || []).filter(function (c) { return c.type === 'income' && c.name === 'Admin Fee'; })[0]
+    || (cats || []).filter(function (c) { return c.type === 'income' && c.name === 'Transaction/Admin Fees'; })[0];
+}
 function ebEnsureCats_() {
   var rows = all_('EB_Categories');
   if (rows.length) return rows;
   var ord = 0, ts = nowIso_();
   ['income', 'expense'].forEach(function (type) {
-    EB_DEFAULT_CATS_[type].forEach(function (name) { insert_('EB_Categories', { id: newId_('EC'), type: type, name: name, archived: '', ord: String(ord++), createdAt: ts, updatedAt: ts }); });
+    EB_DEFAULT_CATS_[type].forEach(function (name) {
+      if (type === 'income' && name === 'Compliance Fee' && rows.some(ebIsAdminFeeCat_)) return;
+      insert_('EB_Categories', { id: newId_('EC'), type: type, name: name, archived: '', ord: String(ord++), createdAt: ts, updatedAt: ts });
+      rows.push({ type: type, name: name });
+    });
   });
   return all_('EB_Categories');
 }
@@ -222,7 +234,7 @@ EB_ACTIONS.ebImport = function (ctx) {
   audit_('ebooks_import', '', '', { added: added, skipped: skipped });
   return { added: added, skipped: skipped };
 };
-/* ---- CDA approval. Agent payout, gross Commission Income, and the admin fee all use the actual close date. ---- */
+/* ---- CDA approval. Agent payout, gross Commission Income, and the compliance fee all use the actual close date. ---- */
 function ebActualCloseDate_(t) {
   if (!t || t.status !== 'Closed') return '';
   var d = String(t.closedAt || '').slice(0, 10);
@@ -264,9 +276,9 @@ function ebPostCda_(ctx, p, date, cats, ts, setDate) {
   var pay = cats.filter(function (c) { return c.type === 'expense' && c.name === 'Agent Commission Payouts'; })[0] || cats.filter(function (c) { return c.type === 'expense'; })[0];
   var t = get_('Transactions', p.txnId), title = t ? ebTxnTitle_(t) : p.txnId;
   var adminFee = String(p.importKey || '').slice(-10) === ':admin_fee' || String(p.kinds || '').indexOf('admin_fee') >= 0;
-  var feeCat = cats.filter(function (c) { return c.type === 'income' && c.name === 'Transaction/Admin Fees'; })[0] || inc;
+  var feeCat = ebAdminFeeCat_(cats) || inc;
   var amount = ebCdaPostAmount_(p);
-  var memo = (adminFee ? 'Admin fee' : (ebCdaIncome_(p) ? 'Gross commission earned' : 'Agent commission (' + p.kinds + ')')) + ' · CDA v' + p.version + ' · ' + title;
+  var memo = (adminFee ? 'Compliance fee' : (ebCdaIncome_(p) ? 'Gross commission earned' : 'Agent commission (' + p.kinds + ')')) + ' · CDA v' + p.version + ' · ' + title;
   var ex = p.replacesEntryId ? get_('EB_Entries', p.replacesEntryId) : null;
   if (!ex || ex.deleted === '1') ex = ebLiveEntries_().filter(function (e) { return e.importKey === p.importKey; })[0] || null;
   var entryId = '';
@@ -300,7 +312,7 @@ EB_ACTIONS.ebCdaPending = function (ctx) {
   var txns = {}; all_('Transactions').forEach(function (t) { txns[t.id] = t; });
   return { pending: all_('CDA_Pending').filter(function (p) { return p.status === 'pending' && (typeof booksReady_ !== 'function' || booksReady_(txns[p.txnId])); }).map(function (p) { return ebCdaPendingOut_(p, null, txns); }) };
 };
-/** Approve pending CDA rows. Agent payouts, gross Commission Income, and the admin fee use the file's actual closing date. */
+/** Approve pending CDA rows. Agent payouts, gross Commission Income, and the compliance fee use the file's actual closing date. */
 EB_ACTIONS.ebCdaDecide = function (ctx) {
   ebOwner_(ctx); var cats = ebEnsureCats_(), ts = nowIso_(), b = ctx.body, ok = 0, rej = 0, awaiting = 0, missing = 0;
   var approve = b.decision === 'approve'; if (!approve && b.decision !== 'reject') fail_('Pick approve or reject.', 'BAD_REQUEST');

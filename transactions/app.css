@@ -561,10 +561,29 @@ h1.taddr{margin-bottom:2px}
 .ebico-btn{width:40px;height:40px;min-width:40px;min-height:40px;padding:0;border-radius:10px;border:2px solid transparent;background:linear-gradient(#FBFBFB,#FBFBFB) padding-box,linear-gradient(135deg,#EAD59E,#D5BE87) border-box;color:#000007;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .ebico-btn:focus-visible{outline:2px solid #000007;outline-offset:2px}
 .ebico-btn svg{display:block}
+.ebgrp{padding-bottom:8px}
+.ebgrp-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ebgrp-head{min-width:0;flex:1}
+.ebgrp-addr{display:flex;flex-direction:column;gap:1px;font-size:17px;line-height:1.3;font-weight:700;color:#000007;text-decoration:none;overflow-wrap:anywhere;white-space:normal}
+.ebgrp-addr .ebaddr1,.ebgrp-addr .ebaddr2{font-weight:700;color:#000007}
+.ebgrp-date{margin-top:6px;font-size:13px;line-height:1.4;color:var(--soft)}
+.ebgrp-rows{margin-top:14px}
+.ebgrp-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who amt" "cat acts";gap:8px 10px;align-items:center;padding:12px 0;border-top:1px solid rgba(0,0,7,.08)}
+.ebgrp-who{grid-area:who;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.ebgrp-payee{font-size:15px;line-height:1.3;font-weight:700;color:#000007;overflow-wrap:anywhere}
+.ebgrp-kind{font-size:13px;font-weight:600;color:var(--soft)}
+.ebgrp-row .ebent-amt{grid-area:amt;font-size:16px;justify-self:end}
+.ebgrp-row .ebent-cat{grid-area:cat;margin-top:0;min-width:0}
+.ebgrp-row .ebent-acts{grid-area:acts;margin-top:0;justify-self:end}
+.ebgrp-row .ebico-btn{width:36px;height:36px;min-width:36px;min-height:36px;border-radius:9px}
 @media(min-width:761px){
   .ebent{padding:20px 22px 16px}
   .ebent-payee{font-size:18px}
   .ebent-amt{font-size:22px}
+  .ebgrp-addr{font-size:18px}
+  .ebgrp-payee{font-size:16px}
+  .ebgrp-row .ebent-amt{font-size:18px}
+  .ebgrp-row .ebico-btn{width:40px;height:40px;min-width:40px;min-height:40px;border-radius:10px}
 }
 .modal .ebkv{margin:0 0 12px}.modal .ebkv div{display:grid;grid-template-columns:9.5em 1fr;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.modal .ebkv dt,.modal .ebkv dd{margin:0}.modal .ebkv dt{font-weight:700}
 @media(max-width:760px){.modal .ebkv div{grid-template-columns:1fr}}

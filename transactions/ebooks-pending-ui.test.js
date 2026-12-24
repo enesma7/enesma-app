@@ -24,7 +24,7 @@ assert.ok(app.indexOf('Expense · Agent Commission') >= 0);
 assert.ok(app.indexOf('Expense · Agent commission') < 0);
 assert.ok(app.indexOf('function ebPendingCat') >= 0);
 assert.ok(app.indexOf("return 'Commission Income'") >= 0);
-assert.ok(app.indexOf("return 'Admin Fee'") >= 0);
+assert.ok(app.indexOf("return 'Compliance Fee'") >= 0);
 assert.ok(app.indexOf("return 'Agent Commission Payouts'") >= 0);
 assert.ok(css.indexOf('.ebred{') >= 0);
 assert.ok(css.indexOf('.ebpend{') >= 0);

@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=47';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=48';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -860,7 +860,9 @@ function ebPendAddrHtml(t) {
 }
 function ebLoadPendTxns() {
   var ids = [];
-  (EB.cdaPending || []).forEach(function (r) { if (r.txnId && ids.indexOf(r.txnId) < 0) ids.push(r.txnId); });
+  function add(id) { if (id && ids.indexOf(id) < 0) ids.push(id); }
+  (EB.cdaPending || []).forEach(function (r) { add(r.txnId); });
+  ((EB.data && EB.data.entries) || []).forEach(function (e) { add(e.txnId); });
   if (!ids.length) { EB.txns = {}; return Promise.resolve(EB.txns); }
   return Promise.all(ids.map(function (id) {
     return api('getTransaction', { id: id }).then(function (pack) { return { id: id, txn: pack && pack.txn }; }, function (e) {
@@ -911,7 +913,7 @@ function ebCatOptions(type, sel, withArchived) {
 function ebPendingCat(r) {
   var mark = String((r && (r.kind || r.kinds)) || '') + ' ' + String((r && r.importKey) || '');
   if (r && r.type === 'expense') return 'Agent Commission Payouts';
-  if (mark.indexOf('admin_fee') >= 0) return 'Admin Fee';
+  if (mark.indexOf('admin_fee') >= 0) return 'Compliance Fee';
   return 'Commission Income';
 }
 function ebPendingVisible() {
@@ -988,16 +990,70 @@ function ebIco(kind) {
   if (kind === 'del') return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M9 7V5h6v2M8 7l.8 13h6.4L16 7"/></svg>';
   return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 4h6l4 4v12H8zM14 4v4h4"/></svg>';
 }
+function ebPayeeKind(e) {
+  return e && e.payeeType === 'agent' ? 'Agent' : (e && e.payeeType === 'vendor' ? 'Vendor' : '');
+}
+function ebSignedAmt(amount, expense) {
+  return '<b class="ebent-amt ' + (expense ? 'expense' : 'income') + '">' + (expense ? '−' : '+') + ebM(Math.abs(Number(amount) || 0)) + '</b>';
+}
+function ebEntryActs(e) {
+  return '<div class="ebent-acts">' + (e.receiptId ? '<button type="button" class="ebico-btn ebRc" title="View Receipt" aria-label="View Receipt">' + ebIco('rc') + '</button>' : '') +
+    '<button type="button" class="ebico-btn ebEd" title="Edit Entry" aria-label="Edit Entry">' + ebIco('edit') + '</button>' +
+    '<button type="button" class="ebico-btn ebDel" title="Delete Entry" aria-label="Delete Entry">' + ebIco('del') + '</button></div>';
+}
 function ebEntryCard(e) {
-  var t = ebTxn(e.txnId), c = ebCat(e.categoryId), kind = e.payeeType === 'agent' ? 'Agent' : (e.payeeType === 'vendor' ? 'Vendor' : '');
+  var t = ebTxn(e.txnId), c = ebCat(e.categoryId), kind = ebPayeeKind(e);
   var meta = [kind, ebDay(e.date)].filter(Boolean).join(' · ');
   var addr = ebEntryAddrLines(e, t);
-  return '<article class="ebent" data-id="' + h(e.id) + '"><div class="ebent-top"><b class="ebent-payee">' + h(e.payeeName || '—') + '</b><b class="ebent-amt ' + e.type + '">' + (e.type === 'expense' ? '−' : '+') + ebM(e.amount) + '</b></div>' +
+  return '<article class="ebent" data-id="' + h(e.id) + '"><div class="ebent-top"><b class="ebent-payee">' + h(e.payeeName || '—') + '</b>' + ebSignedAmt(e.amount, e.type === 'expense') + '</div>' +
     '<div class="ebent-cat"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span><span class="ebent-cname">' + h(c.name) + '</span>' + (e.source === 'import' ? '<small class="ebimp">Imported</small>' : '') + '</div>' +
     (meta ? '<div class="ebent-meta">' + h(meta) + '</div>' : '') + ebAddrHtml(addr, t && t.id) +
-    '<div class="ebent-acts">' + (e.receiptId ? '<button type="button" class="ebico-btn ebRc" title="View Receipt" aria-label="View Receipt">' + ebIco('rc') + '</button>' : '') +
-    '<button type="button" class="ebico-btn ebEd" title="Edit Entry" aria-label="Edit Entry">' + ebIco('edit') + '</button>' +
-    '<button type="button" class="ebico-btn ebDel" title="Delete Entry" aria-label="Delete Entry">' + ebIco('del') + '</button></div></article>';
+    ebEntryActs(e) + '</article>';
+}
+function ebGroupNet(rows) {
+  var n = 0;
+  (rows || []).forEach(function (e) { n += e.type === 'expense' ? -(Number(e.amount) || 0) : (Number(e.amount) || 0); });
+  return Math.round(n * 100) / 100;
+}
+function ebGroupDate(rows) {
+  var best = '';
+  (rows || []).forEach(function (e) { if (e && e.date && String(e.date) > best) best = String(e.date); });
+  return best;
+}
+function ebLedgerItems(rows) {
+  var out = [], seen = {}, i, e, id, pack;
+  rows = rows || [];
+  for (i = 0; i < rows.length; i++) {
+    e = rows[i];
+    id = String(e.txnId || '');
+    if (!id) { out.push({ single: e }); continue; }
+    if (seen[id]) { seen[id].rows.push(e); continue; }
+    pack = { txnId: id, rows: [e] };
+    seen[id] = pack;
+    out.push(pack);
+  }
+  return out;
+}
+function ebGroupAddrHtml(txnId) {
+  var t = ebPendTxn({ txnId: txnId }), inner = ebPendAddrHtml(t);
+  return txnId ? '<a class="ebgrp-addr" href="#/t/' + h(txnId) + '">' + inner + '</a>' : '<div class="ebgrp-addr">' + inner + '</div>';
+}
+function ebGroupRow(e) {
+  var c = ebCat(e.categoryId), kind = ebPayeeKind(e);
+  return '<div class="ebgrp-row" data-id="' + h(e.id) + '"><div class="ebgrp-who"><b class="ebgrp-payee">' + h(e.payeeName || '—') + '</b>' +
+    (kind ? '<small class="ebgrp-kind">' + h(kind) + '</small>' : '') + '</div>' +
+    ebSignedAmt(e.amount, e.type === 'expense') +
+    '<div class="ebent-cat"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span><span class="ebent-cname">' + h(c.name) + '</span>' + (e.source === 'import' ? '<small class="ebimp">Imported</small>' : '') + '</div>' +
+    ebEntryActs(e) + '</div>';
+}
+function ebTxnCard(group) {
+  var rows = group.rows || [], net = ebGroupNet(rows), date = ebDay(ebGroupDate(rows));
+  return '<article class="ebent ebgrp" data-txn="' + h(group.txnId) + '"><div class="ebgrp-top"><div class="ebgrp-head">' +
+    ebGroupAddrHtml(group.txnId) + (date ? '<div class="ebgrp-date">' + h(date) + '</div>' : '') + '</div>' +
+    ebSignedAmt(net, net < 0) + '</div><div class="ebgrp-rows">' + rows.map(ebGroupRow).join('') + '</div></article>';
+}
+function ebLedgerCard(item) {
+  return item.single ? ebEntryCard(item.single) : ebTxnCard(item);
 }
 function ebLedger() {
   var f = EB.f, rows = ebFiltered(), tin = 0, tout = 0, waiting = ebPendingVisible();
@@ -1014,7 +1070,7 @@ function ebLedger() {
     var title = ebPendTitle(b);
     return '<article class="ebpend" data-cda="' + h(b.txnId) + '"><div class="ebpend-top"><span class="ebflag">Pending</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(ebPendTxn(b)) + '</h2><p class="ebpend-meta">CDA</p><div class="ebpend-amts"><div><small>In</small><b>' + ebM(inn) + '</b></div><div><small>Out</small><b>' + ebM(out) + '</b></div></div><button type="button" class="ebrev" aria-label="Review Pending CDA Amount for ' + h(title) + '">Review</button></article>';
   }).join('') + '</div>';
-  html += rows.length ? '<div class="eblist">' + rows.map(ebEntryCard).join('') + '</div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
+  html += rows.length ? '<div class="eblist">' + ebLedgerItems(rows).map(ebLedgerCard).join('') + '</div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
   return { html: html, wire: function () {
     var set = function (k, v) { EB.f[k] = v; if (k === 'type') EB.f.cat = ''; page.keepScroll = true; ebRender(); };
     qs('#fFrom').onchange = function () { set('from', this.value); }; qs('#fTo').onchange = function () { set('to', this.value); };
@@ -1023,11 +1079,11 @@ function ebLedger() {
     qs('#ebAddIn').onclick = function () { ebEntryModal(null, 'income'); }; qs('#ebAddEx').onclick = function () { ebEntryModal(null, 'expense'); };
     qs('#ebCsvL').onclick = function () { ebCsv('e-books-ledger.csv', [['Date', 'Type', 'Category', 'Payee', 'Payee type', 'Method', 'Memo', 'Transaction', 'Amount', 'Receipt']].concat(rows.map(function (e) { var t = ebTxn(e.txnId); return [e.date, e.type, ebCat(e.categoryId).name, e.payeeName, e.payeeType, e.method, e.memo, t ? t.title : '', (e.type === 'expense' ? -e.amount : e.amount).toFixed(2), e.receiptName || '']; }))); };
     qs('#ebPrintL').onclick = function () { ebPrint('Ledger' + ebRangeLabel(f.from, f.to), '<table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th>Memo</th><th class="r">Amount</th></tr></thead><tbody>' + rows.map(function (e) { return '<tr><td>' + h(fmtDate(e.date)) + '</td><td>' + h(ebCat(e.categoryId).name) + '</td><td>' + h(e.payeeName) + '</td><td>' + h(e.memo) + '</td><td class="r">' + (e.type === 'expense' ? '−' : '') + ebM(e.amount) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td colspan="4">Income ' + ebM(tin) + ' · Expenses ' + ebM(tout) + '</td><td class="r"><b>' + ebM(tin - tout) + '</b></td></tr></tfoot></table>'); };
-    qsa('.ebent[data-id]').forEach(function (card) {
+    qsa('.eblist [data-id]').forEach(function (card) {
       var id = card.getAttribute('data-id'), e = EB.data.entries.filter(function (x) { return x.id === id; })[0];
       var ed = qs('.ebEd', card), dl = qs('.ebDel', card), rc = qs('.ebRc', card);
-      ed.onclick = function () { ebEntryModal(e); };
-      dl.onclick = function () { ebDeleteEntry(e); };
+      if (ed) ed.onclick = function () { ebEntryModal(e); };
+      if (dl) dl.onclick = function () { ebDeleteEntry(e); };
       if (rc) rc.onclick = function () { ebOpenReceipt(e); };
     });
     qsa('.ebpend[data-cda] .ebrev').forEach(function (b) {

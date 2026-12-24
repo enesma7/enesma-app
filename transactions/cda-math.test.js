@@ -16,7 +16,7 @@ assert.ok(uiSrc.indexOf('No split is saved') < 0);
 assert.ok(uiSrc.indexOf('Standard per-transaction admin fee') < 0);
 assert.ok(uiSrc.indexOf('M.adminFeeNote(l.note)') >= 0, 'admin fee mail-to uses the office-address note');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
-assert.ok(html.indexOf('cda-math.js?v=14') >= 0);
+assert.ok(html.indexOf('cda-math.js?v=15') >= 0);
 assert.strictEqual(M.enesmaPayable([
   { kind: 'brokerage', amount: 250, name: 'ENESMA Realty' },
   { kind: 'primary', amount: 4750, name: 'Lilia Amador', agentId: 'U2' },
@@ -28,15 +28,17 @@ assert.strictEqual(M.enesmaPayable([
   { kind: 'other', amount: 40, name: 'ENESMA Realty' },
   { kind: 'tc_fee', amount: 300, name: 'TC Desk' }
 ]), 640);
-assert.ok(html.indexOf('cda-ui.js?v=25') >= 0);
+assert.ok(html.indexOf('cda-ui.js?v=26') >= 0);
 assert.ok(html.indexOf('mock.js') < 0, 'demo data is lazy-loaded, not in index.html');
-assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=47'") >= 0, 'app.js loads mock.js v43 in demo mode');
-assert.ok(html.indexOf('app.js?v=91') >= 0);
-assert.ok(html.indexOf('app.css?v=80') >= 0);
+assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=48'") >= 0, 'app.js loads mock.js v48 in demo mode');
+assert.ok(html.indexOf('app.js?v=92') >= 0);
+assert.ok(html.indexOf('app.css?v=81') >= 0);
 assert.ok(html.indexOf('cda-math.js?v=12') < 0);
 assert.ok(html.indexOf('cda-math.js?v=13') < 0);
+assert.ok(html.indexOf('cda-math.js?v=14') < 0);
 assert.ok(html.indexOf('cda-ui.js?v=23') < 0);
 assert.ok(html.indexOf('cda-ui.js?v=24') < 0);
+assert.ok(html.indexOf('cda-ui.js?v=25') < 0);
 assert.ok(html.indexOf('mock.js?v=37') < 0);
 assert.ok(html.indexOf('app.js?v=78') < 0);
 assert.ok(html.indexOf('app.js?v=79') < 0);
@@ -51,6 +53,7 @@ assert.ok(html.indexOf('app.js?v=87') < 0);
 assert.ok(html.indexOf('app.js?v=88') < 0);
 assert.ok(html.indexOf('app.js?v=89') < 0);
 assert.ok(html.indexOf('app.js?v=90') < 0);
+assert.ok(html.indexOf('app.js?v=91') < 0);
 assert.ok(html.indexOf('app.css?v=62') < 0);
 assert.ok(html.indexOf('app.css?v=63') < 0);
 assert.ok(html.indexOf('app.css?v=64') < 0);
@@ -69,6 +72,7 @@ assert.ok(html.indexOf('app.css?v=76') < 0);
 assert.ok(html.indexOf('app.css?v=77') < 0);
 assert.ok(html.indexOf('app.css?v=78') < 0);
 assert.ok(html.indexOf('app.css?v=79') < 0);
+assert.ok(html.indexOf('app.css?v=80') < 0);
 assert.ok(html.indexOf('app.css?v=60') < 0);
 var appSrc = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var zd = appSrc.indexOf('id="zd"');
@@ -182,7 +186,7 @@ assert.strictEqual(allPlan.primary, 7640);
 assert.strictEqual(M.round2(allPlan.brokerage + allPlan.admin + allPlan.extras + allPlan.primary), 12600);
 assert.strictEqual(M.LABELS.primary, 'Primary Agent');
 assert.strictEqual(M.LABELS.brokerage, 'ENESMA Realty (Brokerage)');
-assert.strictEqual(M.LABELS.admin_fee, 'Admin Fee');
+assert.strictEqual(M.LABELS.admin_fee, 'Compliance Fee');
 assert.strictEqual(M.LABELS.co_list, 'Co-Listing Agent');
 assert.strictEqual(M.LABELS.co_buyer, 'Co-Buyer Agent');
 assert.strictEqual(M.LABELS.referral_inhouse, 'Referral · In-House Agent');
