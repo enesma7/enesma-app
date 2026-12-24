@@ -24,7 +24,7 @@ function splitNm(u) { if (u.firstName || u.lastName) return { f: u.firstName || 
 var NAME_MAX = 50;
 function nameErr(f, l) { if (!f) return 'First name is required.'; if (!l) return 'Last name is required.'; if (f.length > NAME_MAX || l.length > NAME_MAX) return 'Names must be ' + NAME_MAX + ' characters or fewer.'; return ''; }
 /* Activity labels. 'converted' from a listing (older backends) and 'accepted_contract' both read as Accepted Contract. */
-function actLabel(a, t) { var x = String(a.action || ''); if (x === 'accepted_contract' || (x === 'converted' && t && t.convertedFrom === 'listing')) return 'Accepted Contract'; return x.replace(/_/g, ' '); }
+function actLabel(a, t) { var x = String(a.action || ''); if (x === 'accepted_contract' || (x === 'converted' && t && t.convertedFrom === 'listing')) return 'Accepted Contract'; var s = x.replace(/_/g, ' '); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function isAdmin() { return !!(S.user && (S.user.role === 'admin' || S.user.owner || holdsRole('admin'))); }
 /* 1.4.4: the backend can switch off transaction creation for TCs (user.canCreate false). Older backends don't send it. */
 function canCreate() { return !S.user || S.user.canCreate !== false; }
@@ -232,7 +232,7 @@ var TYPES = [
 var TYPE_LABEL = { listing: 'Listing', purchase: 'Purchase', lease_listing: 'Lease Listing', lease: 'Lease', referral: 'Referral' };
 var PROP_TYPES = ['Single Family', 'Condo', 'Townhome', '2-4 Units', '5+ Units', 'Manufactured Home (on land)', 'Manufactured Home (in a park)', 'Land', 'Commercial'];
 var PROPERTY = [
-  { k: 'address', l: 'Street address', r: 1, w: 2 }, { k: 'unit', l: 'Apt / Unit # (optional)' }, { k: 'city', l: 'City', r: 1 }, { k: 'state', l: 'State', ph: 'CA' }, { k: 'zip', l: 'ZIP', r: 1 },
+  { k: 'address', l: 'Street address', r: 1, w: 2 }, { k: 'unit', l: 'Apt / Unit # (Optional)' }, { k: 'city', l: 'City', r: 1 }, { k: 'state', l: 'State', ph: 'CA' }, { k: 'zip', l: 'ZIP', r: 1 },
   { k: 'apn', l: 'APN' }, { k: 'propertyType', l: 'Property type', opts: PROP_TYPES }, { k: 'yearBuilt', l: 'Year built', t: 'number' }, { k: 'mlsNumber', l: 'MLS #' }
 ];
 var F = {
@@ -255,8 +255,8 @@ var F = {
     { h: 'Buyers' }, { k: 'buyers', l: 'Buyers', people: 1, r: 1 },
     { h: 'Sellers' }, { k: 'sellers', l: 'Sellers', people: 1, r: 1 },
     { h: 'Other Agent' },
-    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (optional)' },
-    { k: 'otherAgentPhone', l: 'Phone (optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (optional)', t: 'email' },
+    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (Optional)' },
+    { k: 'otherAgentPhone', l: 'Phone (Optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (Optional)', t: 'email' },
     { h: 'Escrow' },
     { k: 'escrowCompany', l: 'Escrow company', r: 1 }, { k: 'escrowNumber', l: 'Escrow #' },
     { k: 'escrowOfficerName', l: 'Escrow officer name' }, { k: 'escrowPhone', l: 'Escrow phone', t: 'tel' }, { k: 'escrowEmail', l: 'Escrow email', t: 'email' },
@@ -283,13 +283,13 @@ var F = {
     { h: 'Landlords' }, { k: 'landlords', l: 'Landlords', people: 1, r: 1 },
     { h: 'Tenants' }, { k: 'tenants', l: 'Tenants', people: 1, r: 1 },
     { h: 'Other Agent' },
-    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (optional)' },
-    { k: 'otherAgentPhone', l: 'Phone (optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (optional)', t: 'email' },
+    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (Optional)' },
+    { k: 'otherAgentPhone', l: 'Phone (Optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (Optional)', t: 'email' },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]),
   referral: [
     { h: 'Referral' },
     { k: 'clientName', l: 'Client name', r: 1 }, { k: 'clientPhone', l: 'Client phone', t: 'tel' }, { k: 'clientEmail', l: 'Client email', t: 'email' },
-    { k: 'referredTo', l: 'Referred to (agent · brokerage)', r: 1, w: 2 }, { k: 'referralFee', l: 'Referral fee', r: 1, comm: 1 },
+    { k: 'referredTo', l: 'Referred to (Agent · Brokerage)', r: 1, w: 2 }, { k: 'referralFee', l: 'Referral fee', r: 1, comm: 1 },
     { k: 'location', l: 'Area / location', r: 1 }, { k: 'expectedClose', l: 'Expected close', t: 'date' }, { k: 'referralSide', l: 'Client is', opts: ['Buyer', 'Seller', 'Tenant', 'Landlord'] },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]
 };
@@ -370,7 +370,7 @@ function fieldHtml(f, v, pre, all) {
   }
   if (f.people) {
     var arr = (v && v.length) ? v : [{}];
-    return '<div class="f w3 people" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"><label>' + h(f.l) + req + ' · name, phone, email</label><div class="plist">' +
+    return '<div class="f w3 people" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"><label>' + h(f.l) + req + ' · Name, phone, email</label><div class="plist">' +
       arr.map(personRow).join('') + '</div><div><button type="button" class="link addp">+ Add Another</button></div></div>';
   }
   if (f.radio) {
@@ -475,7 +475,7 @@ function readForm(root) {
     else { var inp = qs('input,select,textarea', el); v = inp ? inp.value.trim() : ''; }
     out[k] = v;
     var bad = el.getAttribute('data-r') && (Array.isArray(v) ? !v.length : !v);
-    el.classList.toggle('bad', !!bad); if (bad) missing.push(qs('label', el).textContent.replace(/\s*\*.*$/, '').replace(/ · name.*$/, ''));
+    el.classList.toggle('bad', !!bad); if (bad) missing.push(qs('label', el).textContent.replace(/\s*\*.*$/, '').replace(/ · name.*$/i, ''));
   });
   if (out.listingDate && out.expirationDate && out.expirationDate <= out.listingDate) missing.push('Expiration must be after the listing contract date');
   mirrorSideCommission(out, formSide(root));
@@ -598,7 +598,7 @@ function shell(active, inner) {
   if (canCrm()) nav += '<a href="#/crm" class="crmtab' + (active === 'crm' ? ' on' : '') + '"' + (active === 'crm' ? ' aria-current="page"' : '') + '>CRM</a>';
   if (canEbooks() || canMyEbooks()) nav += '<a href="#/ebooks" class="crmtab ebtab' + (active === 'ebooks' || active === 'mybooks' ? ' on' : '') + '"' + (active === 'ebooks' || active === 'mybooks' ? ' aria-current="page"' : '') + '>E-Books</a>';
   var tog = isDual() ? '<div class="rtog seg" role="group" aria-label="View as">' + [['agent', 'My Files'], ['tc', 'TC View']].map(function (x) { return '<button type="button" data-role="' + x[0] + '" class="' + (activeRole() === x[0] ? 'on' : '') + '" aria-pressed="' + (activeRole() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' : '';
-  return (DEMO ? '<div class="demo"><b>DEMO PREVIEW</b> · sample data only, nothing is saved · <a href="#" id="exitDemo" style="color:#FBFBFB">exit demo</a></div>' : '') +
+  return (DEMO ? '<div class="demo"><b>DEMO PREVIEW</b> · Sample data only, nothing is saved · <a href="#" id="exitDemo" style="color:#FBFBFB">Exit demo</a></div>' : '') +
     '<header id="hdr"><button class="nbtn" id="nbtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><span></span><span></span><span></span></button>' +
     '<a class="brand" href="#/" aria-label="Transaction Center home">' + titleMark('tc-sm tc-dark') + '</a>' +
     '<nav class="main" id="mnav" aria-label="Main">' + nav + '</nav><div class="hspace"></div>' + tog +
@@ -694,7 +694,7 @@ function mebRender() {
   var com = d.commission.filter(function (c) { return c.year === Y; }), ex = d.expenses.filter(function (e) { return String(e.date).slice(0, 4) === Y; });
   var tin = com.reduce(function (s, c) { return s + (c.amount || 0); }, 0), tout = ex.reduce(function (s, e) { return s + e.amount; }, 0), pend = com.filter(function (c) { return c.amount === null; }).length;
   var byCat = d.categories.map(function (c) { return { label: c, a: ex.filter(function (e) { return e.category === c; }).reduce(function (s, e) { return s + e.amount; }, 0), neg: true }; }).filter(function (r) { return r.a; });
-  var basis = { paid: 'Paid by brokerage', split: 'Estimated from your split', pending: 'Not set yet', cda: 'Signed CDA', cda_pending: 'Signed CDA · waiting for owner approval' };
+  var basis = { paid: 'Paid by brokerage', split: 'Estimated from your split', pending: 'Not set yet', cda: 'Signed CDA', cda_pending: 'Signed CDA · Waiting for owner approval' };
   var html = '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('agent') + '</div>' +
     '<div class="ebbar"><label class="ebyr">Year <select id="mY">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></label>' +
     '<button class="btn red" id="mAdd">+ Expense</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
@@ -741,7 +741,7 @@ function mebModal(e) {
     '<label>Amount ($)<input type="text" inputmode="decimal" id="mAmt" value="' + h(e.amount ? Number(e.amount).toFixed(2) : '') + '" placeholder="0.00" autocomplete="off"></label>' +
     '<label class="full">Category<select id="mCat"><option value="">Pick a category</option>' + MEB.data.categories.map(function (c) { return '<option' + (c === e.category ? ' selected' : '') + '>' + h(c) + '</option>'; }).join('') + '</select></label>' +
     '<label class="full">Memo<textarea id="mMemo" maxlength="300" rows="2">' + h(e.memo || '') + '</textarea></label>' +
-    '<label class="full">Receipt (optional · PDF, JPG or PNG)' + (e.receipt ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · choosing a file replaces it</span>' : '') + '<input type="file" id="mRc" accept="' + UP_ACCEPT + '"></label></div>' +
+    '<label class="full">Receipt (Optional · PDF, JPG or PNG)' + (e.receipt ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · Choosing a file replaces it</span>' : '') + '<input type="file" id="mRc" accept="' + UP_ACCEPT + '"></label></div>' +
     '<div class="actions"><button class="ub" id="mCn">Cancel</button><button class="btn" id="mSv">Save</button></div>', true);
   qs('#mCn', m).onclick = m.close;
   qs('#mSv', m).onclick = function () {
@@ -859,7 +859,7 @@ function ebFiltered() {
 }
 function ebCatOptions(type, sel, withArchived) {
   return EB.data.categories.filter(function (c) { return (!type || c.type === type) && (withArchived || !c.archived || c.id === sel); })
-    .map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + h(c.name + (type ? '' : ' (' + c.type + ')') + (c.archived ? ' · archived' : '')) + '</option>'; }).join('');
+    .map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + h(c.name + (type ? '' : ' (' + c.type + ')') + (c.archived ? ' · Archived' : '')) + '</option>'; }).join('');
 }
 function ebPendingCat(r) {
   var mark = String((r && (r.kind || r.kinds)) || '') + ' ' + String((r && r.importKey) || '');
@@ -907,8 +907,8 @@ function ebLedger() {
   }).join('') + '</tbody></table></div>';
   html += rows.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th class="hm">Method</th><th class="hm">Memo / Transaction</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + rows.map(function (e) {
     var t = ebTxn(e.txnId), c = ebCat(e.categoryId);
-    return '<tr data-id="' + h(e.id) + '"><td data-l="Date">' + h(fmtDate(e.date)) + '</td><td data-l="Category"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span>' + h(c.name) + '</td><td data-l="Payee">' + h(e.payeeName || '—') + (e.payeeType === 'agent' ? ' <small class="muted">agent</small>' : '') + '</td>' +
-      '<td data-l="Method" class="hm">' + h(e.method || '') + '</td><td data-l="Memo" class="hm">' + h(e.memo || '') + (t ? '<br><a href="#/t/' + h(t.id) + '" class="muted">' + h(t.title) + '</a>' : '') + (e.source === 'import' ? ' <small class="ebimp">imported</small>' : '') + '</td>' +
+    return '<tr data-id="' + h(e.id) + '"><td data-l="Date">' + h(fmtDate(e.date)) + '</td><td data-l="Category"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span>' + h(c.name) + '</td><td data-l="Payee">' + h(e.payeeName || '—') + (e.payeeType === 'agent' ? ' <small class="muted">Agent</small>' : '') + '</td>' +
+      '<td data-l="Method" class="hm">' + h(e.method || '') + '</td><td data-l="Memo" class="hm">' + h(e.memo || '') + (t ? '<br><a href="#/t/' + h(t.id) + '" class="muted">' + h(t.title) + '</a>' : '') + (e.source === 'import' ? ' <small class="ebimp">Imported</small>' : '') + '</td>' +
       '<td data-l="Amount" class="r amt ' + e.type + '">' + (e.type === 'expense' ? '−' : '') + ebM(e.amount) + '</td>' +
       '<td class="acts">' + (e.receiptId ? '<button class="ub sm ebRc" title="View receipt" aria-label="View receipt">📎</button>' : '') + '<button class="ub sm ebEd">Edit</button><button class="ub sm ebDel" aria-label="Delete entry">×</button></td></tr>';
   }).join('') + '</tbody></table></div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
@@ -974,7 +974,7 @@ function ebCdaBatch(batch, opener) {
   qs('#cdaRj', m).onclick = function () { decide('reject'); };
   qs('#cdaYes', m).onclick = function () { decide('approve'); };
 }
-function ebRangeLabel(from, to) { return from || to ? ' · ' + (from ? fmtDate(from) : 'start') + ' – ' + (to ? fmtDate(to) : 'today') : ''; }
+function ebRangeLabel(from, to) { return from || to ? ' · ' + (from ? fmtDate(from) : 'Start') + ' – ' + (to ? fmtDate(to) : 'Today') : ''; }
 function ebDeleteEntry(e) {
   confirmModal('Delete this entry?', h(ebCat(e.categoryId).name) + ' · ' + h(e.payeeName || '') + ' · <b>' + ebM(e.amount) + '</b> on ' + h(fmtDate(e.date)) + '.' + (e.source === 'import' ? '<br>It was imported from a transaction; you can import it again later.' : ''), 'Delete', function () {
     return api('ebDeleteEntry', { id: e.id }).then(function () { qsa('.modal').forEach(function (m) { if (m.close) m.close(); }); return ebAfter('Entry deleted.'); });
@@ -989,18 +989,18 @@ function ebPayeeOptions(sel) {
 function ebEntryModal(e, type) {
   e = e || { type: type, date: new Date().toISOString().slice(0, 10), amount: '', categoryId: '', payeeType: '', payeeId: '', payeeName: '', method: '', memo: '', txnId: '' };
   var st = { type: e.type };
-  var txOpts = '<option value="">None</option>' + EB.data.txns.map(function (t) { return '<option value="' + h(t.id) + '"' + (t.id === e.txnId ? ' selected' : '') + '>' + h(t.title + (t.closedAt ? ' · closed ' + fmtDate(t.closedAt) : '')) + '</option>'; }).join('');
+  var txOpts = '<option value="">None</option>' + EB.data.txns.map(function (t) { return '<option value="' + h(t.id) + '"' + (t.id === e.txnId ? ' selected' : '') + '>' + h(t.title + (t.closedAt ? ' · Closed ' + fmtDate(t.closedAt) : '')) + '</option>'; }).join('');
   var m = modal('<h2>' + (e.id ? 'Edit Entry' : 'New Entry') + '</h2><div id="ee"></div>' +
     '<div class="seg ebseg" role="group" aria-label="Type"><button type="button" data-t="income">Income</button><button type="button" data-t="expense">Expense</button></div>' +
     '<div class="ebform"><label>Date<input type="date" id="eDate" value="' + h(e.date) + '" required></label>' +
     '<label>Amount ($)<input type="text" inputmode="decimal" id="eAmt" value="' + h(e.amount ? Number(e.amount).toFixed(2) : '') + '" placeholder="0.00" autocomplete="off"></label>' +
     '<label>Category<select id="eCat"></select></label>' +
     '<label>Payee<select id="ePay">' + ebPayeeOptions(e.payeeType ? e.payeeType + ':' + e.payeeId : '') + '</select></label>' +
-    '<label id="ePnL">Payee / payer name (optional)<input type="text" id="ePn" maxlength="120" value="' + h(e.payeeType ? '' : e.payeeName) + '"></label>' +
+    '<label id="ePnL">Payee / payer name (Optional)<input type="text" id="ePn" maxlength="120" value="' + h(e.payeeType ? '' : e.payeeName) + '"></label>' +
     '<label>Payment method<select id="eMeth"><option value="">—</option>' + (EB.data.methods || []).map(function (x) { return '<option' + (x === e.method ? ' selected' : '') + '>' + h(x) + '</option>'; }).join('') + '</select></label>' +
-    '<label class="full">Linked transaction (optional)<select id="eTx">' + txOpts + '</select></label>' +
+    '<label class="full">Linked transaction (Optional)<select id="eTx">' + txOpts + '</select></label>' +
     '<label class="full">Memo<textarea id="eMemo" maxlength="500" rows="2">' + h(e.memo) + '</textarea></label>' +
-    '<label class="full">Receipt (optional · PDF, JPG or PNG)' + (e.receiptId ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · choosing a file replaces it</span>' : '') + '<input type="file" id="eRc" accept="' + UP_ACCEPT + '"></label></div>' +
+    '<label class="full">Receipt (Optional · PDF, JPG or PNG)' + (e.receiptId ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · Choosing a file replaces it</span>' : '') + '<input type="file" id="eRc" accept="' + UP_ACCEPT + '"></label></div>' +
     '<div class="actions">' + (e.id ? '<button class="ub" id="eDel">Delete</button><span class="hspace"></span>' : '') + '<button class="ub" id="eCn">Cancel</button><button class="btn" id="eSv">Save</button></div>', true);
   function paintType() {
     qsa('.ebseg button', m).forEach(function (b) { var on = b.getAttribute('data-t') === st.type; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -1037,14 +1037,14 @@ function ebOpenReceipt(e) {
 /* ---- Payees ---- */
 function ebTinCell(p) { return p.hasTin ? '•••-••-' + h(p.tinLast4) : '<span class="ebwarn">Missing</span>'; }
 function ebPayees() {
-  var html = '<h2 class="ebh2">Agents <small class="muted">from Transaction Center users</small></h2><div class="ebtable"><table class="ebt"><thead><tr><th>Agent</th><th class="hm">Email</th><th>Default Split</th><th>TIN</th><th class="hm">Address</th><th></th></tr></thead><tbody>' +
+  var html = '<h2 class="ebh2">Agents <small class="muted">From Transaction Center users</small></h2><div class="ebtable"><table class="ebt"><thead><tr><th>Agent</th><th class="hm">Email</th><th>Default Split</th><th>TIN</th><th class="hm">Address</th><th></th></tr></thead><tbody>' +
     EB.data.agents.map(function (a) {
     var owed = ebPendingVisible().filter(function (p) { return p.type === 'expense' && p.payeeType === 'agent' && p.payeeId === a.id; });
-    return '<tr data-a="' + h(a.id) + '"><td data-l="Agent">' + h(a.name) + (a.active ? '' : ' <small class="muted">inactive</small>') + (owed.length ? ' <span class="ebflag">Pending</span>' : '') + '</td><td data-l="Email" class="hm">' + h(a.email) + '</td><td data-l="Split">' + (a.splitPct === '' ? '—' : h(a.splitPct) + '%') + (a.capAmount === '' || a.capAmount == null ? '' : '<br><small class="muted">cap ' + ebM(a.capAmount) + '</small>') + '</td><td data-l="TIN">' + ebTinCell(a) + '</td><td data-l="Address" class="hm">' + h(a.address || '—') + '</td><td class="acts">' + (owed.length ? '<button type="button" class="ebred ebAgPend" data-txn="' + h(owed[0].txnId) + '" aria-label="Review Pending CDA Amount for ' + h(a.name) + '"><span aria-hidden="true">!</span> Review</button>' : '') + '<button class="ub sm ebAg">Edit</button></td></tr>';
+    return '<tr data-a="' + h(a.id) + '"><td data-l="Agent">' + h(a.name) + (a.active ? '' : ' <small class="muted">Inactive</small>') + (owed.length ? ' <span class="ebflag">Pending</span>' : '') + '</td><td data-l="Email" class="hm">' + h(a.email) + '</td><td data-l="Split">' + (a.splitPct === '' ? '—' : h(a.splitPct) + '%') + (a.capAmount === '' || a.capAmount == null ? '' : '<br><small class="muted">Cap ' + ebM(a.capAmount) + '</small>') + '</td><td data-l="TIN">' + ebTinCell(a) + '</td><td data-l="Address" class="hm">' + h(a.address || '—') + '</td><td class="acts">' + (owed.length ? '<button type="button" class="ebred ebAgPend" data-txn="' + h(owed[0].txnId) + '" aria-label="Review Pending CDA Amount for ' + h(a.name) + '"><span aria-hidden="true">!</span> Review</button>' : '') + '<button class="ub sm ebAg">Edit</button></td></tr>';
   }).join('') + '</tbody></table></div>' +
     '<h2 class="ebh2">Vendors <button class="btn sm" id="vAdd">+ Vendor</button></h2>' +
     (EB.data.vendors.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Vendor</th><th class="hm">Email / phone</th><th>1099</th><th>TIN</th><th class="hm">Address</th><th></th></tr></thead><tbody>' + EB.data.vendors.map(function (v) {
-      return '<tr data-v="' + h(v.id) + '" class="' + (v.archived ? 'arch' : '') + '"><td data-l="Vendor">' + h(v.name) + (v.archived ? ' <small class="muted">archived</small>' : '') + '</td><td data-l="Contact" class="hm">' + h([v.email, v.phone].filter(Boolean).join(' · ') || '—') + '</td><td data-l="1099">' + (v.is1099 ? '<span class="ebyes">Yes</span>' : 'No') + '</td><td data-l="TIN">' + (v.is1099 ? ebTinCell(v) : (v.hasTin ? '•••-••-' + h(v.tinLast4) : '—')) + '</td><td data-l="Address" class="hm">' + h(v.address || '—') + '</td><td class="acts"><button class="ub sm ebVe">Edit</button></td></tr>';
+      return '<tr data-v="' + h(v.id) + '" class="' + (v.archived ? 'arch' : '') + '"><td data-l="Vendor">' + h(v.name) + (v.archived ? ' <small class="muted">Archived</small>' : '') + '</td><td data-l="Contact" class="hm">' + h([v.email, v.phone].filter(Boolean).join(' · ') || '—') + '</td><td data-l="1099">' + (v.is1099 ? '<span class="ebyes">Yes</span>' : 'No') + '</td><td data-l="TIN">' + (v.is1099 ? ebTinCell(v) : (v.hasTin ? '•••-••-' + h(v.tinLast4) : '—')) + '</td><td data-l="Address" class="hm">' + h(v.address || '—') + '</td><td class="acts"><button class="ub sm ebVe">Edit</button></td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">No vendors yet.</div>');
   return { html: html, wire: function () {
     qs('#vAdd').onclick = function () { ebPayeeModal('vendor', null); };
@@ -1057,7 +1057,7 @@ function ebPayeeModal(kind, p) {
   var ag = kind === 'agent'; p = p || { name: '', email: '', phone: '', address: '', is1099: true };
   var tinHelp = p.hasTin ? 'On file: •••-••-' + h(p.tinLast4) + '. Type a new one to replace it.' : 'SSN or EIN, 9 digits. Stored encrypted; only the last 4 show here.';
   var m = modal('<h2>' + (ag ? h(p.name) : (p.id ? 'Edit Vendor' : 'New Vendor')) + '</h2><div id="pe"></div><div class="ebform">' +
-    (ag ? '<p class="sub full">Name, email and phone come from the Users page. Example split: Enrique Esparza, 90% agent / 10% brokerage.</p><label>Default payout split (% of gross)<input id="pSp" inputmode="decimal" value="' + h(p.splitPct === '' || p.splitPct === undefined ? '' : p.splitPct) + '" placeholder="e.g. 90"></label><label>Annual cap ($)<input id="pCap" inputmode="decimal" value="' + h(p.capAmount === '' || p.capAmount == null ? '' : p.capAmount) + '" placeholder="Optional"></label><label class="full">Cap note<textarea id="pCapN" rows="2" maxlength="240">' + h(p.capNote || '') + '</textarea></label>' :
+    (ag ? '<p class="sub full">Name, email and phone come from the Users page. Example split: Enrique Esparza, 90% agent / 10% brokerage.</p><label>Default payout split (% of gross)<input id="pSp" inputmode="decimal" value="' + h(p.splitPct === '' || p.splitPct === undefined ? '' : p.splitPct) + '" placeholder="E.g. 90"></label><label>Annual cap ($)<input id="pCap" inputmode="decimal" value="' + h(p.capAmount === '' || p.capAmount == null ? '' : p.capAmount) + '" placeholder="Optional"></label><label class="full">Cap note<textarea id="pCapN" rows="2" maxlength="240">' + h(p.capNote || '') + '</textarea></label>' :
       '<label class="full">Name<input id="pN" maxlength="120" value="' + h(p.name) + '"></label><label>Email<input id="pE" type="email" maxlength="120" value="' + h(p.email) + '"></label><label>Phone<input id="pPh" type="tel" maxlength="40" value="' + h(p.phone) + '"></label>') +
     '<label class="full">Address (for 1099)<textarea id="pA" rows="2" maxlength="250">' + h(p.address) + '</textarea></label>' +
     '<label>Taxpayer ID (TIN)<input id="pT" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="' + (p.hasTin ? '•••-••-' + h(p.tinLast4) : '123-45-6789') + '"><span class="sub">' + tinHelp + '</span></label>' +
@@ -1086,7 +1086,7 @@ function ebCats() {
     var cs = EB.data.categories.filter(function (c) { return c.type === type; });
     return '<div class="ebcol"><h2 class="ebh2">' + label + ' <button class="btn sm ebCadd" data-t="' + type + '">+ Add</button></h2><ul class="ebcats">' + cs.map(function (c) {
       var used = EB.data.entries.filter(function (e) { return e.categoryId === c.id; }).length;
-      return '<li data-c="' + h(c.id) + '" class="' + (c.archived ? 'arch' : '') + '"><span>' + h(c.name) + (c.archived ? ' <small class="muted">archived</small>' : '') + (used ? ' <small class="muted">' + used + '</small>' : '') + '</span><button class="ub sm cRen">Rename</button><button class="ub sm cArc">' + (c.archived ? 'Restore' : 'Archive') + '</button></li>';
+      return '<li data-c="' + h(c.id) + '" class="' + (c.archived ? 'arch' : '') + '"><span>' + h(c.name) + (c.archived ? ' <small class="muted">Archived</small>' : '') + (used ? ' <small class="muted">' + used + '</small>' : '') + '</span><button class="ub sm cRen">Rename</button><button class="ub sm cArc">' + (c.archived ? 'Restore' : 'Archive') + '</button></li>';
     }).join('') + '</ul></div>';
   };
   return { html: '<p class="sub">Archived categories stay on past entries and in reports but can\'t be picked for new ones.</p><div class="ebcols">' + col('income', 'Income') + col('expense', 'Expenses') + '</div>', wire: function () {
@@ -1162,7 +1162,7 @@ function ebReports() {
     E.forEach(function (e) { if (e.type !== 'expense') return; var k = e.payeeName || '(no payee)'; pp[k] = pp[k] || { a: 0, n: 0, t: e.payeeType }; pp[k].a += e.amount; pp[k].n++; tt += e.amount; });
     var ks = Object.keys(pp).sort(function (a, b) { return pp[b].a - pp[a].a; });
     csv.push(['Payee', 'Payee type', 'Payments', 'Total', 'Share']);
-    var tb3 = '<table class="ebt ebrep"><thead><tr><th>Payee</th><th class="r">Payments</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>' + ks.map(function (k) { var sh = tt ? Math.round(pp[k].a / tt * 1000) / 10 : 0; csv.push([k, pp[k].t || 'other', pp[k].n, pp[k].a.toFixed(2), sh + '%']); return '<tr><td>' + h(k) + (pp[k].t === 'agent' ? ' <small class="muted">agent</small>' : '') + '</td><td class="r">' + pp[k].n + '</td><td class="r">' + ebM(pp[k].a) + '</td><td class="r">' + sh + '%</td></tr>'; }).join('') + '<tr class="tot"><td>Total expenses</td><td></td><td class="r">' + ebM(tt) + '</td><td></td></tr></tbody></table>';
+    var tb3 = '<table class="ebt ebrep"><thead><tr><th>Payee</th><th class="r">Payments</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>' + ks.map(function (k) { var sh = tt ? Math.round(pp[k].a / tt * 1000) / 10 : 0; csv.push([k, pp[k].t || 'other', pp[k].n, pp[k].a.toFixed(2), sh + '%']); return '<tr><td>' + h(k) + (pp[k].t === 'agent' ? ' <small class="muted">Agent</small>' : '') + '</td><td class="r">' + pp[k].n + '</td><td class="r">' + ebM(pp[k].a) + '</td><td class="r">' + sh + '%</td></tr>'; }).join('') + '<tr class="tot"><td>Total expenses</td><td></td><td class="r">' + ebM(tt) + '</td><td></td></tr></tbody></table>';
     out = '<div class="ebrepg"><div class="ebtable">' + tb3 + '</div><div><h3>Top Payees</h3>' + ebBars(ks.slice(0, 12).map(function (k) { return { label: k, a: pp[k].a, neg: true }; }), { label: 'Expenses by Payee' }) + '</div></div>';
     ptitle = 'Expenses by Payee'; EB._print = tb3;
   }
@@ -1187,7 +1187,7 @@ function loginView(msg) {
     (DEMO ? '<div class="ok">Demo preview. Sign in as <b>admin@demo.test</b> or <b>agent@demo.test</b> with password <b>demo</b>.</div>' : '') +
     '<div class="f"><label for="lu">Email</label><input id="lu" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required></div>' +
     '<div class="f"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>' +
-    '<button class="btn" id="lb"' + (noApi ? ' disabled' : '') + '>Sign in</button><div class="fine"><a href="#" id="lc">First Time or Forgot Password?</a><br>Private system · access is logged.</div></form></div>';
+    '<button class="btn" id="lb"' + (noApi ? ' disabled' : '') + '>Sign in</button><div class="fine"><a href="#" id="lc">First Time or Forgot Password?</a><br>Private system · Access is logged.</div></form></div>';
   qs('#lc').onclick = function (e) { e.preventDefault(); codeView(qs('#lu').value.trim()); };
   qs('#lf').onsubmit = function (e) {
     e.preventDefault(); var b = qs('#lb'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Signing in…';
@@ -1307,13 +1307,13 @@ function dashView() {
     var statDefs = [['type:listing', c.listings, 'Listings'], ['type:purchase', c.purchases, 'Purchases'], ['Active', c.Active, 'Active'], ['In Escrow', c['In Escrow'], 'In Escrow'], ['Closed', c.Closed, 'Closed'], ['Expired Contract', c['Expired Contract'], 'Expired']];
     var extra = [];
     if (c.leaseListings) extra.push(c.leaseListings + ' lease listings'); if (c.leases) extra.push(c.leases + ' leases'); if (c.referrals) extra.push(c.referrals + ' referrals'); if (c.Cancelled) extra.push(c.Cancelled + ' cancelled');
-    var inner = '<div class="top"><div><h1>' + (S.scope === 'company' ? 'Company Transactions' : S.scope === 'team' ? 'My Team' : isTC() ? 'My TC Files' : 'My Transactions') + '</h1><p class="sub">' + h(S.scope === 'company' ? (d.team ? d.team.name : 'All agents') : S.scope === 'team' ? (d.team ? d.team.name : 'Team') + ' · ' + (d.team ? d.team.agents.length : 0) + ' agents' : isTC() ? uName(S.user) + ' · files you created or coordinate' : uName(S.user)) + ' · ' + d.transactions.length + ' files' + (extra.length ? ' · ' + extra.join(' · ') : '') + '</p></div>' +
+    var inner = '<div class="top"><div><h1>' + (S.scope === 'company' ? 'Company Transactions' : S.scope === 'team' ? 'My Team' : isTC() ? 'My TC Files' : 'My Transactions') + '</h1><p class="sub">' + h(S.scope === 'company' ? (d.team ? d.team.name : 'All agents') : S.scope === 'team' ? (d.team ? d.team.name : 'Team') + ' · ' + (d.team ? d.team.agents.length : 0) + ' agents' : isTC() ? uName(S.user) + ' · Files you created or coordinate' : uName(S.user)) + ' · ' + d.transactions.length + ' files' + (extra.length ? ' · ' + extra.join(' · ') : '') + '</p></div>' +
       '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + (isAdmin() ? '<div class="seg"><button data-s="personal" class="' + (S.scope === 'personal' ? 'on' : '') + '">Personal</button><button data-s="company" class="' + (S.scope === 'company' ? 'on' : '') + '">Company</button></div>' : '') +
       (isAdmin() && S.scope === 'company' && d.teams && d.teams.length ? '<select id="teamF" class="teamf" aria-label="Filter by team"><option value="">All teams</option>' + d.teams.map(function (x) { return '<option value="' + h(x.id) + '"' + (x.id === S.teamId ? ' selected' : '') + '>' + h(x.name) + '</option>'; }).join('') + '</select>' : '') +
       (isLeader() && !isTC() ? '<div class="seg"><button data-s="personal" class="' + (S.scope === 'personal' ? 'on' : '') + '">My Transactions</button><button data-s="team" class="' + (S.scope === 'team' ? 'on' : '') + '">My Team</button></div>' : '') + (canCreate() ? '<a class="btn" href="#/new">+ New Transaction</a>' : '') + '</div></div>' +
       (isAdmin() && S.badges.review ? '<a class="ok" href="#/review" style="display:block;text-decoration:none"><b>' + d.pendingReview + '</b> checklist item(s) waiting for review' + (d.cancelRequests ? ' · <b>' + d.cancelRequests + '</b> cancellation request(s)' : '') + ' → Open Review</a>' : '') +
       '<div class="stats">' + statDefs.map(function (s) { return '<button class="stat gb' + (S.filter === s[0] ? ' on' : '') + '" data-f="' + h(s[0]) + '"><b>' + (s[1] || 0) + '</b><span>' + s[2] + '</span></button>'; }).join('') + '</div>' +
-      '<div class="vol gb"><div class="ttl">Closed in the last 12 months' + (S.scope === 'company' ? ' · company' : '') + '</div><div><span>Closed deals</span><b>' + st.closedCount + '</b></div><div><span>Seller volume (' + st.sellerSides + ')</span><b>' + moneyShort(st.sellerVolume) + '</b></div><div><span>Buyer volume (' + st.buyerSides + ')</span><b>' + moneyShort(st.buyerVolume) + '</b></div><div><span>Combined volume</span><b class="gt">' + moneyShort(st.combinedVolume) + '</b></div></div>' +
+      '<div class="vol gb"><div class="ttl">Closed in the last 12 months' + (S.scope === 'company' ? ' · Company' : '') + '</div><div><span>Closed deals</span><b>' + st.closedCount + '</b></div><div><span>Seller volume (' + st.sellerSides + ')</span><b>' + moneyShort(st.sellerVolume) + '</b></div><div><span>Buyer volume (' + st.buyerSides + ')</span><b>' + moneyShort(st.buyerVolume) + '</b></div><div><span>Combined volume</span><b class="gt">' + moneyShort(st.combinedVolume) + '</b></div></div>' +
       (d.goals && S.scope === 'personal' && !isTC() ? goalBars(d.goals) : '') + (d.team ? teamTable(d.team) : '') +
       '<div class="chips">' + [['', 'All'], ['open', 'Open'], ['type:listing', 'Listings'], ['type:purchase', 'Purchases'], ['type:lease_listing', 'Lease Listings'], ['type:lease', 'Leases'], ['type:referral', 'Referrals'], ['Active', 'Active'], ['In Escrow', 'In Escrow'], ['Closed', 'Closed'], ['Expired Contract', 'Expired'], ['Cancelled', 'Cancelled']].map(function (x) { return '<button class="chip' + (S.filter === x[0] ? ' on' : '') + '" data-f="' + h(x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<div class="grid" id="tiles"></div>';
@@ -1550,7 +1550,7 @@ function printChecklistHtml(items) {
 function txnPrintHtml() {
   var d = S.txn, t = d.txn, a = addrLines(t);
   var badges = [t.status, t.typeLabel].filter(Boolean);
-  if (t.convertedFrom) badges.push(t.convertedFrom === 'listing' ? 'Accepted Contract · from Listing' : 'Converted from ' + (TYPE_LABEL[t.convertedFrom] || t.convertedFrom));
+  if (t.convertedFrom) badges.push(t.convertedFrom === 'listing' ? 'Accepted Contract · From Listing' : 'Converted from ' + (TYPE_LABEL[t.convertedFrom] || t.convertedFrom));
   return '<section class="tcp-sheet"><div class="tcp-brand">ENESMA Realty Transaction Center</div><h1>' + h(a[0]) + '</h1>' +
     (a[1] ? '<p class="tcp-city">' + h(a[1]) + '</p>' : '') +
     (badges.length ? '<p class="tcp-badges">' + badges.map(function (x) { return h(x); }).join(' · ') + '</p>' : '') +
@@ -1596,10 +1596,10 @@ function drawTxn() {
   if (crPending) banner += '<div class="err"><b>Cancellation requested</b> by ' + h(cr.requestedByName) + ' on ' + h(fmtTs(cr.requestedAt)) + (cr.reason ? ' · “' + h(cr.reason) + '”' : '') + (cr.relist === true ? ' · Going back on the market (a new listing is created on approval)' : cr.relist === false ? ' · Not going back on the market' : '') + '. Waiting for admin approval.' + (isAdmin() ? ' <a href="#/review">Decide in Review</a>' : '') + '</div>';
   else if (cr && cr.state === 'denied') banner += '<div class="ok">Cancellation request was denied' + (cr.note ? ': “' + h(cr.note) + '”' : '') + '.</div>';
   if (t.readOnly) banner += '<div class="ok">Team view · ' + h(t.agentName) + '’s file. You can read the checklist, notes and documents; only ' + h(t.agentName) + ', their TC or an admin can change it.</div>';
-  if (t.childId) banner += '<div class="ok">Relisted as a new file: <a href="#/t/' + h(t.childId) + '">open the new listing</a>.</div>';
-  if (t.parentId) banner += '<div class="ok">Relisted from a cancelled file: <a href="#/t/' + h(t.parentId) + '">open the previous file</a>.</div>';
+  if (t.childId) banner += '<div class="ok">Relisted as a new file: <a href="#/t/' + h(t.childId) + '">Open the new listing</a>.</div>';
+  if (t.parentId) banner += '<div class="ok">Relisted from a cancelled file: <a href="#/t/' + h(t.parentId) + '">Open the previous file</a>.</div>';
   var docCount = d.documents.filter(function (x) { return !x.removed; }).length;
-  var inner = '<div class="top"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + statusPill(t.status) + '<span class="pill p-pend">' + h(t.typeLabel) + '</span>' + (t.convertedFrom ? '<span class="pill p-miss">' + (t.convertedFrom === 'listing' ? 'Accepted Contract · from Listing' : 'Converted from ' + h(TYPE_LABEL[t.convertedFrom] || t.convertedFrom)) + '</span>' : '') + '</div>' + addrHtml(t, 'h1', 'taddr') + '' +
+  var inner = '<div class="top"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + statusPill(t.status) + '<span class="pill p-pend">' + h(t.typeLabel) + '</span>' + (t.convertedFrom ? '<span class="pill p-miss">' + (t.convertedFrom === 'listing' ? 'Accepted Contract · From Listing' : 'Converted from ' + h(TYPE_LABEL[t.convertedFrom] || t.convertedFrom)) + '</span>' : '') + '</div>' + addrHtml(t, 'h1', 'taddr') + '' +
     (who.length ? '<dl class="tmeta gb">' + who.map(function (x) { return '<div><dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">' + acts + '</div></div>' + banner +
     '<div class="tabs"><div class="tabbtns">' + [['checklist', 'Checklist'], ['storage', 'Document Storage (' + docCount + ')'], ['details', 'Details'], ['activity', 'Notes & Activity']].map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + missingOnlySwitch() + '</div><div id="tabc"></div>' +
     '<div class="pbar"><div class="in"><b>' + p.approved + ' of ' + p.required + ' required approved</b><div class="bar"><i style="width:' + pct + '%"></i></div><b class="gt">' + pct + '%</b></div></div>';
@@ -1676,7 +1676,7 @@ function drawTab() {
       (docs.length ? docs.map(function (x) {
         var it = items.filter(function (y) { return y.id === x.itemId; })[0];
         var canAssign = canEdit() && !x.removed && !(it && window.TCCda && TCCda.isCdaItem(it)) && (isAdmin() || !x.itemId || x.status === 'Pending');
-        return '<tr' + (x.removed ? ' style="opacity:.55"' : '') + '><td><button class="link dl" data-doc="' + h(x.id) + '">' + h(x.name) + '</button><br><small>' + h({ packet: 'Packet', split: 'Split' + (x.pageRange ? ' · pages ' + x.pageRange : ''), file: 'File' }[x.kind] || '') + (x.pages ? ' · ' + h(x.pages) + ' pages' : '') + ' · ' + Math.max(1, Math.round((x.size || 0) / 1024)) + ' KB</small>' + (x.removed ? '<div class="note rt">Removed by admin · kept in archive' + (x.removeReason ? ': ' + h(x.removeReason) : '') + '</div>' : '') + '</td>' +
+        return '<tr' + (x.removed ? ' style="opacity:.55"' : '') + '><td><button class="link dl" data-doc="' + h(x.id) + '">' + h(x.name) + '</button><br><small>' + h({ packet: 'Packet', split: 'Split' + (x.pageRange ? ' · Pages ' + x.pageRange : ''), file: 'File' }[x.kind] || '') + (x.pages ? ' · ' + h(x.pages) + ' pages' : '') + ' · ' + Math.max(1, Math.round((x.size || 0) / 1024)) + ' KB</small>' + (x.removed ? '<div class="note rt">Removed by admin · Kept in archive' + (x.removeReason ? ': ' + h(x.removeReason) : '') + '</div>' : '') + '</td>' +
           '<td>' + (canAssign ? '<select class="asg" data-doc="' + h(x.id) + '" aria-label="Checklist item">' + opts(x.itemId) + '</select>' : h(it ? it.title : 'Document Storage')) + '</td>' +
           '<td>' + (x.status === 'Stored' || !x.itemId ? '<span class="pill p-miss">Stored</span>' : itemPill(x.status)) + '</td><td><small>' + h(fmtTs(x.uploadedAt)) + '<br>' + h(x.uploadedByName || '') + '</small></td>' +
           '<td style="white-space:nowrap">' + (x.mime === 'application/pdf' && !x.removed && canEdit() ? '<button class="link spl" data-doc="' + h(x.id) + '">Split</button> ' : '') + (isAdmin() ? (x.removed ? '<button class="link rst" data-doc="' + h(x.id) + '">Restore</button>' : '<button class="link rm" data-doc="' + h(x.id) + '">Remove</button>') : '') + '</td></tr>';
@@ -1693,7 +1693,7 @@ function drawTab() {
       var v = ii[f.k];
       if (f.k === 'state' && !v && ii.address) v = 'CA';
       var fl = f.k === 'otherAgentName' ? oaLabel(t.type, t.side).replace(/ \/ .*/, '') + ' name' : f.l;
-      if (f.oa && !v) return '<div><span>' + h(fl) + '</span><b class="miss">Missing · required</b></div>';
+      if (f.oa && !v) return '<div><span>' + h(fl) + '</span><b class="miss">Missing · Required</b></div>';
       if (f.people) v = (v || []).map(function (pp) { return [pp.name, pp.phone, pp.email].filter(Boolean).join(' · '); }).join('\n');
       else if (f.radio) v = (f.radio.filter(function (o) { return o[0] === (f.k === 'side' ? t.side : v); })[0] || [])[1];
       else if (f.t === 'date') v = fmtDate(v); else if (f.t === 'money' && v) v = money(v); else if (f.comm) v = fmtComm(v, ii[f.k + 'Type'], ii);
@@ -1711,7 +1711,7 @@ function drawTab() {
     };
   } else {
     c.innerHTML = '<div class="split" style="grid-template-columns:1fr 1fr"><div class="card gb"><h3>Notes</h3><textarea id="nt" placeholder="Add a note for this file"></textarea><div class="actions" style="margin-top:8px"><button class="btn sm" id="ntb">Add Note</button></div><div class="feed">' +
-      txnNoteList(d).slice().reverse().map(function (n) { var it = d.items.filter(function (x) { return x.id === n.itemId; })[0]; return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review_update' ? '<span class="gt">review update</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (it ? '· ' + h(it.title) : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>'; }).join('') + '</div></div>' +
+      txnNoteList(d).slice().reverse().map(function (n) { var it = d.items.filter(function (x) { return x.id === n.itemId; })[0]; return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">Rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">Resubmitted</span> ' : n.kind === 'review_update' ? '<span class="gt">Review update</span> ' : n.kind === 'review' ? '<span class="gt">Approved</span> ' : '') + (it ? '· ' + h(it.title) : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>'; }).join('') + '</div></div>' +
       '<div class="card gb"><h3>Activity</h3><div class="feed">' + d.activity.map(function (a) { return '<div class="ev">' + h(actLabel(a, d.txn)) + '<small>' + h(a.by) + ' · ' + h(fmtTs(a.ts)) + '</small></div>'; }).join('') + '</div></div></div>';
     qsa('.nx', c).forEach(function (b) { b.onclick = function () { delNoteModal(b.getAttribute('data-note')); }; });
     qs('#ntb').onclick = function () { var v = qs('#nt').value.trim(); if (!v) return; api('addNote', { txnId: t.id, text: v }).then(function () { toast('Note added.'); refresh(); }).catch(function (e) { toast(e.message, 1); }); };
@@ -2121,7 +2121,7 @@ function splitModal(existingDocId) {
     return loadPdfLib().then(function (L) { return L.PDFDocument.load(bytes, { ignoreEncryption: true }); }).then(function (doc) {
       state.bytes = bytes; state.name = name; state.pages = doc.getPageCount();
       var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      qs('#sbody', m).innerHTML = '<div class="split" style="margin-top:14px"><div><iframe src="' + url + '" title="Packet preview"></iframe><p class="sub" style="margin-top:6px">' + h(name) + ' · ' + state.pages + (state.pages === 1 ? ' page' : ' pages') + '</p></div><div><b class="gt">Assign Pages</b><p class="sub" style="margin:8px 0 12px">From page · to page · checklist item</p><div id="rngs"></div><button class="link" id="addr">+ Add Range</button>' +
+      qs('#sbody', m).innerHTML = '<div class="split" style="margin-top:14px"><div><iframe src="' + url + '" title="Packet preview"></iframe><p class="sub" style="margin-top:6px">' + h(name) + ' · ' + state.pages + (state.pages === 1 ? ' page' : ' pages') + '</p></div><div><b class="gt">Assign Pages</b><p class="sub" style="margin:8px 0 12px">From page · To page · Checklist item</p><div id="rngs"></div><button class="link" id="addr">+ Add Range</button>' +
         '<div class="actions"><button class="btn" id="sgo">Split &amp; Upload</button></div></div></div>';
       addRange(1, state.pages);
       qs('#addr', m).onclick = function () { var last = qsa('.rng', m).pop(); var s = last ? Math.min(state.pages, Number(qsa('input', last)[1].value) + 1) : 1; addRange(s, state.pages); };
@@ -2360,7 +2360,7 @@ function reviewView() {
       '<h2>Checklist Items Waiting (' + d.items.length + ')</h2>' +
       (d.items.length ? '<div class="gb" style="padding:4px 0">' + d.items.map(function (it) {
         return '<div class="row" style="align-items:flex-start"><div class="n"><b>' + h(it.itemTitle) + '</b><small>' + h(it.forms) + '</small><a class="rvfile" href="#/t/' + h(it.txnId) + '">' + reviewAddrHtml(reviewAddrSource(it, map), 'span') + '</a><div class="note">' + h(it.typeLabel) + ' · ' + h(it.agentName) + ' · ' + h(fmtTs(it.submittedAt)) + '</div>' +
-          '<div class="docs">' + it.docs.map(function (x) { return '<button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (pages ' + h(x.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
+          '<div class="docs">' + it.docs.map(function (x) { return '<button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (Pages ' + h(x.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
           (it.notes || []).map(function (n) { return '<div class="note">' + (n.kind === 'rejection' ? '<span class="rt">Earlier rejection</span> ' : n.kind === 'resubmit' ? '<span class="gt">Agent resubmitted</span> ' : '') + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('') + '</div>' +
           '<div class="acts" style="flex-direction:column;align-items:stretch;min-width:240px"><textarea class="rn" placeholder="Note (required to reject)" style="min-height:60px;margin:0"></textarea><div style="display:flex;gap:8px"><button class="btn sm rv" data-item="' + h(it.itemId) + '" data-d="approve">Approve</button><button class="btn red sm rv" data-item="' + h(it.itemId) + '" data-d="reject">Reject</button></div></div></div>';
       }).join('') + '</div>' : '<div class="card gb">Nothing is waiting for review.</div>');
@@ -2396,8 +2396,8 @@ S.reviewDraft = S.reviewDraft || {};
 function cancelCards(cs, map) {
   return cs.length ? '<h2>Cancellation Requests</h2>' + cs.map(function (c) {
     var r = c.request || {};
-    return '<div class="rb card" style="padding:18px"><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(c, map), 'b') + '<p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
-      (r.relist === true ? '<div class="note"><b class="gt">Back on market: yes</b> · approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: no</div>' : '') + '</div>' +
+    return '<div class="rb card" style="padding:18px"><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(c, map), 'b') + '<p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · Requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
+      (r.relist === true ? '<div class="note"><b class="gt">Back on market: Yes</b> · Approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: No</div>' : '') + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="ub" href="#/t/' + h(c.txnId) + '">Open File</a><button class="btn sm cdec" data-id="' + h(c.txnId) + '" data-a="1">Approve</button><button class="btn red sm cdec" data-id="' + h(c.txnId) + '" data-a="">Deny</button></div></div></div>';
   }).join('') : '';
 }
@@ -2420,7 +2420,7 @@ function batchQueue(d, map, closes) {
     (groups.length ? '<div class="gb" style="padding:4px 0">' + groups.map(function (g) {
       var dr = S.reviewDraft[g.txnId] || {}, drafted = Object.keys(dr).filter(function (k) { return dr[k] && dr[k].decision; }).length;
       return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit;align-items:flex-start"><div class="n">' + reviewAddrHtml(reviewAddrSource(g, map), 'b') + '<small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
-        '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
+        '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · Latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
         '<div class="acts"><span class="btn sm">Review ' + g.items.length + '</span></div></a>';
     }).join('') + '</div>' : '<div class="card gb">Nothing is waiting for review.</div>');
   page('review', inner, wireCancelCards);
@@ -2442,11 +2442,11 @@ function batchReviewView(txnId) {
       '<p class="sub">Mark each item Approve or Reject. These are drafts until you press <b>Submit Review</b>. Items you leave unmarked stay waiting.</p>' +
       g.items.map(function (it) {
         var x = dr[it.itemId] || {};
-        return '<div class="card gb bri" data-item="' + h(it.itemId) + '" style="margin-bottom:14px"><div class="top" style="align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0">' + h(it.itemTitle) + '</h3><small>' + h(it.forms) + ' · submitted ' + h(fmtTs(it.submittedAt)) + '</small>' +
-          '<div class="docs">' + it.docs.map(function (doc, i) { return '<button class="dl pv' + (i === it.docs.length - 1 ? ' on' : '') + '" data-doc="' + h(doc.id) + '">' + h(doc.name) + (doc.pageRange ? ' (pages ' + h(doc.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
+        return '<div class="card gb bri" data-item="' + h(it.itemId) + '" style="margin-bottom:14px"><div class="top" style="align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0">' + h(it.itemTitle) + '</h3><small>' + h(it.forms) + ' · Submitted ' + h(fmtTs(it.submittedAt)) + '</small>' +
+          '<div class="docs">' + it.docs.map(function (doc, i) { return '<button class="dl pv' + (i === it.docs.length - 1 ? ' on' : '') + '" data-doc="' + h(doc.id) + '">' + h(doc.name) + (doc.pageRange ? ' (Pages ' + h(doc.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
           (it.notes || []).map(function (n) { return '<div class="note">' + (n.kind === 'rejection' ? '<span class="rt">Earlier rejection</span> ' : n.kind === 'resubmit' ? '<span class="gt">Resubmitted</span> ' : '') + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('') + '</div>' +
           '<div style="min-width:240px;display:flex;flex-direction:column;gap:8px"><div class="seg" role="radiogroup" aria-label="Decision"><button type="button" class="dec' + (x.decision === 'approve' ? ' on' : '') + '" data-d="approve">Approve</button><button type="button" class="dec' + (x.decision === 'reject' ? ' on' : '') + '" data-d="reject">Reject</button><button type="button" class="dec' + (!x.decision ? ' on' : '') + '" data-d="">Undecided</button></div>' +
-          '<textarea class="rn" placeholder="Note (optional; required to reject)" style="min-height:60px;margin:0">' + h(x.note || '') + '</textarea></div></div>' +
+          '<textarea class="rn" placeholder="Note (Optional; required to reject)" style="min-height:60px;margin:0">' + h(x.note || '') + '</textarea></div></div>' +
           '<div class="pvw" style="margin-top:12px"><div class="loading"><span class="spin"></span>Loading preview…</div></div></div>';
       }).join('') +
       '<div class="card gb" style="position:sticky;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span id="bsum" class="sub" style="margin:0"></span><button class="btn" id="bsub">Submit Review</button></div>';
@@ -2532,7 +2532,7 @@ function usersView() {
         var m = modal('<h2>' + (S.tcApi ? 'Add User' : 'Add Agent') + '</h2><div id="ae"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="af" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="al" maxlength="50" required></div>' +
           '<div class="f w2"><label>Email (their login) *</label><input type="email" id="am" autocapitalize="none" required></div><div class="f"><label>Phone *</label><input type="tel" id="ap" inputmode="tel" placeholder="000-000-0000" required></div>' +
           '<div class="f"><label>DRE # *</label><input id="aDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
-          '<div class="f"><label>Split % <small>agent share of gross</small></label><input id="aSp" inputmode="decimal" value="90" placeholder="90"></div><div class="f"><label>Annual cap ($)</label><input id="aCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="aCapN" maxlength="240" placeholder="Optional"></div>' +
+          '<div class="f"><label>Split % <small>Agent share of gross</small></label><input id="aSp" inputmode="decimal" value="90" placeholder="90"></div><div class="f"><label>Annual cap ($)</label><input id="aCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="aCapN" maxlength="240" placeholder="Optional"></div>' +
           '<p class="sub" style="grid-column:1/-1;margin:0">90 means 90% agent / 10% brokerage, the Enrique Esparza example. Leave cap blank when there is no annual cap.</p>' +
           (S.tcApi ? rolePicker(['agent'], !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="ab">Create User</button></div>');
         if (S.tcApi) wireRolePicker(m);
@@ -2570,7 +2570,7 @@ function usersView() {
         var m = modal('<h2>Edit User</h2><p class="sub">' + h(u.email || u.username) + '</p><div id="ee"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="ef" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="el" maxlength="50" required></div>' +
           '<div class="f"><label>Phone *</label><input type="tel" id="ep" inputmode="tel" placeholder="000-000-0000" required></div>' +
           '<div class="f"><label>DRE #</label><input id="eDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
-          '<div class="f"><label>Split %</label><input id="eSp" inputmode="decimal" placeholder="e.g. 90"></div><div class="f"><label>Annual cap ($)</label><input id="eCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="eCapN" maxlength="240"></div>' +
+          '<div class="f"><label>Split %</label><input id="eSp" inputmode="decimal" placeholder="E.g. 90"></div><div class="f"><label>Annual cap ($)</label><input id="eCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="eCapN" maxlength="240"></div>' +
           '<p class="sub" style="grid-column:1/-1;margin:0">Leave split blank to keep what is already saved. 90 / 10 is the Enrique Esparza example.</p>' +
           (canRoles ? rolePicker(rolesOf(u), !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="eb">Save</button></div>');
         qs('#ef', m).value = nm.f; qs('#el', m).value = nm.l; qs('#ep', m).value = u.phone || '';
@@ -3003,7 +3003,7 @@ function bdayLabel(b) {
 }
 function bdayFields(b) {
   var m = String(b || '').match(/^(?:(\d{4})-)?(\d{2})-(\d{2})$/) || [], cm = m[2] ? parseInt(m[2], 10) : 0, cd = m[3] ? parseInt(m[3], 10) : 0, i, o = '';
-  o += '<div class="f w3"><label for="cfBm">Birthday <small class="cmuted">(optional, year optional)</small></label><div class="bday"><select id="cfBm" aria-label="Birthday month"><option value="">Month</option>';
+  o += '<div class="f w3"><label for="cfBm">Birthday <small class="cmuted">(Optional, year optional)</small></label><div class="bday"><select id="cfBm" aria-label="Birthday month"><option value="">Month</option>';
   for (i = 1; i <= 12; i++) o += '<option value="' + i + '"' + (i === cm ? ' selected' : '') + '>' + BD_MONTHS[i - 1] + '</option>';
   o += '</select><select id="cfBd" aria-label="Birthday day"><option value="">Day</option>';
   for (i = 1; i <= 31; i++) o += '<option value="' + i + '"' + (i === cd ? ' selected' : '') + '>' + i + '</option>';
@@ -3040,7 +3040,7 @@ function clientForm(c, d, linked, curLender) {
     '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfSo">Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + d.sources.map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
     '<div class="f w3"><label for="cfGq">Groups</label><div class="chips gchips" id="cfG"></div><div class="xpick"><input type="search" id="cfGq" placeholder="Type a group name" autocomplete="off" maxlength="40" aria-autocomplete="list" aria-controls="cfGr"><div class="xres" id="cfGr" role="listbox" hidden></div></div></div>' +
-    '<div class="f w3"><label for="cfTg">Tags (comma separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="vip, first-time buyer"></div>' +
+    '<div class="f w3"><label for="cfTg">Tags (comma separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="VIP, first-time buyer"></div>' +
     (d.admin && isNew ? '<div class="f w3"><label for="cfO">Agent</label><select id="cfO">' + opt(S.user.id, uName(S.user) + ' (me)', ownerId) + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, ownerId); }).join('') + '</select></div>' : '') +
     (lendOn(d) ? '<div class="f w3"><label for="cfLq">Lender</label><div class="lpick" id="cfLp"><input type="search" id="cfLq" placeholder="Search this roster…" autocomplete="off" aria-label="Search lenders"><select id="cfLn" aria-label="Lender"></select>' +
       '<div class="lbtns"><button type="button" class="ub" id="cfLa">+ Add new lender</button><button type="button" class="link" id="cfLx">Clear</button></div></div><div id="cfLnew"></div></div>' : '') +
@@ -3273,16 +3273,16 @@ function importModal(d) {
     qs('#ibody', m).innerHTML = '<div class="loading"><span class="spin"></span>Reading ' + h(st.name) + '…</div>';
     api('crmImportPreview', body()).then(function (p) {
       st.mapping = p.mapping;
-      var colOpts = function (f) { return opt('', '— not imported —', p.mapping[f] === undefined ? '' : p.mapping[f]) + p.headers.map(function (hd, i) { return opt(i, hd || ('Column ' + (i + 1)), p.mapping[f]); }).join(''); };
+      var colOpts = function (f) { return opt('', '— Not imported —', p.mapping[f] === undefined ? '' : p.mapping[f]) + p.headers.map(function (hd, i) { return opt(i, hd || ('Column ' + (i + 1)), p.mapping[f]); }).join(''); };
       var stPill = { 'new': '<span class="pill p-ok">New</span>', duplicate: '<span class="pill p-pend">Duplicate</span>', invalid: '<span class="pill p-rej">Invalid</span>' };
       qs('#ibody', m).innerHTML = '<h3 class="csub">1 · Match columns <small>(' + h(st.name) + ', ' + p.total + ' rows)</small></h3><div class="imap">' +
         p.fields.map(function (f) { return '<div class="f"><label for="im_' + f + '">' + h(p.labels[f]) + '</label><select id="im_' + f + '" data-f="' + f + '">' + colOpts(f) + '</select></div>'; }).join('') + '</div>' +
         (p.named ? '' : '<div class="err">Match a name column (First Name, Last Name or Full Name).</div>') +
-        '<h3 class="csub">2 · Check the rows</h3><div class="icounts"><span class="pill p-ok">' + p.counts['new'] + ' new</span><span class="pill p-pend">' + p.counts.duplicate + ' duplicates</span><span class="pill p-rej">' + p.counts.invalid + ' invalid (skipped)</span></div>' +
+        '<h3 class="csub">2 · Check the rows</h3><div class="icounts"><span class="pill p-ok">' + p.counts['new'] + ' new</span><span class="pill p-pend">' + p.counts.duplicate + ' duplicates</span><span class="pill p-rej">' + p.counts.invalid + ' invalid (Skipped)</span></div>' +
         '<div class="tbl iprev"><table class="ctbl"><thead><tr><th>Row</th><th>Name</th><th>Result</th><th>Phone</th><th>Email</th><th>Status</th><th>Notes</th></tr></thead><tbody>' +
         p.rows.slice(0, 200).map(function (r) {
           var msg = (r.errors || []).concat(r.warnings || []).concat(r.dupOf ? [r.dupOf.name ? 'Matches ' + r.dupOf.name : 'Same as row ' + r.dupOf.row] : [])
-            .concat(r.lender && r.state !== 'invalid' ? ['Lender: ' + r.lender.name + (r.lender.company && r.lender.company !== r.lender.name ? ' · ' + r.lender.company : '') + (r.lender.isNew ? ' (new: will be added to the roster)' : ' (in the roster)')] : []);
+            .concat(r.lender && r.state !== 'invalid' ? ['Lender: ' + r.lender.name + (r.lender.company && r.lender.company !== r.lender.name ? ' · ' + r.lender.company : '') + (r.lender.isNew ? ' (New: will be added to the roster)' : ' (In the roster)')] : []);
           return '<tr><td data-l="Row">' + r.n + '</td><td class="cnm"><b>' + h(r.name || '—') + '</b></td><td data-l="Result">' + stPill[r.state] + '</td><td data-l="Phone">' + h(r.phone) + '</td><td data-l="Email">' + h(r.email) + '</td><td data-l="Status">' + h(r.status) + '</td><td data-l="Notes">' + h(msg.join(' · ')) + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (p.rows.length > 200 ? '<p class="cmuted">Showing the first 200 rows.</p>' : '') +
         '<h3 class="csub">3 · Duplicates</h3><div class="radios" id="idm"><label class="on"><input type="radio" name="idm" value="skip" checked>Skip them</label><label><input type="radio" name="idm" value="merge">Fill empty fields of the existing client (never overwrites)</label></div>' +
@@ -3344,7 +3344,7 @@ function lendersView() {
       var by = {}; d.lenders.forEach(function (l) { var k = l.ownerId; if (!by[k]) { by[k] = { name: l.ownerName || 'Agent', ls: [] }; groups.push(by[k]); } by[k].ls.push(l); });
       groups.sort(function (a, b) { return a.name.localeCompare(b.name); });
     }
-    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>in every agent’s roster</small></h2>' + table(co) + '</div>' : '';
+    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>In every agent’s roster</small></h2>' + table(co) + '</div>' : '';
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><h1>' + 'Lenders' + '</h1><p class="sub">' +
       (d.admin ? 'Each agent keeps their own roster. Pick an agent to narrow it.' : 'Your own lenders, to pick on your clients. Other agents don’t see this roster.') + '</p></div>' +
       '<div class="cact"><button class="btn" id="lAdd">+ Add lender</button></div></div>' +
@@ -3487,7 +3487,7 @@ function itemDocsModal(itemId) {   // checklist item attachments popup (replaces
   var d = S.txn, it = d.items.filter(function (x) { return x.id === itemId; })[0]; if (!it) return;
   var docs = docsOf(itemId), adm = !!S.v150 && isAdmin();
   var m = modal('<h2>Attachments · ' + h(it.title) + '</h2><p class="sub">' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '. Tap one to preview.</p><div class="docs adocs">' + docs.map(function (x) {
-    return '<span class="dwrap"><button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (pages ' + h(x.pageRange) + ')' : '') + '</button>' + (adm ? '<button class="dx" data-doc="' + h(x.id) + '" data-n="' + h(x.name) + '" title="Delete Attachment" aria-label="Delete ' + h(x.name) + '">×</button>' : '') + '</span>';
+    return '<span class="dwrap"><button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (Pages ' + h(x.pageRange) + ')' : '') + '</button>' + (adm ? '<button class="dx" data-doc="' + h(x.id) + '" data-n="' + h(x.name) + '" title="Delete Attachment" aria-label="Delete ' + h(x.name) + '">×</button>' : '') + '</span>';
   }).join('') + '</div>');
   var esc = function (e) { if (e.key === 'Escape' && document.body.contains(m) && !qs('.modal ~ .modal')) m.close(); };
   var close0 = m.close; m.close = function () { document.removeEventListener('keydown', esc); close0(); };
@@ -3511,7 +3511,7 @@ function itemNotesModal(itemId) {
   var d = S.txn, it = d.items.filter(function (x) { return x.id === itemId; })[0]; if (!it) return;
   var ns = itemNoteList(d, it).slice().reverse();
   var m = modal('<h2>Notes · ' + h(it.title) + '</h2><p class="sub">' + (ns.length ? ns.length + (ns.length === 1 ? ' note' : ' notes') + ', newest first.' : 'No notes on this item yet.') + '</p><div class="feed nfeed">' + ns.map(function (n) {
-    return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">Rejection Note</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>';
+    return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">Rejection Note</span> ' : n.kind === 'resubmit' ? '<span class="gt">Resubmitted</span> ' : n.kind === 'review' ? '<span class="gt">Approved</span> ' : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>';
   }).join('') + '</div>' + (d.txn.readOnly ? '' : '<div id="me"></div><textarea id="mt" placeholder="Add a note for this item"></textarea><div class="actions"><button class="btn" id="mb">Add Note</button></div>'));
   qsa('.nx', m).forEach(function (b) { b.onclick = function () { m.close(); delNoteModal(b.getAttribute('data-note')); }; });
   if (qs('#mb', m)) qs('#mb', m).onclick = function () {
@@ -3522,7 +3522,7 @@ function itemNotesModal(itemId) {
 }
 function goalsYear(g) { return String((window.TC_CONFIG || {}).GOALS_YEAR || (g && g.year) || new Date().getFullYear()); }
 function goalBars(g) {
-  var row = function (lbl, have, goal, pct) { return '<div class="gl"><div class="glh"><span>' + lbl + '</span><b>' + have + (goal ? ' <small>/ ' + goal + ' · ' + pct + '%</small>' : ' <small>· no goal</small>') + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; };
+  var row = function (lbl, have, goal, pct) { return '<div class="gl"><div class="glh"><span>' + lbl + '</span><b>' + have + (goal ? ' <small>/ ' + goal + ' · ' + pct + '%</small>' : ' <small>· No goal</small>') + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; };
   return '<div class="goals gb"><div class="ttl">' + h(goalsYear(g)) + ' Goals<span class="rank">Rank <b class="gt">#' + h(g.rank) + '</b></span></div>' +
     row('Units closed', g.closedUnits, g.units ? String(g.units) : '', g.unitsPct) + row('Volume closed', moneyShort(g.closedVolume), g.volume ? moneyShort(g.volume) : '', g.volumePct) + '</div>';
 }
@@ -3535,7 +3535,7 @@ function goalsModal() {
   var m = modal('<h2>Goals</h2><div id="ge"><div class="loading"><span class="spin"></span>Loading…</div></div>');
   api('getGoals').then(function (r) {
     var g = r.goals || {};
-    qs('#ge', m).innerHTML = '<p class="sub">Your ' + h(goalsYear(g)) + ' goals. Closed units count each side you represent; volume is the sales price per side.</p><div id="gx"></div><div class="fgrid"><div class="f"><label for="gu">Units (closed sides)</label><input type="text" inputmode="numeric" id="gu" value="' + (g.units || '') + '" placeholder="e.g. 12"></div><div class="f w2"><label for="gv">Volume ($)</label><input type="text" inputmode="numeric" id="gv" value="' + (g.volume ? money(g.volume) : '') + '" placeholder="e.g. $10,000,000"></div></div><div class="actions"><button class="btn" id="gb">Save Goals</button></div>';
+    qs('#ge', m).innerHTML = '<p class="sub">Your ' + h(goalsYear(g)) + ' goals. Closed units count each side you represent; volume is the sales price per side.</p><div id="gx"></div><div class="fgrid"><div class="f"><label for="gu">Units (closed sides)</label><input type="text" inputmode="numeric" id="gu" value="' + (g.units || '') + '" placeholder="E.g. 12"></div><div class="f w2"><label for="gv">Volume ($)</label><input type="text" inputmode="numeric" id="gv" value="' + (g.volume ? money(g.volume) : '') + '" placeholder="E.g. $10,000,000"></div></div><div class="actions"><button class="btn" id="gb">Save Goals</button></div>';
     qs('#gv', m).onblur = function () { var n = Number(this.value.replace(/[$,\s]/g, '')); if (n) this.value = money(n); };
     qs('#gb', m).onclick = function () {
       var u = qs('#gu', m).value.replace(/[,\s]/g, ''), v = qs('#gv', m).value.replace(/[$,\s]/g, '');

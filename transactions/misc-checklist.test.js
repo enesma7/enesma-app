@@ -50,7 +50,7 @@ var listing = [
   { phase: 'listing', forms: 'Listing Documents', title: 'MLS Print out (Active)' },
   { phase: 'listing', misc: true, forms: 'Rename to what you uploaded', title: 'Misc', code: 'L_MISC1' },
   { phase: 'listing', misc: true, category: 'Misc', forms: 'Rename to what you uploaded', title: 'Misc', code: 'L_MISC2' },
-  { phase: 'listing', forms: 'Listing Documents · optional', title: 'Rejected Offers - Complete Offer (& sup docs)' },
+  { phase: 'listing', forms: 'Listing Documents · Optional', title: 'Rejected Offers - Complete Offer (& sup docs)' },
   { phase: 'listing', cancel: true, forms: 'Required to request cancellation', title: 'Cancellation of Listing' }
 ];
 var listingHeads = headings(listing);
