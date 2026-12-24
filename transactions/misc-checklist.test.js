@@ -8,8 +8,8 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=90') >= 0);
-assert.ok(html.indexOf('app.css?v=79') >= 0);
+assert.ok(html.indexOf('app.js?v=91') >= 0);
+assert.ok(html.indexOf('app.css?v=80') >= 0);
 assert.ok(app.indexOf("if (it.misc) return 'Misc'") < 0, 'Misc items no longer force a Misc category');
 assert.ok(app.indexOf('function checklistCats') >= 0);
 assert.ok(app.indexOf('Required for compliance · Only admins can remove uploaded documents.') >= 0);

@@ -304,6 +304,7 @@ var PDF_B64 = 'JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb
 var DB = { users: [], txns: [], items: [], docs: [], notes: [], audit: [], sessions: {} };
 DB.users.push({ id: 'U1', username: 'admin@demo.test', pw: 'demo', name: 'Enrique Esparza', firstName: 'Enrique', lastName: 'Esparza', email: 'admin@demo.test', phone: '', dre: '01926362', role: 'admin', owner: true, active: true, mustChange: false, lastLogin: daysAgo(1), locked: false });
 DB.users.push({ id: 'U2', username: 'agent@demo.test', pw: 'demo', name: 'Alex Rivera', firstName: 'Alex', lastName: 'Rivera', email: 'agent@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: daysAgo(2), locked: false });
+DB.users.push({ id: 'U6gIZHfhfvzyi5I', username: 'lilia@demo.test', pw: 'demo', name: 'Lilia Amador', firstName: 'Lilia', lastName: 'Amador', email: 'lilia@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: daysAgo(1), locked: false });
 DB.users.push({ id: 'U3', username: 'sample@demo.test', pw: '', name: 'Sample Agent', firstName: 'Sample', lastName: 'Agent', email: 'sample@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: true, lastLogin: '', locked: false });
 DB.users.push({ id: 'U4', username: 'nosplit@demo.test', pw: 'demo', name: 'Casey Blank', firstName: 'Casey', lastName: 'Blank', email: 'nosplit@demo.test', phone: '951-555-0199', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: '', locked: false });
 
@@ -779,6 +780,7 @@ var EBD = { cats: [], vendors: [], agents: {}, entries: [] };
   EBD.vendors.push({ id: 'EV2', name: 'Inland MLS', email: '', phone: '', address: '', tin: '', is1099: false, archived: false });
   EBD.agents.U1 = { address: '', tin: '', splitPct: 90, capAmount: '', capNote: '' };
   EBD.agents.U2 = { address: '', tin: '', splitPct: 70, capAmount: '', capNote: '' };
+  EBD.agents.U6gIZHfhfvzyi5I = { address: '', tin: '', splitPct: '', capAmount: '', capNote: '' };
   var y = new Date().getFullYear(), cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
   [['expense', y + '-01-15', 450, 'Advertising & Marketing', 'vendor', 'EV1', 'Credit Card', 'Yard signs'], ['expense', y + '-02-01', 89.99, 'Software & Subscriptions', '', '', 'Credit Card', 'Transaction software'], ['expense', y + '-02-10', 320, 'MLS/Association Dues', 'vendor', 'EV2', 'ACH/Transfer', 'Quarterly dues'],
    ['income', y + '-03-05', 1500, 'Referral Income', '', '', 'Check', 'Referral from Phoenix office'], ['expense', y + '-03-20', 12600, 'Agent Commission Payouts', 'agent', 'U2', 'ACH/Transfer', 'Sample payout'], ['expense', y + '-04-02', 275, 'Advertising & Marketing', 'vendor', 'EV1', 'Check', 'Open house signs']].forEach(function (r, i) {
@@ -844,6 +846,7 @@ A.mebLoad = function (b, u) {
     else if (oldPay) { amt = oldPay.amount; basis = 'paid'; }
     else if (pend) { amt = Number(pend.amount) || 0; basis = 'cda_pending'; }
     else if (split !== null && g) { amt = Math.round(g * split) / 100; basis = 'split'; }
+    if (posted && posted.payeeId && posted.payeeId !== u.id) amt = null;
     return { txnId: t.id, title: title(t), type: t.type, closedAt: String(t.closedAt || '').slice(0, 10), year: String(t.closedAt || '').slice(0, 4), amount: amt, basis: basis };
   });
   return { categories: MEB_CATS, commission: com, expenses: MEBX.filter(function (e) { return e.agentId === u.id && !e.deleted; }).map(mebOut).sort(function (a, c) { return String(c.date).localeCompare(String(a.date)); }) };
@@ -928,15 +931,19 @@ DB.cda = {}; DB.cdaPending = [];
   DB.cdaPending.push({ id: 'CPsampleA', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':agent:U2', type: 'expense', amount: 2560, payeeName: 'Alex Rivera', payeeType: 'agent', payeeId: 'U2', kind: 'primary', status: 'pending', memo: 'Agent commission · CDA v1' });
 })();
 (function () {
-  var t = mkTxn('purchase', { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316', side: 'seller', contractDate: '2026-11-20', estCloseDate: '2026-12-18', purchasePrice: '535000', finalPrice: '535000', emdAmount: '10000', buyers: [P('Sample Buyer')], sellers: [P('Sample Seller')], otherAgentName: 'Sample Agent', otherAgentBrokerage: 'Sample Realty', escrowCompany: 'Inland Escrow', listingCommission: '5350', listingCommissionType: 'amount', commission: '5350', commissionType: 'amount' }, 'U2', { status: 'Closed', closedAt: '2026-12-18', retentionUntil: addYears('2026-12-18', 7) });
-  var header = { address: '17455 Marygold Ave', street: '17455 Marygold Ave', city: 'Bloomington', state: 'CA', zip: '92316', price: 535000, commission: 5350, commissionType: 'amount', totalGross: 5350, agentName: 'Alex Rivera', side: 'seller', type: 'purchase' };
+  var t = mkTxn('purchase', { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316', side: 'seller', contractDate: '2026-11-20', estCloseDate: '2026-12-18', purchasePrice: '535000', finalPrice: '535000', emdAmount: '10000', buyers: [P('Sample Buyer')], sellers: [P('Sample Seller')], otherAgentName: 'Sample Agent', otherAgentBrokerage: 'Sample Realty', escrowCompany: 'Inland Escrow', listingCommission: '5350', listingCommissionType: 'amount', commission: '5350', commissionType: 'amount' }, 'U6gIZHfhfvzyi5I', { status: 'Closed', closedAt: '2026-12-18', retentionUntil: addYears('2026-12-18', 7) });
+  var header = { address: '17455 Marygold Ave', street: '17455 Marygold Ave', city: 'Bloomington', state: 'CA', zip: '92316', price: 535000, commission: 5350, commissionType: 'amount', totalGross: 5350, agentName: 'Lilia Amador', side: 'seller', type: 'purchase' };
   var lines = [
     { kind: 'brokerage', amount: 250, name: 'ENESMA Realty', agentId: '', note: '' },
-    { kind: 'primary', amount: 4750, name: 'Alex Rivera', agentId: 'U2', note: '' },
+    { kind: 'primary', amount: 4750, name: 'Lilia Amador', agentId: 'U6gIZHfhfvzyi5I', note: '' },
     { kind: 'admin_fee', amount: 350, name: 'ENESMA Realty', agentId: '', note: '' }
   ];
   var cda = { txnId: t.id, version: 1, status: 'executed', lines: lines, envelopeId: 'env-marygold', header: header, updatedAt: now() };
   DB.cda[t.id] = { cda: cda, executed: JSON.parse(JSON.stringify(cda)), versions: [{ version: 1, status: 'executed', at: now() }] };
+  var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  EBD.entries.push({ id: 'EEmaryInc', type: 'income', date: '2026-12-18', amount: 5000, categoryId: cat('Commission Income'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Gross commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':brokerage', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  EBD.entries.push({ id: 'EEmaryFee', type: 'income', date: '2026-12-18', amount: 350, categoryId: cat('Transaction/Admin Fees'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Admin fee · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':admin_fee', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  EBD.entries.push({ id: 'EEmaryPay', type: 'expense', date: '2026-12-18', amount: 4750, categoryId: cat('Agent Commission Payouts'), payeeType: 'agent', payeeId: 'U6gIZHfhfvzyi5I', payeeName: 'Lilia Amador', method: 'Escrow Disbursement', memo: 'Agent commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':agent:U6gIZHfhfvzyi5I', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
 })();
 function cdaAgentBrief() {
   return DB.users.filter(function (x) { return x.active && (x.role === 'agent' || x.role === 'admin'); }).map(function (x) { return { id: x.id, name: x.name }; });
@@ -1175,7 +1182,7 @@ A.ebConfirmEscrowCheck = function (b, u) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(depositDate)) Fail('Enter the date the check was deposited.');
   if (!String(b.checkNumber || '').trim()) Fail('Enter the check number.');
   var amount = ebNum(b.amount); if (!(amount > 0)) Fail('Enter the check amount.');
-  var expected = window.TCCda.grossOf(rec.executed.header || cdaPack(t).header), difference = window.TCCda.round2(amount - expected), match = difference === 0;
+  var expected = window.TCCda.enesmaPayable(rec.executed.lines || []), difference = window.TCCda.round2(amount - expected), match = difference === 0;
   rec.escrowCheck = { date: depositDate, depositDate: depositDate, checkNumber: String(b.checkNumber).trim(), amount: amount, expected: expected, difference: difference, match: match, confirmedAt: now(), confirmedBy: u.id, locked: false };
   var incomePosted = false;
   if (match) {
@@ -1188,9 +1195,9 @@ A.ebConfirmEscrowCheck = function (b, u) {
   return { escrowCheck: rec.escrowCheck, incomePosted: incomePosted };
 };
 function cdaDepositExpected(t, rec) {
-  var header = rec && rec.executed && rec.executed.header;
-  if (header && window.TCCda) return window.TCCda.grossOf(header);
-  return ebGrossM(t);
+  var lines = rec && rec.executed && rec.executed.lines;
+  if (lines && window.TCCda && window.TCCda.enesmaPayable) return window.TCCda.enesmaPayable(lines);
+  return 0;
 }
 function cdaDepositOut(t, rec) {
   var i = t.intake || {}, chk = (rec && rec.escrowCheck) || null;

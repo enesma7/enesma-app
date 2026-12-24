@@ -523,7 +523,8 @@ h1.taddr{margin-bottom:2px}
 .ebsw button:disabled{opacity:.35;cursor:not-allowed}
 .ebsw button:focus-visible{outline:2px solid #000007;outline-offset:2px}
 .ebtabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 16px;padding-bottom:4px}
-.ebtabs a{flex:0 0 auto;padding:9px 14px;border-radius:8px;text-decoration:none;color:var(--k);font-weight:600;font-size:14px;border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;min-height:40px;display:inline-flex;align-items:center}
+.ebtabs a{flex:0 0 auto;padding:9px 14px;border-radius:8px;text-decoration:none;color:var(--k);font-weight:600;font-size:14px;border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;min-height:40px;display:inline-flex;align-items:center;gap:6px}
+.ebtabs a .ebflag{margin-left:0;align-self:center}
 .ebtabs a.on{background:var(--gold)}
 .ebbar,.ebfilt{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:0 0 14px}
 .ebfilt label,.ebbar label{display:flex;flex-direction:column;font-size:12px;font-weight:600;color:var(--soft);gap:4px}
@@ -636,7 +637,7 @@ h1.taddr{margin-bottom:2px}
 @media(max-width:600px){
   .ebtabs{flex-wrap:wrap;overflow-x:visible;gap:6px;padding-bottom:0}
   .ebtabs a{flex:0 0 auto;padding:6px 10px;font-size:12px;min-height:36px;border-radius:7px}
-  .ebtabs a .ebflag{font-size:10px;padding:1px 5px;min-width:16px;text-align:center}
+  .ebtabs a .ebflag{font-size:10px;padding:1px 5px;min-width:16px;text-align:center;margin-left:0}
   .ebbar{gap:6px;align-items:center}
   .ebbar .btn,.ebbar .ub{font-size:12px;padding:6px 8px;min-height:36px;gap:4px}
 }

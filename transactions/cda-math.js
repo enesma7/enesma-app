@@ -73,6 +73,19 @@
     return { sum: sum, gross: g, diff: diff, primary: primary, remainder: remainder, others: others, under: under, mismatch: diff !== 0 || under };
   }
   function grossOf(header) { return round2(header && header.totalGross); }
+  /* Broker check ENESMA deposits: brokerage, admin fee, and any other line payable to ENESMA Realty. Agent splits are paid at closing. */
+  function enesmaPayable(lines) {
+    var total = 0;
+    (lines || []).forEach(function (l) {
+      var amt = round2(num(l && l.amount));
+      if (!(amt > 0)) return;
+      var kind = String((l && l.kind) || '');
+      if (AGENT_KINDS[kind]) return;
+      var name = String((l && l.name) || '').trim().toLowerCase();
+      if (kind === 'brokerage' || kind === 'admin_fee' || name === 'enesma realty') total = round2(total + amt);
+    });
+    return total;
+  }
   function finiteSplit(v) {
     if (v === '' || v == null) return null;
     var n = Number(v);
@@ -440,7 +453,7 @@
     ADMIN_FEE: ADMIN_FEE, BROKER_NAME: BROKER_NAME, OFFICE_MAIL: OFFICE_MAIL,
     KINDS: KINDS, EBOOKS_KINDS: EBOOKS, LABELS: LABELS, AGENT_KINDS: AGENT_KINDS, DEDUCT_FROM_PRIMARY: DEDUCT_FROM_PRIMARY,
     round2: round2, num: num, usd: usd, blank: blank, isCdaItem: isCdaItem, cloneLine: cloneLine,
-    ensureAdmin: ensureAdmin, sumLines: sumLines, settlement: settlement, rebalanceAmounts: rebalanceAmounts, grossOf: grossOf, splitOf: splitOf, splitAgentForEdit: splitAgentForEdit, overridesOf: overridesOf, agentAddress: agentAddress, adminFeeNote: adminFeeNote,
+    ensureAdmin: ensureAdmin, sumLines: sumLines, settlement: settlement, rebalanceAmounts: rebalanceAmounts, grossOf: grossOf, enesmaPayable: enesmaPayable, splitOf: splitOf, splitAgentForEdit: splitAgentForEdit, overridesOf: overridesOf, agentAddress: agentAddress, adminFeeNote: adminFeeNote,
     applySplitLines: applySplitLines, fallbackSuggest: fallbackSuggest, ensureSkeleton: ensureSkeleton, linesForEdit: linesForEdit, booksLines: booksLines,
     sideLabel: sideLabel, headerFromTxn: headerFromTxn, pdfFields: pdfFields, cdaSignHeading: cdaSignHeading, signRects: signRects
   };

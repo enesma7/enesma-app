@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=44';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=47';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -1079,7 +1079,7 @@ function ebDepositCard(row, registered) {
   var title = ebFullAddr(row, '') || 'Transaction';
   var meta = registered
     ? '<p class="ebpend-meta">Registered · ' + h(fmtDate(row.depositDate)) + (row.checkNumber ? ' · Check ' + h(row.checkNumber) : '') + '</p>'
-    : '<p class="ebpend-meta">Closed ' + h(fmtDate(row.closedAt)) + '</p>';
+    : '';
   var amtLabel = registered ? 'Amount' : 'Expected Check';
   var amt = registered && row.amount !== '' && row.amount != null ? row.amount : row.expected;
   return '<article class="ebpend ebdep" data-dep="' + h(row.txnId) + '"><div class="ebpend-top"><span class="ebflag">' + (registered ? 'Registered' : 'Pending') + '</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(row) + '</h2>' + meta +

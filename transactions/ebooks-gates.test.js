@@ -122,7 +122,7 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
           assert.strictEqual(agentRows[0].date, '2026-12-31');
           var agentAmt = agentRows[0].amount, agentEntryId = agentRows[0].id;
           return call({ action: 'cdaGet', token: token, txnId: open.id }).then(function (again) {
-            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, checkNumber: '4400', amount: again.header.totalGross }).then(function () {
+            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, checkNumber: '4400', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) }).then(function () {
               throw new Error('deposit date should be required');
             }, function (err) { assert.ok(/deposited/.test(err.message)); });
           }).then(function () {
@@ -135,7 +135,7 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
             assert.strictEqual(cdaKeys(noIncome.entries || [], open.id).length, 3);
             return call({ action: 'cdaGet', token: token, txnId: open.id });
           }).then(function (again) {
-            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, depositDate: '2027-01-02', checkNumber: '4400', amount: again.header.totalGross });
+            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, depositDate: '2027-01-02', checkNumber: '4400', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) });
           }).then(function (chk) {
             assert.strictEqual(chk.escrowCheck.match, true);
             assert.strictEqual(chk.incomePosted, true);

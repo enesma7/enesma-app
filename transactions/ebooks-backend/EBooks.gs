@@ -324,7 +324,7 @@ EB_ACTIONS.ebConfirmEscrowCheck = function (ctx) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(depositDate)) fail_('Enter the date the check was deposited.', 'BAD_REQUEST');
   if (!ebText_(b.checkNumber, 40)) fail_('Enter the check number.', 'BAD_REQUEST');
   var amt = ebMoney_(b.amount); if (isNaN(amt) || amt <= 0) fail_('Enter the check amount.', 'BAD_REQUEST');
-  var expected = Number((c.data.header || {}).totalGross) || 0, diff = Math.round((amt - expected) * 100) / 100, match = Math.abs(diff) < 0.01;
+  var expected = ebEnesmaPayable_(c), diff = Math.round((amt - expected) * 100) / 100, match = Math.abs(diff) < 0.01;
   var chk = { date: depositDate, depositDate: depositDate, checkNumber: ebText_(b.checkNumber, 40), amount: amt, expected: expected, difference: diff, match: match, cdaVersion: Number(c.version), by: ctx.user.id, at: nowIso_() };
   update_('CDA', c, { escrowCheck: chk, updatedAt: nowIso_() });
   var incomePosted = false;
@@ -340,10 +340,20 @@ EB_ACTIONS.ebConfirmEscrowCheck = function (ctx) {
   audit_('escrow_check_confirmed', t.id, '', chk);
   return { escrowCheck: chk, incomePosted: incomePosted };
 };
+function ebEnesmaPayable_(c) {
+  var lines = (c && c.data && c.data.lines) || [], total = 0;
+  var agent = { primary: 1, co_list: 1, co_buyer: 1, referral_inhouse: 1 };
+  lines.forEach(function (l) {
+    var amt = Number(l && l.amount) || 0; if (!(amt > 0)) return;
+    var kind = String((l && l.kind) || '');
+    if (agent[kind]) return;
+    var name = String((l && l.name) || '').trim().toLowerCase();
+    if (kind === 'brokerage' || kind === 'admin_fee' || name === 'enesma realty') total += amt;
+  });
+  return Math.round(total * 100) / 100;
+}
 function ebDepositExpected_(t, c) {
-  var header = c && c.data && c.data.header;
-  if (header && header.totalGross !== undefined && header.totalGross !== '') return Number(header.totalGross) || 0;
-  return ebGross_(t);
+  return ebEnesmaPayable_(c);
 }
 function ebDepositOut_(t, c) {
   var i = t.intake || {}, chk = (c && c.escrowCheck) || {};

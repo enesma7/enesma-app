@@ -88,11 +88,11 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(res.approved, 1);
     return call({ action: 'cdaGet', token: token, txnId: txnId });
   }).then(function (again) {
-    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: again.header.totalGross });
+    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) });
   }).then(function () {
     return call({ action: 'cdaGet', token: token, txnId: txnId });
   }).then(function (again) {
-    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: again.header.totalGross });
+    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) });
   }).then(function () {
     return call({ action: 'ebLoad', token: token });
   }).then(function (book) {

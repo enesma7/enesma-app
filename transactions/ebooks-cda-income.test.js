@@ -109,9 +109,16 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.ok(payee.fromTxns >= M.round2(gross - 600));
     return call({ action: 'cdaGet', token: token, txnId: txnId });
   }).then(function (pack) {
-    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '88', amount: pack.header.totalGross });
+    var payable = M.enesmaPayable((pack.executed && pack.executed.lines) || []);
+    assert.strictEqual(payable, 600);
+    assert.notStrictEqual(payable, pack.header.totalGross);
+    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '88', amount: pack.header.totalGross }).then(function (grossChk) {
+      assert.strictEqual(grossChk.escrowCheck.match, false);
+      return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '88', amount: payable });
+    });
   }).then(function (chk) {
     assert.strictEqual(chk.escrowCheck.match, true);
+    assert.strictEqual(chk.escrowCheck.expected, 600);
     return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-05', checkNumber: '88', amount: chk.escrowCheck.expected });
   }).then(function () {
     return call({ action: 'ebLoad', token: token });
