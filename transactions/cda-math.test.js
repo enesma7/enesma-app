@@ -17,13 +17,13 @@ assert.ok(uiSrc.indexOf('Standard per-transaction admin fee') < 0);
 assert.ok(uiSrc.indexOf('M.adminFeeNote(l.note)') >= 0, 'admin fee mail-to uses the office-address note');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 assert.ok(html.indexOf('cda-math.js?v=13') >= 0);
-assert.ok(html.indexOf('cda-ui.js?v=23') >= 0);
+assert.ok(html.indexOf('cda-ui.js?v=24') >= 0);
 assert.ok(html.indexOf('mock.js') < 0, 'demo data is lazy-loaded, not in index.html');
-assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=42'") >= 0, 'app.js loads mock.js v41 in demo mode');
+assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=43'") >= 0, 'app.js loads mock.js v43 in demo mode');
 assert.ok(html.indexOf('app.js?v=89') >= 0);
 assert.ok(html.indexOf('app.css?v=78') >= 0);
 assert.ok(html.indexOf('cda-math.js?v=12') < 0);
-assert.ok(html.indexOf('cda-ui.js?v=22') < 0);
+assert.ok(html.indexOf('cda-ui.js?v=23') < 0);
 assert.ok(html.indexOf('mock.js?v=37') < 0);
 assert.ok(html.indexOf('app.js?v=78') < 0);
 assert.ok(html.indexOf('app.js?v=79') < 0);
@@ -577,7 +577,7 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
         return call({ action: 'ebCdaDecide', token: token, ids: q.pending.map(function (p) { return p.id; }), decision: 'approve' });
       }).then(function (res) {
         assert.ok(res.approved >= 1);
-        assert.ok(res.awaitingDeposit >= 1);
+        assert.strictEqual(res.awaitingDeposit, 0);
         var gross = 0;
         return call({ action: 'cdaGet', token: token, txnId: closed.id }).then(function (again) {
           gross = again.header.totalGross;

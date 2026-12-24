@@ -13,7 +13,7 @@ var gs = fs.readFileSync(__dirname + '/uploads-backend/Uploads.gs', 'utf8');
 
 assert.ok(html.indexOf('app.js?v=89') >= 0);
 assert.ok(html.indexOf('app.css?v=78') >= 0);
-assert.ok(app.indexOf("'mock.js?v=42'") >= 0);
+assert.ok(app.indexOf("'mock.js?v=43'") >= 0);
 assert.ok(app.indexOf("indexOf('large_upload')") >= 0);
 assert.ok(app.indexOf("api('uploadBegin'") >= 0);
 assert.ok(app.indexOf("api('uploadChunk'") >= 0);

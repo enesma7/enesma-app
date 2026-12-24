@@ -69,13 +69,13 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
       return call({ action: 'ebCdaDecide', token: token, ids: [id, bro.id], decision: 'approve' });
     });
   }).then(function (res) {
-    assert.strictEqual(res.approved, 0);
-    assert.ok(res.awaitingDeposit >= 2);
+    assert.strictEqual(res.approved, 2);
+    assert.strictEqual(res.awaitingDeposit, 0);
     return call({ action: 'ebLoad', token: token });
   }).then(function (book) {
-    assert.strictEqual(rows(book.entries, txnId).length, 0);
-    return call({ action: 'setStatus', token: token, id: txnId, status: 'Closed', closeDate: '2026-12-31', finalPrice: '615000' });
-  }).then(function () {
+    var posted = rows(book.entries, txnId);
+    assert.strictEqual(posted.length, 2);
+    assert.ok(posted.every(function (e) { return e.type === 'income' && e.date === '2026-12-31'; }));
     return call({ action: 'eb1099', token: token, year: '2026' });
   }).then(function (before) {
     var prior = (before.payees || []).filter(function (p) { return p.id === 'U2'; })[0];
@@ -104,8 +104,10 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(bro.length, 1);
     assert.strictEqual(ag.length, 1);
     assert.strictEqual(fee[0].amount, 175);
-    assert.strictEqual(bro[0].amount, brokerAmt);
+    assert.strictEqual(bro[0].amount, M.round2(brokerAmt + agentAmt));
     assert.strictEqual(ag[0].amount, agentAmt);
+    assert.strictEqual(fee[0].date, '2026-12-31');
+    assert.strictEqual(bro[0].date, '2026-12-31');
     assert.strictEqual(book.categories.filter(function (c) { return c.id === fee[0].categoryId; })[0].name, 'Transaction/Admin Fees');
     return call({ action: 'eb1099', token: token, year: '2026' });
   }).then(function (y) {

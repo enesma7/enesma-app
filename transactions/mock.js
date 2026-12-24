@@ -803,7 +803,7 @@ function ebFmt(d) { return d ? d.slice(0, 3) + '-' + d.slice(3, 5) + '-' + d.sli
 function ebAgentsOut() { return DB.users.map(function (x) { var p = EBD.agents[x.id] || {}; return { id: x.id, name: x.name, email: x.email, phone: x.phone || '', active: !!x.active, owner: !!x.owner, address: p.address || '', tinLast4: p.tin ? p.tin.slice(-4) : '', hasTin: !!p.tin, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount, capNote: p.capNote || '' }; }); }
 function ebVOut(v) { return { id: v.id, name: v.name, email: v.email, phone: v.phone, address: v.address, tinLast4: v.tin ? v.tin.slice(-4) : '', hasTin: !!v.tin, is1099: v.is1099, archived: v.archived }; }
 A.ebLoad = function (b, u) {
-  ebGate(u); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
+  ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome(); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
   var txns = DB.txns.filter(function (t) { return t.status === 'Closed'; }).map(function (t) { var rec = (DB.cda || {})[t.id]; var executed = rec && rec.executed; return { id: t.id, title: ebTitle(t), type: t.type, side: t.side, closedAt: String(t.closedAt || '').slice(0, 10), retentionUntil: String(t.retentionUntil || '').slice(0, 10), archived: booksReady(t), booksExcluded: t.booksExcluded === true || t.booksExcluded === '1', agentId: t.agentId, agentName: (user(t.agentId) || {}).name || '', gross: executed ? (window.TCCda ? window.TCCda.grossOf(executed.header || {}) : ebGrossM(t)) : ebGrossM(t), importedIncome: !!keys['txn:' + t.id + ':income'] || !!keys['cda:' + t.id + ':brokerage'], importedPayout: !!keys['txn:' + t.id + ':payout:' + t.agentId] || !!keys['cda:' + t.id + ':agent:' + t.agentId], cdaStatus: executed ? 'executed' : (rec && rec.cda ? rec.cda.status : ''), cdaExecuted: !!executed }; });
   return { categories: EBD.cats, vendors: EBD.vendors.map(ebVOut), agents: ebAgentsOut(), entries: ebLive().map(ebEOut), txns: txns, methods: ['Check', 'ACH/Transfer', 'Wire', 'Credit Card', 'Debit Card', 'Cash', 'Zelle', 'Escrow Disbursement', 'Other'], threshold: 600 };
 };
@@ -1066,24 +1066,57 @@ A.cdaOnSigned = function (b, u) {
   return { cda: rec.cda, docId: doc.id, itemStatus: item ? item.status : '', queued: cdaQueue(t, rec.cda.lines), already: false };
 };
 function cdaIncomeRow(i) { return i.type === 'income' || String(i.importKey || '').slice(-10) === ':brokerage'; }
+function cdaBrokerageRow(i) { return String(i.importKey || '').slice(-10) === ':brokerage' || i.kind === 'brokerage'; }
 function actualCloseDate(t) {
   if (!t || t.status !== 'Closed') return '';
   var d = String(t.closedAt || '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
 }
-function matchedDeposit(rec) {
-  var chk = rec && rec.escrowCheck;
-  if (!chk || !chk.match) return '';
-  var d = String(chk.depositDate || '');
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+function cdaGrossCommission(txnId, brokerageAmt) {
+  var rec = DB.cda[txnId], lines = rec && rec.executed && rec.executed.lines, bro = 0, agents = 0, seen = {};
+  if (lines && window.TCCda && window.TCCda.booksLines) {
+    window.TCCda.booksLines(lines).forEach(function (l) {
+      if (l.kind === 'brokerage') bro = window.TCCda.round2(bro + l.amount);
+      else if (l.kind !== 'admin_fee') agents = window.TCCda.round2(agents + l.amount);
+    });
+    if (bro > 0 || agents > 0) return window.TCCda.round2(bro + agents);
+  }
+  bro = window.TCCda ? window.TCCda.round2(window.TCCda.num(brokerageAmt)) : Math.round((Number(brokerageAmt) || 0) * 100) / 100;
+  DB.cdaPending.forEach(function (p) {
+    if (p.txnId !== txnId || p.payeeType !== 'agent' || p.op === 'remove') return;
+    if (p.status === 'rejected' || p.status === 'superseded') return;
+    var id = p.payeeId || p.importKey; if (seen[id]) return; seen[id] = 1;
+    agents += Number(p.amount) || 0;
+  });
+  ebLive().forEach(function (e) {
+    var key = String(e.importKey || '');
+    if (key.indexOf('cda:' + txnId + ':agent:') !== 0) return;
+    var id = e.payeeId || key.slice(key.lastIndexOf(':') + 1); if (seen[id]) return; seen[id] = 1;
+    agents += Number(e.amount) || 0;
+  });
+  return Math.round((bro + agents) * 100) / 100;
 }
+function cdaPostAmount(i) { return cdaBrokerageRow(i) ? cdaGrossCommission(i.txnId, i.amount) : i.amount; }
 function upsertCda(i, date, setDate) {
   var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  var amount = cdaPostAmount(i);
   var live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   if (i.op === 'remove') { if (live) live.deleted = true; }
-  else if (live) { live.amount = i.amount; live.updatedAt = now(); if (setDate) live.date = date; }
-  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: i.amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Transaction/Admin Fees' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission Payouts')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  else if (live) { live.amount = amount; live.updatedAt = now(); if (setDate) live.date = date; }
+  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Transaction/Admin Fees' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission Payouts')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   i.status = 'approved';
+  i.entryId = live ? live.id : (i.entryId || '');
+}
+function cdaBackfillApprovedIncome() {
+  var n = 0;
+  DB.cdaPending.forEach(function (p) {
+    if (p.status !== 'awaiting_deposit' || !cdaIncomeRow(p) || p.op === 'remove') return;
+    var closeD = actualCloseDate(txn(p.txnId));
+    if (!closeD || !booksReady(txn(p.txnId))) return;
+    upsertCda(p, closeD, true); n++;
+  });
+  return n;
 }
 function cdaBackfillAdmin() {
   var n = 0;
@@ -1109,7 +1142,7 @@ function cdaBackfillAdmin() {
   });
   return n;
 }
-A.ebCdaPending = function (b, u) { ebGate(u); cdaBackfillAdmin(); return { pending: DB.cdaPending.filter(function (p) { return (!p.status || p.status === 'pending') && booksReady(txn(p.txnId)); }) }; };
+A.ebCdaPending = function (b, u) { ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome(); return { pending: DB.cdaPending.filter(function (p) { return (!p.status || p.status === 'pending') && booksReady(txn(p.txnId)); }) }; };
 A.ebCdaDecide = function (b, u) {
   ebGate(u); var ids = b.ids || [], decision = b.decision === 'approve' || b.decision === 'reject' ? b.decision : Fail('Choose approve or reject.');
   var approved = 0, rejected = 0, awaiting = 0, missing = 0;
@@ -1117,11 +1150,6 @@ A.ebCdaDecide = function (b, u) {
     var i = DB.cdaPending.filter(function (p) { return p.id === id && (!p.status || p.status === 'pending'); })[0]; if (!i || !booksReady(txn(i.txnId))) return;
     if (decision === 'reject') { rejected++; i.status = 'rejected'; return; }
     if (i.op === 'remove') { upsertCda(i, '', false); approved++; return; }
-    if (cdaIncomeRow(i)) {
-      var dep = matchedDeposit(DB.cda[i.txnId]);
-      if (!dep) { i.status = 'awaiting_deposit'; awaiting++; return; }
-      upsertCda(i, dep, true); approved++; return;
-    }
     var closeD = actualCloseDate(txn(i.txnId));
     if (!closeD) { missing++; return; }
     upsertCda(i, closeD, true); approved++;
@@ -1139,11 +1167,8 @@ A.ebConfirmEscrowCheck = function (b, u) {
   rec.escrowCheck = { date: depositDate, depositDate: depositDate, checkNumber: String(b.checkNumber).trim(), amount: amount, expected: expected, difference: difference, match: match, confirmedAt: now(), confirmedBy: u.id, locked: false };
   var incomePosted = false;
   if (match) {
-    DB.cdaPending.filter(function (p) { return p.txnId === t.id && cdaIncomeRow(p) && p.status === 'awaiting_deposit' && p.op !== 'remove'; }).forEach(function (row) { upsertCda(row, depositDate, true); incomePosted = true; });
-    [':brokerage', ':admin_fee'].forEach(function (suffix) {
-      var live = ebLive().filter(function (e) { return e.importKey === 'cda:' + t.id + suffix; })[0];
-      if (live) { live.date = depositDate; live.updatedAt = now(); incomePosted = true; }
-    });
+    cdaBackfillApprovedIncome();
+    incomePosted = ebLive().some(function (e) { var key = String(e.importKey || ''); return key === 'cda:' + t.id + ':brokerage' || key === 'cda:' + t.id + ':admin_fee'; });
   }
   return { escrowCheck: rec.escrowCheck, incomePosted: incomePosted };
 };

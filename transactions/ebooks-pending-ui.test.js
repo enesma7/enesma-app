@@ -116,13 +116,14 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
         var u2 = (y.payees || []).filter(function (p) { return p.id === 'U2'; })[0];
         var before = u2 ? u2.fromTxns : 0;
         return call({ action: 'ebCdaDecide', token: token, ids: ['CPsampleB'], decision: 'approve' }).then(function (res) {
-          assert.ok(res.awaitingDeposit >= 1);
-          assert.strictEqual(res.approved, 0);
+          assert.strictEqual(res.awaitingDeposit, 0);
+          assert.strictEqual(res.approved, 1);
           return call({ action: 'ebLoad', token: token });
         }).then(function (after) {
-          var postedIn2 = after.entries.filter(function (e) { return e.type === 'income'; }).reduce(function (s, e) { return s + e.amount; }, 0);
-          assert.strictEqual(postedIn2, postedIn);
-          assert.ok(!after.entries.some(function (e) { return e.importKey === income.importKey; }));
+          var postedBro = after.entries.filter(function (e) { return e.importKey === income.importKey; });
+          assert.strictEqual(postedBro.length, 1);
+          assert.strictEqual(postedBro[0].amount, 3200);
+          assert.ok(postedBro[0].date);
           return call({ action: 'ebCdaDecide', token: token, ids: ['CPsampleA'], decision: 'approve' });
         }).then(function (res) {
           assert.strictEqual(res.approved, 1);

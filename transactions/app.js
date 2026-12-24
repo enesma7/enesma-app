@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=42';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=43';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -1059,7 +1059,6 @@ function ebCdaBatch(batch, opener) {
       if (decision === 'reject') parts.push('Rejected. Nothing was posted.');
       else {
         if (res.approved) parts.push('Recorded ' + res.approved + ' amount' + (res.approved === 1 ? '' : 's') + '.');
-        if (res.awaitingDeposit) parts.push('Brokerage income was not added. It waits for the deposit date.');
         if (res.missingCloseDate) parts.push('Agent commission was not recorded. The actual escrow closing date is missing.');
         if (!parts.length) parts.push('Nothing new was posted.');
       }
