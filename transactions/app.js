@@ -816,8 +816,8 @@ var EB = { data: null, tab: 'ledger', mode: '', f: { from: '', to: '', type: '',
 var EB_TABS = [['ledger', 'Ledger'], ['deposits', 'Deposits'], ['payees', 'Payees'], ['categories', 'Categories'], ['1099', '1099-NEC'], ['reports', 'Reports']];
 function booksMode() { return (S.user && S.user.owner && EB.mode !== 'agent') ? 'owner' : 'agent'; }
 function ebSwitch(mode) {
-  var ownerOk = !!(S.user && S.user.owner);
-  return '<div class="ebsw" role="group" aria-label="Whose books"><button type="button" id="ebOwn"' + (ownerOk ? '' : ' disabled') + ' class="' + (mode === 'owner' ? 'on' : '') + '" aria-pressed="' + (mode === 'owner') + '">Owner</button><button type="button" id="ebAgt" class="' + (mode === 'agent' ? 'on' : '') + '" aria-pressed="' + (mode === 'agent') + '">Agent</button></div>';
+  if (!(S.user && S.user.owner)) return '';
+  return '<div class="ebsw" role="group" aria-label="Whose books"><button type="button" id="ebOwn" class="' + (mode === 'owner' ? 'on' : '') + '" aria-pressed="' + (mode === 'owner') + '">Owner</button><button type="button" id="ebAgt" class="' + (mode === 'agent' ? 'on' : '') + '" aria-pressed="' + (mode === 'agent') + '">Agent</button></div>';
 }
 function wireBooksSwitch() {
   var o = qs('#ebOwn'), a = qs('#ebAgt');
