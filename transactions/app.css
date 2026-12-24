@@ -659,6 +659,10 @@ h1.taddr{margin-bottom:2px}
   .ebtabs a .ebflag{font-size:10px;padding:1px 5px;min-width:16px;text-align:center;margin-left:0}
   .ebbar{gap:6px;align-items:center}
   .ebbar .btn,.ebbar .ub{font-size:12px;padding:6px 8px;min-height:36px;gap:4px}
+  .mebbar{flex-wrap:wrap;gap:6px}
+  .mebbar #mY{width:auto;flex:0 0 auto;min-width:78px;min-height:36px;padding:6px 8px;font-size:14px}
+  .mebbar .hspace{display:none}
+  .mebcom .ebgrp-addr{font-size:16px}
 }
 @media(max-width:420px){
   .ebtabs a{flex:1 1 calc((100% - 12px) / 3);justify-content:center;padding-left:8px;padding-right:8px}
@@ -682,7 +686,20 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .ebh2{font-size:18px;margin:26px 0 4px}
 .ebyr{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .ebyr select{min-width:96px}
+.mebbar{align-items:center}
+.mebbar #mY{width:auto;flex:0 0 auto;min-width:96px;min-height:42px;margin:0}
+.mebyear{display:flex;flex-direction:column;gap:8px;margin:4px 0 8px}
+.mebyear div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;border:2px solid transparent;background:linear-gradient(#FBFBFB,#FBFBFB) padding-box,linear-gradient(135deg,#EAD59E,#D5BE87) border-box}
+.mebyear span{font-size:14px;font-weight:700;color:#000007}
+.mebyear b{font-size:18px;font-variant-numeric:tabular-nums;color:#000007;white-space:nowrap}
+.mebyear div.neg{background:linear-gradient(#FBFBFB,#FBFBFB) padding-box,linear-gradient(135deg,#EF0207,#9A0007) border-box}
+.mebyear div.neg b{color:#9A0007}
+.mebcom .ebgrp-addr{font-size:17px}
+.mebcom-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"cat amt";align-items:center}
+.mebcom-row .ebent-cat{grid-area:cat}
+.mebcom-row .ebent-amt{grid-area:amt;justify-self:end}
 .mebsum td:first-child{width:70%}
+.mebsum td:before{content:none!important}
 .ebchart{margin-top:14px}
 .neg{color:#9A0007}
 /* v60: CRM home toolbar, Filter drop-down, collapsible client rows */
