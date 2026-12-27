@@ -23,6 +23,73 @@
       if (!d.listingAlertNotices) d.listingAlertNotices = [];
       return d.listingAlertNotices;
     }
+    function sends() {
+      var d = db();
+      if (!d.listingAlertSends) d.listingAlertSends = [];
+      return d.listingAlertSends;
+    }
+    function seedDemo() {
+      var d = db();
+      if (d.listingAlertsSeeded) return;
+      d.listingAlertsSeeded = true;
+      if (!alerts().length) {
+        alerts().push({
+          id: 'LADEMO1', ownerId: 'U1', clientId: 'C1',
+          filters: L.normFilters({ area: 'Riverside', minPrice: 500000, maxPrice: 900000, minBeds: 3, minBaths: 2, propertyType: 'Single Family', statuses: ['Active', 'Coming Soon'] }),
+          frequency: 'Daily', sendTime: '09:00', expirationDate: '2027-06-01',
+          emailOn: true, smsOn: true, active: true, lastSentAt: '2026-12-26T17:05:00.000Z',
+          lastSentMlsIds: { PW26256675: 650000, SW26261016: 780000 }, lastSentListings: {},
+          createdAt: '2026-12-20T18:00:00.000Z', updatedAt: '2026-12-26T17:05:00.000Z'
+        });
+        alerts().push({
+          id: 'LADEMO2', ownerId: 'U1', clientId: 'M1',
+          filters: L.normFilters({ area: 'Corona', minPrice: 600000, maxPrice: 850000, minBeds: 3, minBaths: 2, statuses: ['Active'] }),
+          frequency: 'Weekly', sendTime: '17:00', expirationDate: '2027-03-15',
+          emailOn: true, smsOn: false, active: false, lastSentAt: '2026-12-22T01:10:00.000Z',
+          lastSentMlsIds: {}, lastSentListings: {},
+          createdAt: '2026-12-18T18:00:00.000Z', updatedAt: '2026-12-22T01:10:00.000Z'
+        });
+      }
+      if (!sends().length) {
+        sends().push(
+          { id: 'LS1', alertId: 'LADEMO1', ownerId: 'U1', clientId: 'C1', buyerName: 'Jordan Hale', channel: 'email', sentAt: '2026-12-26T17:04:00.000Z', listingIds: ['PW26256675', 'SW26261016', 'RS26262885'], listingCount: 3, status: 'sent', openedAt: '2026-12-26T17:22:00.000Z', openCount: 2, clickedAt: '2026-12-26T17:25:00.000Z', clickCount: 1, twilioStatus: '' },
+          { id: 'LS2', alertId: 'LADEMO1', ownerId: 'U1', clientId: 'C1', buyerName: 'Jordan Hale', channel: 'sms', sentAt: '2026-12-26T17:04:10.000Z', listingIds: ['PW26256675', 'SW26261016', 'RS26262885'], listingCount: 3, status: 'delivered', openedAt: '', openCount: 0, clickedAt: '2026-12-26T17:31:00.000Z', clickCount: 1, twilioStatus: 'Delivered' },
+          { id: 'LS3', alertId: 'LADEMO1', ownerId: 'U1', clientId: 'C1', buyerName: 'Jordan Hale', channel: 'email', sentAt: '2026-12-25T17:02:00.000Z', listingIds: ['IV26262735'], listingCount: 1, status: 'sent', openedAt: '2026-12-25T18:10:00.000Z', openCount: 1, clickedAt: '', clickCount: 0, twilioStatus: '' },
+          { id: 'LS4', alertId: 'LADEMO2', ownerId: 'U1', clientId: 'M1', buyerName: 'Sam Sample', channel: 'email', sentAt: '2026-12-22T01:08:00.000Z', listingIds: ['OC26192861', 'IG26195915'], listingCount: 2, status: 'sent', openedAt: '', openCount: 0, clickedAt: '', clickCount: 0, twilioStatus: '' }
+        );
+      }
+      if (!favorites().length) {
+        favorites().push({
+          id: 'LFDEMO1', alertId: 'LADEMO1', buyerId: 'C1', buyerName: 'Jordan Hale', buyerEmail: 'jordan.hale.sample.client@example.test',
+          agentId: 'U1', agentEmail: 'admin@demo.test', agentSlug: 'enrique-esparza', mlsId: 'PW26256675',
+          address: '11771 Hazeldell, Riverside', price: 650000,
+          photoUrl: 'https://media.crmls.org/medias/34f8bc17-ebaa-49e3-99a6-d1acd3d02474.jpg',
+          listingUrl: 'https://www.enesmarealty.com/homes/listing/?mls=PW26256675&agent=enrique-esparza&locked=1',
+          createdAt: '2026-12-26T17:28:00.000Z'
+        });
+      }
+    }
+    function scopeOwner(b, u) {
+      if (deps.isAdmin(u) && b && b.agentId) return String(b.agentId);
+      if (deps.isAdmin(u) && (!b || b.agentId === undefined)) return u.id;
+      return u.id;
+    }
+    function dashStats(ownerId) {
+      var alertRows = alerts().filter(function (a) { return a.ownerId === ownerId; });
+      var sendRows = sends().filter(function (s) { return s.ownerId === ownerId; });
+      var emailSends = sendRows.filter(function (s) { return s.channel === 'email'; });
+      var opened = emailSends.filter(function (s) { return s.openedAt || s.openCount; }).length;
+      var clicks = sendRows.filter(function (s) { return s.clickedAt || s.clickCount; }).length;
+      var favs = favorites().filter(function (f) { return f.agentId === ownerId; });
+      return {
+        activeAlerts: alertRows.filter(function (a) { return a.active; }).length,
+        alertsSent: sendRows.length,
+        emailOpens: opened,
+        emailOpenPct: emailSends.length ? Math.round(opened * 100 / emailSends.length) : 0,
+        linkClicks: clicks,
+        heartedHomes: favs.length
+      };
+    }
     function clientOf(id) { return deps.getClient(id); }
     function canSeeClient(u, c) { return !!(c && deps.canSee(u, c)); }
     function ownAlert(u, id) {
@@ -74,11 +141,15 @@
     }
 
     function getListingAlerts(b, u) {
-      var list = alerts().filter(function (a) { return deps.isAdmin(u) ? true : a.ownerId === u.id; });
+      seedDemo();
+      var ownerId = scopeOwner(b, u);
+      var list = alerts().filter(function (a) { return a.ownerId === ownerId; });
       if (b && b.clientId) list = list.filter(function (a) { return a.clientId === b.clientId; });
-      var favs = favorites().filter(function (f) { return (!b || !b.clientId || f.buyerId === b.clientId) && (deps.isAdmin(u) || f.agentId === u.id); });
-      var notes = notices().filter(function (n) { return deps.isAdmin(u) || n.agentId === u.id; });
-      return { alerts: list.map(pub), buyers: buyers(u), connectors: connectors(u), agent: agentOf(u), favorites: favs, notices: notes, unread: notes.filter(function (n) { return !n.read; }).length };
+      var favs = favorites().filter(function (f) { return (!b || !b.clientId || f.buyerId === b.clientId) && f.agentId === ownerId; });
+      var notes = notices().filter(function (n) { return n.agentId === ownerId; });
+      var history = sends().filter(function (s) { return s.ownerId === ownerId && (!b || !b.clientId || s.clientId === b.clientId); }).slice().sort(function (a, c) { return String(c.sentAt).localeCompare(String(a.sentAt)); });
+      var agents = (deps.users ? deps.users() : []).filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; });
+      return { alerts: list.map(pub), buyers: buyers(u), connectors: connectors(u), agent: agentOf(u), favorites: favs, notices: notes, unread: notes.filter(function (n) { return !n.read; }).length, sends: history, stats: dashStats(ownerId), agents: agents, me: u.id, admin: deps.isAdmin(u), agentId: ownerId };
     }
     function saveListingAlert(b, u) {
       var src = (b && b.alert) || b || {};
@@ -192,7 +263,7 @@
         buyerEmail: client.email || '', agentId: alert.ownerId, agentEmail: agent.email || '',
         agentSlug: L.agentSlug(agent), mlsId: mlsId,
         address: String((b && b.address) || ''), price: Number((b && b.price) || 0) || 0,
-        listingUrl: listingUrl, createdAt: now()
+        listingUrl: listingUrl, photoUrl: String((b && b.photoUrl) || ''), createdAt: now()
       };
       favorites().push(row);
       if (deps.addNote) deps.addNote({ id: alert.ownerId }, client, 'Hearted ' + (row.address || ('MLS ' + mlsId)) + (row.price ? ' · ' + L.money(row.price) : '') + '.');
@@ -224,6 +295,32 @@
       if (i >= 0) list.splice(i, 1);
       return { ok: true, id: row.id };
     }
+    function trackListingAlertOpen(b) {
+      seedDemo();
+      var row = sends().filter(function (s) { return s.id === String((b && (b.sendId || b.id)) || ''); })[0];
+      if (!row) fail('This open link is not valid.');
+      row.openCount = (Number(row.openCount) || 0) + 1;
+      if (!row.openedAt) row.openedAt = now();
+      return { ok: true, openCount: row.openCount, openedAt: row.openedAt };
+    }
+    function trackListingAlertClick(b) {
+      seedDemo();
+      var row = sends().filter(function (s) { return s.id === String((b && (b.sendId || b.id)) || ''); })[0];
+      if (!row) fail('This click link is not valid.');
+      row.clickCount = (Number(row.clickCount) || 0) + 1;
+      if (!row.clickedAt) row.clickedAt = now();
+      return { ok: true, clickCount: row.clickCount, clickedAt: row.clickedAt };
+    }
+    function listingAlertTwilioStatus(b) {
+      seedDemo();
+      var sid = String((b && (b.sendId || b.id || b.MessageSid)) || '');
+      var row = sends().filter(function (s) { return s.id === sid || s.extId === sid; })[0];
+      if (!row) fail('This delivery update is not valid.');
+      var st = String((b && (b.twilioStatus || b.MessageStatus || b.status)) || '').toLowerCase();
+      row.twilioStatus = /fail|undeliver/.test(st) ? 'Failed' : 'Delivered';
+      row.status = row.twilioStatus === 'Failed' ? 'failed' : 'delivered';
+      return { ok: true, twilioStatus: row.twilioStatus };
+    }
     function runListingAlertsBatch(b, u) {
       var nowDate = (b && b.now) || now();
       var sent = [];
@@ -249,6 +346,9 @@
       markListingFavoritesRead: markListingFavoritesRead,
       recordListingFavorite: recordListingFavorite,
       removeListingFavorite: removeListingFavorite,
+      trackListingAlertOpen: trackListingAlertOpen,
+      trackListingAlertClick: trackListingAlertClick,
+      listingAlertTwilioStatus: listingAlertTwilioStatus,
       runListingAlertsBatch: runListingAlertsBatch
     };
   }

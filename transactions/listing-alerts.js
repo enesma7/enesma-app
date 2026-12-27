@@ -7,7 +7,7 @@
   function qs(s, r) { return A().qs(s, r); }
   function qsa(s, r) { return A().qsa(s, r); }
 
-  var state = { boot: null, view: 'list', listings: [], map: null, edit: null, clientId: '' };
+  var state = { boot: null, view: 'list', listings: [], map: null, edit: null, clientId: '', tab: 'active', agentId: '' };
 
   function leafletReady() {
     if (window.L) return Promise.resolve(window.L);
@@ -172,31 +172,94 @@
   }
 
   function loadBoot(clientId) {
-    return A().api('getListingAlerts', clientId ? { clientId: clientId } : {}).then(function (d) { state.boot = d; return d; });
+    var params = {};
+    if (clientId) params.clientId = clientId;
+    if (state.agentId) params.agentId = state.agentId;
+    return A().api('getListingAlerts', params).then(function (d) { state.boot = d; return d; });
+  }
+  function criteriaSummary(f) {
+    f = L().normFilters(f);
+    var bits = [f.area || ''];
+    if (f.minPrice || f.maxPrice) bits.push((f.minPrice ? L().money(f.minPrice) : '') + (f.minPrice || f.maxPrice ? ' – ' : '') + (f.maxPrice ? L().money(f.maxPrice) : ''));
+    if (f.minBeds || f.minBaths) bits.push((f.minBeds ? f.minBeds + '+ Beds' : '') + (f.minBeds && f.minBaths ? ' · ' : '') + (f.minBaths ? f.minBaths + '+ Baths' : ''));
+    return bits.filter(Boolean).join(' · ');
+  }
+  function kpiHtml(stats) {
+    stats = stats || {};
+    return '<div class="la-kpis">' +
+      '<div class="la-kpi"><span>Active Alerts</span><b>' + h(stats.activeAlerts || 0) + '</b></div>' +
+      '<div class="la-kpi"><span>Alerts Sent</span><b>' + h(stats.alertsSent || 0) + '</b></div>' +
+      '<div class="la-kpi"><span>Email Opens</span><b>' + h(stats.emailOpens || 0) + '</b><small>' + h(stats.emailOpenPct || 0) + '%</small></div>' +
+      '<div class="la-kpi"><span>Link Clicks</span><b>' + h(stats.linkClicks || 0) + '</b></div>' +
+      '<div class="la-kpi heart"><span>Hearted Homes</span><b>' + h(stats.heartedHomes || 0) + '</b></div>' +
+      '</div>';
+  }
+  function engageHtml(s) {
+    if (s.channel === 'sms') {
+      return '<span class="pill ' + (s.twilioStatus === 'Failed' ? 'p-miss' : 'p-ok') + '">' + h(s.twilioStatus || 'Delivered') + '</span>' +
+        (s.clickedAt ? ' <span class="pill p-pend">Clicked · ' + h(A().fmtTs(s.clickedAt)) + '</span>' : '');
+    }
+    var bits = ['<span class="pill p-ok">Sent</span>'];
+    if (s.openedAt) bits.push('<span class="pill p-pend">Opened · ' + h(A().fmtTs(s.openedAt)) + '</span>');
+    if (s.clickedAt) bits.push('<span class="pill p-pend">Clicked · ' + h(A().fmtTs(s.clickedAt)) + '</span>');
+    return bits.join(' ');
   }
 
   function list(clientId) {
     A().loading('crm');
     loadBoot(clientId).then(function (d) {
       var rows = d.alerts || [];
-      var title = clientId ? 'Listing Alerts' : 'Listing Alerts';
-      shell('<a class="link cback" href="' + (clientId ? '#/crm/c/' + h(clientId) : '#/crm') + '">← ' + (clientId ? 'Client' : 'All Clients') + '</a>' +
-        '<div class="top"><div><h1>' + title + '</h1>' + (A().crmWsBar ? A().crmWsBar() : '') + '</div>' +
-        '<div class="cact"><a class="btn" href="#/crm/listing-alerts/new' + (clientId ? '/' + h(clientId) : '') + '">New Listing Alert</a></div></div>' +
-        laFeedHtml(d) +
-        (rows.length ? '<div class="la-grid">' + rows.map(function (a) {
-          var f = L().normFilters(a.filters);
-          return '<div class="card gb la-card"><h3><a href="#/crm/c/' + h(a.clientId) + '">' + h(a.clientName || 'Buyer') + '</a></h3>' +
-            '<div>' + h(f.area || '') + '</div>' +
-            '<div class="la-meta"><span class="pill ' + (a.active ? 'p-ok' : 'p-miss') + '">' + (a.active ? 'Active' : 'Paused') + '</span>' +
-            '<span class="pill p-pend">' + h(a.frequency) + '</span><span class="pill p-pend">' + h(L().sendTimeLabel(a.sendTime)) + '</span></div>' +
-            '<div class="cact"><a class="btn" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a>' +
-            '<button type="button" class="ub" data-tog="' + h(a.id) + '" data-on="' + (a.active ? '1' : '0') + '">' + (a.active ? 'Pause' : 'Activate') + '</button>' +
+      if (!state.agentId) state.agentId = d.agentId || (A().S.user && A().S.user.id) || '';
+      var agentPick = d.admin ? '<div class="cagent f"><label for="laAg">Agent</label><select id="laAg">' +
+        (d.agents || []).map(function (a) { return '<option value="' + h(a.id) + '"' + (a.id === state.agentId ? ' selected' : '') + '>' + h(a.name) + '</option>'; }).join('') +
+        '</select></div>' : '';
+      var historyHtml = '<div class="card gb" id="laHistory"><h2>Send History</h2>' + ((d.sends || []).length ? '<div class="la-table">' + (d.sends || []).map(function (s) {
+          return '<div class="la-send"><div><b>' + h(A().fmtTs(s.sentAt)) + '</b><div>' + h(s.buyerName || '') + '</div></div>' +
+            '<div><span class="pill p-pend">' + (s.channel === 'sms' ? 'SMS' : 'Email') + '</span></div>' +
+            '<div><button type="button" class="ub" data-mls="' + h(s.id) + '">' + h(s.listingCount || (s.listingIds || []).length) + ' Listings Sent</button>' +
+            '<div class="la-mls" id="mls-' + h(s.id) + '">' + (s.listingIds || []).map(function (id) { return '<a href="https://www.enesmarealty.com/homes/listing/?mls=' + h(id) + '&agent=' + h(L().agentSlug(d.agent)) + '&locked=1" target="_blank" rel="noopener">' + h(id) + '</a>'; }).join(' ') + '</div></div>' +
+            '<div class="la-eng">' + engageHtml(s) + '</div></div>';
+        }).join('') + '</div>' : '<div class="uempty">No Send History.</div>') + '</div>';
+      var heartedHtml = '<div class="card gb" id="laHearted"><h2>Hearted Homes</h2>' + ((d.favorites || []).length ? (d.favorites || []).map(function (f) {
+          return '<div class="la-fav">' + (f.photoUrl ? '<img class="la-thumb" src="' + h(f.photoUrl) + '" alt="">' : '<span class="la-heart" aria-hidden="true">&#9829;</span>') +
+            '<div><b>' + h(f.address || ('MLS ' + f.mlsId)) + '</b><div>' + h(L().money(f.price)) + ' · ' + h(f.buyerName || '') + '</div>' +
+            '<div>' + h(A().fmtTs(f.createdAt)) + '</div>' +
+            (f.listingUrl ? '<div><a href="' + h(f.listingUrl) + '" target="_blank" rel="noopener">View Property</a></div>' : '') +
+            '</div><button type="button" class="ub red" data-unfav="' + h(f.id) + '">Remove</button></div>';
+        }).join('') : '<div class="uempty">No Hearted Homes.</div>') + '</div>';
+      var activeHtml = '<div class="card gb" id="laActive"><h2>Active Alerts</h2>' + (rows.length ? '<div class="la-table">' + rows.map(function (a) {
+          var ch = [a.emailOn ? 'Email' : '', a.smsOn ? 'SMS' : ''].filter(Boolean).join(' · ');
+          return '<div class="la-alert"><div><b><a href="#/crm/c/' + h(a.clientId) + '">' + h(a.clientName || 'Buyer') + '</a></b>' +
+            '<div>' + h(criteriaSummary(a.filters)) + '</div>' +
+            '<div>' + h(a.frequency) + ' · ' + h(L().sendTimeLabel(a.sendTime)) + (a.expirationDate ? ' · ' + h(a.expirationDate) : '') + '</div>' +
+            '<div>' + h(ch) + '</div></div>' +
+            '<div class="cact"><button type="button" class="ub" data-tog="' + h(a.id) + '" data-on="' + (a.active ? '1' : '0') + '">' + (a.active ? 'Active' : 'Paused') + '</button>' +
+            '<a class="ub" href="#/crm/listing-alerts/a/' + h(a.id) + '">Preview</a>' +
+            '<a class="btn" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a>' +
             '<button type="button" class="ub red" data-del="' + h(a.id) + '">Delete</button></div></div>';
-        }).join('') + '</div>' : '<div class="card gb"><div class="uempty">No Listing Alerts.</div></div>') +
-        laFavHtml(d.favorites || []), function () {
+        }).join('') + '</div>' : '<div class="uempty">No Listing Alerts.</div>') + '</div>';
+      var body = activeHtml + historyHtml + heartedHtml;
+      shell('<a class="link cback" href="' + (clientId ? '#/crm/c/' + h(clientId) : '#/crm') + '">← ' + (clientId ? 'Client' : 'All Clients') + '</a>' +
+        '<div class="top"><div><h1>Listing Alerts</h1>' + (A().crmWsBar ? A().crmWsBar() : '') + '</div>' +
+        '<div class="cact"><a class="btn" href="#/crm/listing-alerts/new' + (clientId ? '/' + h(clientId) : '') + '">+ New Listing Alert</a></div></div>' +
+        agentPick + kpiHtml(d.stats) +
+        '<div class="seg la-tabs" role="group" aria-label="Listing Alerts">' +
+        [['active', 'Active Alerts'], ['history', 'Send History'], ['hearted', 'Hearted Homes']].map(function (x) {
+          return '<button type="button" data-latab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>';
+        }).join('') + '</div>' + body, function () {
         if (A().wireCrmWs) A().wireCrmWs(function () { list(clientId); });
-        if (d.unread) A().api('markListingFavoritesRead', {}).catch(function () {});
+        var ag = qs('#laAg'); if (ag) ag.onchange = function () { state.agentId = this.value; list(clientId); };
+        qsa('[data-latab]').forEach(function (b) {
+          b.onclick = function () {
+            state.tab = b.getAttribute('data-latab');
+            qsa('[data-latab]').forEach(function (x) { x.classList.toggle('on', x === b); });
+            var target = { active: '#laActive', history: '#laHistory', hearted: '#laHearted' }[state.tab];
+            var el = qs(target); if (el) el.scrollIntoView({ block: 'start' });
+          };
+        });
+        qsa('[data-mls]').forEach(function (b) {
+          b.onclick = function () { var box = qs('#mls-' + b.getAttribute('data-mls')); if (box) box.classList.toggle('hidden'); };
+        });
         wireFavRemove(function () { list(clientId); });
         qsa('[data-tog]').forEach(function (b) {
           b.onclick = function () {

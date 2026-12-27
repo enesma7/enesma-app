@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=58';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=59';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -3214,7 +3214,7 @@ function crmHome() {
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var inner = '<div class="top"><div><h1 class="crmh">CRM</h1>' + crmWsBar() + '</div>' +
-      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/listing-alerts">Listing Alerts</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
+      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add Client</button><a class="btn" href="#/crm/listing-alerts">Listing Alerts</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
       '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + (crmScope() === 'office' ? '<button class="ub" id="cRoster">Import ENESMA Agents</button>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
       (d.admin && crmScope() === 'personal' ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +

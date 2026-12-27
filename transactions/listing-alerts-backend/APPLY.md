@@ -18,7 +18,7 @@ The file adds `CRM_Listing_Alerts`, `CRM_Listing_Favorites`, and `CRM_Listing_Al
 
 ## 3. Public unsubscribe
 
-Add `listingAlertUnsubscribe`, `recordListingFavorite`, and `removeListingFavorite` to `PUBLIC_ACTIONS` in `Code.gs` so the email Unsubscribe and Heart links work without sign-in. A buyer un-heart and an agent Remove both permanently delete the favorite row and do not send an agent alert.
+Add `listingAlertUnsubscribe`, `recordListingFavorite`, `removeListingFavorite`, `trackListingAlertOpen`, `trackListingAlertClick`, and `listingAlertTwilioStatus` to `PUBLIC_ACTIONS` in `Code.gs` so the email Unsubscribe, Heart, open pixel, click, and Twilio delivery links work without sign-in. A buyer un-heart and an agent Remove both permanently delete the favorite row and do not send an agent alert.
 
 ## 4. Deploy the web app
 

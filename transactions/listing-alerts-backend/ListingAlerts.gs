@@ -8,8 +8,9 @@
  */
 var LA_TABLES_ = {
   CRM_Listing_Alerts: ['id', 'ownerId', 'clientId', 'filters', 'frequency', 'sendTime', 'expirationDate', 'emailOn', 'smsOn', 'active', 'lastSentAt', 'lastSentMlsIds', 'lastSentListings', 'unsubToken', 'createdAt', 'updatedAt', 'workspace'],
-  CRM_Listing_Favorites: ['id', 'alertId', 'buyerId', 'buyerName', 'buyerEmail', 'agentId', 'agentEmail', 'agentSlug', 'mlsId', 'address', 'price', 'listingUrl', 'createdAt'],
-  CRM_Listing_Alert_Notices: ['id', 'agentId', 'favoriteId', 'buyerId', 'text', 'listingUrl', 'read', 'createdAt']
+  CRM_Listing_Favorites: ['id', 'alertId', 'buyerId', 'buyerName', 'buyerEmail', 'agentId', 'agentEmail', 'agentSlug', 'mlsId', 'address', 'price', 'listingUrl', 'photoUrl', 'createdAt'],
+  CRM_Listing_Alert_Notices: ['id', 'agentId', 'favoriteId', 'buyerId', 'text', 'listingUrl', 'read', 'createdAt'],
+  CRM_Listing_Alert_Sends: ['id', 'alertId', 'ownerId', 'clientId', 'buyerName', 'channel', 'sentAt', 'listingIds', 'listingCount', 'status', 'openedAt', 'openCount', 'clickedAt', 'clickCount', 'twilioStatus', 'extId']
 };
 
 function listingAlertsFeatures_() { return ['crm_listing_alerts']; }
@@ -25,7 +26,7 @@ function laLogic_() {
 function laReady_() {
   laLogic_();
   if (typeof TABLES !== 'undefined') Object.keys(LA_TABLES_).forEach(function (n) { if (!TABLES[n]) TABLES[n] = LA_TABLES_[n]; });
-  if (typeof JSON_COLS !== 'undefined') { JSON_COLS.filters = true; JSON_COLS.lastSentMlsIds = true; JSON_COLS.lastSentListings = true; }
+  if (typeof JSON_COLS !== 'undefined') { JSON_COLS.filters = true; JSON_COLS.lastSentMlsIds = true; JSON_COLS.lastSentListings = true; JSON_COLS.listingIds = true; }
   var ss = ss_(), name;
   for (name in LA_TABLES_) if (LA_TABLES_.hasOwnProperty(name)) laSheet_(ss, name);
   if (typeof CTX !== 'undefined' && CTX && CTX.cache) Object.keys(LA_TABLES_).forEach(function (n) { delete CTX.cache[n]; });
@@ -169,7 +170,7 @@ function laFavPub_(row) {
   return {
     id: row.id, alertId: row.alertId, buyerId: row.buyerId, buyerName: row.buyerName, buyerEmail: row.buyerEmail,
     agentId: row.agentId, agentEmail: row.agentEmail, agentSlug: row.agentSlug, mlsId: row.mlsId,
-    address: row.address, price: Number(row.price) || 0, listingUrl: row.listingUrl, createdAt: row.createdAt
+    address: row.address, price: Number(row.price) || 0, listingUrl: row.listingUrl, photoUrl: row.photoUrl || '', createdAt: row.createdAt
   };
 }
 function laNoticePub_(row) {
@@ -191,7 +192,52 @@ function laGet_(ctx) {
   if (b.clientId) rows = rows.filter(function (r) { return r.clientId === b.clientId; });
   if (typeof crmWsMatch_ === 'function') rows = rows.filter(function (r) { return crmWsMatch_(r); });
   var notices = laNoticesFor_(ctx);
-  return { alerts: rows.map(laPub_), buyers: laBuyers_(ctx), connectors: laConnectors_(ctx.user.id), agent: laAgent_(ctx.user), favorites: laFavsFor_(ctx, b.clientId), notices: notices, unread: notices.filter(function (n) { return !n.read; }).length };
+  var ownerId = laAdmin_(ctx) && b.agentId ? String(b.agentId) : ctx.user.id;
+  rows = rows.filter(function (r) { return r.ownerId === ownerId; });
+  var sends = laSendRows_().filter(function (s) { return s.ownerId === ownerId && (!b.clientId || s.clientId === b.clientId); }).map(laSendPub_).sort(function (a, c) { return String(c.sentAt).localeCompare(String(a.sentAt)); });
+  return { alerts: rows.map(laPub_), buyers: laBuyers_(ctx), connectors: laConnectors_(ctx.user.id), agent: laAgent_(ctx.user), favorites: laFavsFor_(ctx, b.clientId).filter(function (f) { return f.agentId === ownerId; }), notices: notices, unread: notices.filter(function (n) { return !n.read; }).length, sends: sends, stats: laStats_(ownerId), agents: laAgents_(), me: ctx.user.id, admin: laAdmin_(ctx), agentId: ownerId };
+}
+function laSendRows_() { return typeof all_ === 'function' ? all_('CRM_Listing_Alert_Sends') : []; }
+function laSendPub_(row) {
+  var ids = row.listingIds;
+  if (typeof ids === 'string') { try { ids = JSON.parse(ids); } catch (e) { ids = String(ids).split(/[,\s]+/).filter(Boolean); } }
+  return { id: row.id, alertId: row.alertId, ownerId: row.ownerId, clientId: row.clientId, buyerName: row.buyerName, channel: row.channel, sentAt: row.sentAt, listingIds: ids || [], listingCount: Number(row.listingCount) || (ids || []).length, status: row.status, openedAt: row.openedAt || '', openCount: Number(row.openCount) || 0, clickedAt: row.clickedAt || '', clickCount: Number(row.clickCount) || 0, twilioStatus: row.twilioStatus || '', extId: row.extId || '' };
+}
+function laStats_(ownerId) {
+  var alertRows = laRows_().filter(function (a) { return a.ownerId === ownerId; });
+  var sendRows = laSendRows_().filter(function (s) { return s.ownerId === ownerId; });
+  var emailSends = sendRows.filter(function (s) { return s.channel === 'email'; });
+  var opened = emailSends.filter(function (s) { return s.openedAt || Number(s.openCount); }).length;
+  var clicks = sendRows.filter(function (s) { return s.clickedAt || Number(s.clickCount); }).length;
+  return { activeAlerts: alertRows.filter(function (a) { return laOn_(a.active); }).length, alertsSent: sendRows.length, emailOpens: opened, emailOpenPct: emailSends.length ? Math.round(opened * 100 / emailSends.length) : 0, linkClicks: clicks, heartedHomes: laFavRows_().filter(function (f) { return f.agentId === ownerId; }).length };
+}
+function laAgents_() {
+  return all_('Users').filter(function (u) { return u.active !== '0' && u.active !== false && (u.role === 'agent' || u.role === 'admin' || u.owner === '1' || u.owner === true); }).map(function (u) { return { id: u.id, name: u.name || ((u.firstName || '') + ' ' + (u.lastName || '')) }; });
+}
+function laTrackOpen_(ctx) {
+  laReady_();
+  var row = get_('CRM_Listing_Alert_Sends', String((ctx.body && (ctx.body.sendId || ctx.body.id)) || ''));
+  if (!row) fail_('This open link is not valid.');
+  update_('CRM_Listing_Alert_Sends', row, { openCount: String((Number(row.openCount) || 0) + 1), openedAt: row.openedAt || laNow_() });
+  return { ok: true };
+}
+function laTrackClick_(ctx) {
+  laReady_();
+  var row = get_('CRM_Listing_Alert_Sends', String((ctx.body && (ctx.body.sendId || ctx.body.id)) || ''));
+  if (!row) fail_('This click link is not valid.');
+  update_('CRM_Listing_Alert_Sends', row, { clickCount: String((Number(row.clickCount) || 0) + 1), clickedAt: row.clickedAt || laNow_() });
+  return { ok: true };
+}
+function laTwilioStatus_(ctx) {
+  laReady_();
+  var b = ctx.body || {};
+  var sid = String(b.sendId || b.id || b.MessageSid || '');
+  var row = laSendRows_().filter(function (s) { return s.id === sid || s.extId === sid; })[0];
+  if (!row) fail_('This delivery update is not valid.');
+  var st = String(b.twilioStatus || b.MessageStatus || b.status || '').toLowerCase();
+  var label = /fail|undeliver/.test(st) ? 'Failed' : 'Delivered';
+  update_('CRM_Listing_Alert_Sends', row, { twilioStatus: label, status: label === 'Failed' ? 'failed' : 'delivered' });
+  return { ok: true, twilioStatus: label };
 }
 function laGetFavorites_(ctx) {
   laReady_();
@@ -497,6 +543,11 @@ function laInstall_() {
     CRM_ACTIONS.getListingFavorites = function (ctx) { return laGetFavorites_(ctx); };
     CRM_ACTIONS.markListingFavoritesRead = function (ctx) { return laMarkFavoritesRead_(ctx); };
     CRM_ACTIONS.removeListingFavorite = function (ctx) { return laRemoveFavorite_(ctx); };
+    if (typeof ACTIONS !== 'undefined') {
+      ACTIONS.trackListingAlertOpen = function (ctx) { return laTrackOpen_(ctx); };
+      ACTIONS.trackListingAlertClick = function (ctx) { return laTrackClick_(ctx); };
+      ACTIONS.listingAlertTwilioStatus = function (ctx) { return laTwilioStatus_(ctx); };
+    }
     if (typeof CRM_READ_ACTIONS !== 'undefined') {
       CRM_READ_ACTIONS.getListingAlerts = true;
       CRM_READ_ACTIONS.searchListingAlertMatches = true;
@@ -513,6 +564,9 @@ function laInstall_() {
     ACTIONS.listingAlertUnsubscribe = function (ctx) { return laUnsub_(ctx); };
     ACTIONS.recordListingFavorite = function (ctx) { return laRecordFavorite_(ctx); };
     ACTIONS.removeListingFavorite = function (ctx) { return laRemoveFavorite_(ctx); };
+    ACTIONS.trackListingAlertOpen = function (ctx) { return laTrackOpen_(ctx); };
+    ACTIONS.trackListingAlertClick = function (ctx) { return laTrackClick_(ctx); };
+    ACTIONS.listingAlertTwilioStatus = function (ctx) { return laTwilioStatus_(ctx); };
   }
   if (typeof ACTIONS !== 'undefined' && ACTIONS.ping && !ACTIONS.ping._listingAlerts) {
     var ping = ACTIONS.ping;

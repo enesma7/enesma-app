@@ -16,14 +16,19 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var ui = fs.readFileSync(__dirname + '/listing-alerts.js', 'utf8');
 var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs', 'utf8');
 
-assert.ok(html.indexOf('listing-alerts.js?v=5') >= 0);
+assert.ok(html.indexOf('listing-alerts.js?v=6') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
 assert.ok(html.indexOf('listing-alerts-logic.js?v=4') >= 0);
-assert.ok(html.indexOf('listing-alerts.css?v=3') >= 0);
+assert.ok(html.indexOf('listing-alerts.css?v=4') >= 0);
 assert.ok(html.indexOf('enesma-idx.enesma.workers.dev') >= 0);
 assert.ok(html.indexOf('media.crmls.org') >= 0);
 assert.ok(app.indexOf('#/crm/listing-alerts') >= 0);
+assert.ok(app.indexOf('+ Add Client') >= 0);
+assert.ok(app.indexOf('href="#/crm/listing-alerts">Listing Alerts</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/campaigns">Campaigns</a>') >= 0);
+assert.ok(ui.indexOf('Active Alerts') >= 0 && ui.indexOf('Send History') >= 0 && ui.indexOf('Hearted Homes') >= 0);
+assert.ok(ui.indexOf('+ New Listing Alert') >= 0);
+assert.ok(gs.indexOf('trackListingAlertOpen') >= 0 && gs.indexOf('trackListingAlertClick') >= 0);
 assert.ok(app.indexOf('TCListingAlertsUi.mountClient') >= 0);
 assert.ok(ui.indexOf('List View') >= 0 && ui.indexOf('Map View') >= 0);
 assert.ok(ui.indexOf('9:00 AM PT') >= 0 && ui.indexOf('5:00 PM PT') >= 0);
@@ -121,6 +126,9 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.ok(boot.data.connectors.email, 'demo admin mailbox is connected');
     assert.ok(!boot.data.connectors.twilio, 'demo admin Twilio starts disconnected');
     assert.ok(boot.data.buyers.some(function (b) { return b.id === 'C1'; }));
+    assert.ok(boot.data.stats && boot.data.stats.activeAlerts >= 1);
+    assert.ok((boot.data.sends || []).some(function (s) { return s.channel === 'email' && s.openedAt; }));
+    assert.ok((boot.data.sends || []).some(function (s) { return s.channel === 'sms' && s.twilioStatus === 'Delivered' && s.clickedAt; }));
     return call({ action: 'saveListingAlert', token: token, alert: { clientId: 'C1', filters: filters, frequency: 'Daily', sendTime: '09:00', emailOn: true, smsOn: true, active: true } });
   }).then(function (saved) {
     assert.ok(!saved.ok, 'SMS stays blocked until Twilio is connected');
@@ -140,24 +148,35 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     }).then(function (fav) {
       assert.ok(fav.ok, fav.error);
       assert.strictEqual(fav.data.favorite.mlsId, 'PW26256675');
-      return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
-    }).then(function (got) {
-      assert.ok(got.ok, got.error);
-      assert.ok(got.data.favorites.length >= 1);
-      assert.ok(got.data.unread >= 1);
-      return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675' });
-    }).then(function (removed) {
-      assert.ok(removed.ok, removed.error);
-      return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
-    }).then(function (afterFav) {
-      assert.ok(afterFav.ok, afterFav.error);
-      assert.strictEqual(afterFav.data.favorites.filter(function (f) { return f.mlsId === 'PW26256675'; }).length, 0);
-      return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000 });
+      var favId = fav.data.favorite.id;
+      return call({ action: 'getListingFavorites', token: token, clientId: 'C1' }).then(function (got) {
+        assert.ok(got.ok, got.error);
+        assert.ok(got.data.favorites.length >= 1);
+        assert.ok(got.data.unread >= 1);
+        return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675' });
+      }).then(function (removed) {
+        assert.ok(removed.ok, removed.error);
+        return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
+      }).then(function (afterFav) {
+        assert.ok(afterFav.ok, afterFav.error);
+        assert.strictEqual(afterFav.data.favorites.filter(function (f) { return f.id === favId; }).length, 0);
+        return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000 });
+      });
     }).then(function (fav2) {
       assert.ok(fav2.ok, fav2.error);
       return call({ action: 'removeListingFavorite', token: token, id: fav2.data.favorite.id });
     }).then(function (removed2) {
       assert.ok(removed2.ok, removed2.error);
+      return call({ action: 'trackListingAlertOpen', sendId: 'LS4' });
+    }).then(function (opened) {
+      assert.ok(opened.ok, opened.error);
+      return call({ action: 'trackListingAlertClick', sendId: 'LS4' });
+    }).then(function (clicked) {
+      assert.ok(clicked.ok, clicked.error);
+      return call({ action: 'listingAlertTwilioStatus', sendId: 'LS2', MessageStatus: 'delivered' });
+    }).then(function (tw) {
+      assert.ok(tw.ok, tw.error);
+      assert.strictEqual(tw.data.twilioStatus, 'Delivered');
       return call({ action: 'toggleListingAlert', token: token, id: id, active: false });
     }).then(function (tog) {
       assert.ok(tog.ok, tog.error);
@@ -167,7 +186,7 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
       assert.ok(del.ok, del.error);
       return call({ action: 'getListingAlerts', token: token, clientId: 'C1' });
     }).then(function (after) {
-      assert.strictEqual(after.data.alerts.length, 0, 'deleted alerts are removed for good');
+      assert.ok(!after.data.alerts.some(function (a) { return a.id === id; }), 'deleted alerts are removed for good');
     });
   });
 }).then(function () {

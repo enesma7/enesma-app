@@ -1755,6 +1755,7 @@ if (window.TCListingAlertsServer) {
     isAdmin: function (u) { return u.role === 'admin'; },
     msgStore: function () { return msgStore(); },
     userById: function (id) { return user(id); },
+    users: function () { return DB.users; },
     addNote: function (actor, client, text) {
       DB.crmNotes.push({ id: nid('CN'), clientId: client.id, userId: actor.id, text: text, createdAt: now(), deleted: false });
     }
@@ -1765,8 +1766,11 @@ if (window.TCListingAlertsServer) {
   A.listingAlertUnsubscribe = function (b) { return window.TCListingAlertApi.listingAlertUnsubscribe(b); };
   A.recordListingFavorite = function (b) { return window.TCListingAlertApi.recordListingFavorite(b); };
   A.removeListingFavorite = function (b, u) { return window.TCListingAlertApi.removeListingFavorite(b, u); };
+  A.trackListingAlertOpen = function (b) { return window.TCListingAlertApi.trackListingAlertOpen(b); };
+  A.trackListingAlertClick = function (b) { return window.TCListingAlertApi.trackListingAlertClick(b); };
+  A.listingAlertTwilioStatus = function (b) { return window.TCListingAlertApi.listingAlertTwilioStatus(b); };
 }
-var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1, recordListingFavorite: 1, removeListingFavorite: 1 };
+var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1, recordListingFavorite: 1, removeListingFavorite: 1, trackListingAlertOpen: 1, trackListingAlertClick: 1, listingAlertTwilioStatus: 1 };
 window.TC_MOCK = {
   call: function (body) {
     return new Promise(function (res) {
