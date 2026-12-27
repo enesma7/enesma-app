@@ -385,6 +385,7 @@ function fieldHtml(f, v, pre, all) {
     var t = f.t === 'money' ? 'text' : (f.t || 'text');
     inner = '<input id="' + id + '" type="' + t + '"' + (f.t === 'money' ? ' inputmode="decimal" placeholder="$"' : '') + (f.ph ? ' placeholder="' + h(f.ph) + '"' : '') + ' value="' + h(v) + '"' + (f.k === 'zip' ? ' inputmode="numeric" maxlength="10"' : '') + '>';
   }
+  if (f.k === 'escrowCompany') inner = '<div class="escrow-pick">' + inner + '<button type="button" class="ub sgEsc">Safeguard Escrow</button></div>';
   return '<div class="' + cls + '" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"' + (f.oa ? ' data-oa="1"' : '') + '><label for="' + id + '">' + h(f.l) + req + '</label>' + inner + '</div>';
 }
 function personRow(p) {
@@ -408,6 +409,11 @@ function wireForm(root) {
   root.addEventListener('click', function (e) {
     if (e.target.classList.contains('addp')) { var l = e.target.closest('.people').querySelector('.plist'); l.insertAdjacentHTML('beforeend', personRow()); }
     if (e.target.classList.contains('x') && e.target.closest('.prow')) { var pl = e.target.closest('.plist'); if (pl.children.length > 1) e.target.closest('.prow').remove(); else qsa('input', e.target.closest('.prow')).forEach(function (i) { i.value = ''; }); }
+    if (e.target.classList.contains('sgEsc')) {
+      var co = root.querySelector('.f[data-k="escrowCompany"] input'), em = root.querySelector('.f[data-k="escrowEmail"] input');
+      if (co) co.value = 'Safeguard Escrow';
+      if (em) em.value = 'team@safeguardescrowinc.com';
+    }
   });
   root.addEventListener('change', function (e) {
     if (e.target.type === 'radio') qsa('label', e.target.closest('.radios,.seg')).forEach(function (l) { l.classList.toggle('on', l.contains(e.target)); });
@@ -1659,6 +1665,7 @@ function invoiceUrl(t) {
   add('escrow', i.escrowNumber || t.escrowNumber || '');
   add('client', invNames(i.buyers) || invNames(i.sellers) || i.clientName || [invNames(i.tenants), invNames(i.landlords)].filter(Boolean).join(', ') || '');
   add('date', invoiceDate());
+  add('txnId', t.id);
   add('back', location.pathname + location.search + '#/t/' + invText(t.id));
   return '../forms/invoice.html' + (q.length ? '?' + q.join('&') : '');
 }

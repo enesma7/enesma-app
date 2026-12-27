@@ -9,8 +9,8 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=100') >= 0);
-assert.ok(html.indexOf('app.css?v=83') >= 0);
+assert.ok(html.indexOf('app.js?v=101') >= 0);
+assert.ok(html.indexOf('app.css?v=84') >= 0);
 assert.ok(app.indexOf('From your closed transactions in') < 0);
 assert.ok(app.indexOf('file(s) have no amount yet') < 0);
 assert.ok(app.indexOf('Read-only; the brokerage keeps these numbers') < 0);
