@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=56';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=58';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -98,7 +98,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, getPreferredPartners: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, getListingAlerts: 1, searchListingAlertMatches: 1, previewListingAlert: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, getPreferredPartners: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, getListingAlerts: 1, searchListingAlertMatches: 1, previewListingAlert: 1, getListingFavorites: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();

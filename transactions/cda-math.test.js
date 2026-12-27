@@ -30,8 +30,8 @@ assert.strictEqual(M.enesmaPayable([
 ]), 640);
 assert.ok(html.indexOf('cda-ui.js?v=26') >= 0);
 assert.ok(html.indexOf('mock.js') < 0, 'demo data is lazy-loaded, not in index.html');
-assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=56'") >= 0, 'app.js loads mock.js v54 in demo mode');
-assert.ok(html.indexOf('app.js?v=104') >= 0);
+assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=58'") >= 0, 'app.js loads mock.js v54 in demo mode');
+assert.ok(html.indexOf('app.js?v=105') >= 0);
 assert.ok(html.indexOf('app.css?v=86') >= 0);
 assert.ok(html.indexOf('cda-math.js?v=12') < 0);
 assert.ok(html.indexOf('cda-math.js?v=13') < 0);

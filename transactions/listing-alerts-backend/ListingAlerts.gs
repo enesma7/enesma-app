@@ -7,7 +7,9 @@
  * searchListingAlertMatches, previewListingAlert, runListingAlertsBatch, listingAlertUnsubscribe.
  */
 var LA_TABLES_ = {
-  CRM_Listing_Alerts: ['id', 'ownerId', 'clientId', 'filters', 'frequency', 'sendTime', 'expirationDate', 'emailOn', 'smsOn', 'active', 'lastSentAt', 'lastSentMlsIds', 'unsubToken', 'createdAt', 'updatedAt', 'workspace']
+  CRM_Listing_Alerts: ['id', 'ownerId', 'clientId', 'filters', 'frequency', 'sendTime', 'expirationDate', 'emailOn', 'smsOn', 'active', 'lastSentAt', 'lastSentMlsIds', 'lastSentListings', 'unsubToken', 'createdAt', 'updatedAt', 'workspace'],
+  CRM_Listing_Favorites: ['id', 'alertId', 'buyerId', 'buyerName', 'buyerEmail', 'agentId', 'agentEmail', 'agentSlug', 'mlsId', 'address', 'price', 'listingUrl', 'createdAt'],
+  CRM_Listing_Alert_Notices: ['id', 'agentId', 'favoriteId', 'buyerId', 'text', 'listingUrl', 'read', 'createdAt']
 };
 
 function listingAlertsFeatures_() { return ['crm_listing_alerts']; }
@@ -23,7 +25,7 @@ function laLogic_() {
 function laReady_() {
   laLogic_();
   if (typeof TABLES !== 'undefined') Object.keys(LA_TABLES_).forEach(function (n) { if (!TABLES[n]) TABLES[n] = LA_TABLES_[n]; });
-  if (typeof JSON_COLS !== 'undefined') { JSON_COLS.filters = true; JSON_COLS.lastSentMlsIds = true; }
+  if (typeof JSON_COLS !== 'undefined') { JSON_COLS.filters = true; JSON_COLS.lastSentMlsIds = true; JSON_COLS.lastSentListings = true; }
   var ss = ss_(), name;
   for (name in LA_TABLES_) if (LA_TABLES_.hasOwnProperty(name)) laSheet_(ss, name);
   if (typeof CTX !== 'undefined' && CTX && CTX.cache) Object.keys(LA_TABLES_).forEach(function (n) { delete CTX.cache[n]; });
@@ -89,6 +91,8 @@ function laPub_(row) {
   if (typeof filters === 'string') { try { filters = JSON.parse(filters); } catch (e) { filters = {}; } }
   var sent = row.lastSentMlsIds;
   if (typeof sent === 'string') { try { sent = JSON.parse(sent); } catch (e2) { sent = {}; } }
+  var sentListings = row.lastSentListings;
+  if (typeof sentListings === 'string') { try { sentListings = JSON.parse(sentListings); } catch (e3) { sentListings = {}; } }
   return {
     id: row.id, ownerId: row.ownerId, clientId: row.clientId,
     clientName: String(((c.firstName || '') + ' ' + (c.lastName || '')).trim()),
@@ -96,7 +100,7 @@ function laPub_(row) {
     filters: L.normFilters(filters),
     frequency: row.frequency, sendTime: row.sendTime, expirationDate: row.expirationDate || '',
     emailOn: laOn_(row.emailOn), smsOn: laOn_(row.smsOn), active: laOn_(row.active),
-    lastSentAt: row.lastSentAt || '', lastSentMlsIds: sent || {},
+    lastSentAt: row.lastSentAt || '', lastSentMlsIds: sent || {}, lastSentListings: sentListings || {},
     createdAt: row.createdAt, updatedAt: row.updatedAt
   };
 }
@@ -114,6 +118,14 @@ function laFetchJson_(url) {
   var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
   if (res.getResponseCode() >= 300) fail_('CRMLS listings could not be loaded.', 'UPSTREAM');
   try { return JSON.parse(res.getContentText() || '{}'); } catch (e) { fail_('CRMLS listings could not be loaded.', 'UPSTREAM'); }
+}
+function laLookupListing_(mlsId) {
+  try {
+    var res = UrlFetchApp.fetch(laLogic_().idxListingUrl(mlsId), { muteHttpExceptions: true, followRedirects: true });
+    if (res.getResponseCode() >= 300) return null;
+    var pack = JSON.parse(res.getContentText() || '{}');
+    return pack && pack.listing ? pack.listing : null;
+  } catch (e) { return null; }
 }
 function laSearchIdx_(filters) {
   var L = laLogic_();
@@ -151,13 +163,128 @@ function laDeleteRow_(id) {
   if (typeof CTX !== 'undefined' && CTX && CTX.cache) delete CTX.cache.CRM_Listing_Alerts;
 }
 
+function laFavRows_() { return typeof all_ === 'function' ? all_('CRM_Listing_Favorites') : []; }
+function laNoticeRows_() { return typeof all_ === 'function' ? all_('CRM_Listing_Alert_Notices') : []; }
+function laFavPub_(row) {
+  return {
+    id: row.id, alertId: row.alertId, buyerId: row.buyerId, buyerName: row.buyerName, buyerEmail: row.buyerEmail,
+    agentId: row.agentId, agentEmail: row.agentEmail, agentSlug: row.agentSlug, mlsId: row.mlsId,
+    address: row.address, price: Number(row.price) || 0, listingUrl: row.listingUrl, createdAt: row.createdAt
+  };
+}
+function laNoticePub_(row) {
+  return { id: row.id, agentId: row.agentId, favoriteId: row.favoriteId, buyerId: row.buyerId, text: row.text, listingUrl: row.listingUrl, read: laOn_(row.read), createdAt: row.createdAt };
+}
+function laFavsFor_(ctx, clientId) {
+  return laFavRows_().filter(function (f) {
+    if (clientId && f.buyerId !== clientId) return false;
+    return laAdmin_(ctx) || f.agentId === ctx.user.id;
+  }).map(laFavPub_);
+}
+function laNoticesFor_(ctx) {
+  return laNoticeRows_().filter(function (n) { return laAdmin_(ctx) || n.agentId === ctx.user.id; }).map(laNoticePub_);
+}
 function laGet_(ctx) {
   laReady_();
   var b = ctx.body || {};
   var rows = laRows_().filter(function (r) { return laOwns_(ctx, r); });
   if (b.clientId) rows = rows.filter(function (r) { return r.clientId === b.clientId; });
   if (typeof crmWsMatch_ === 'function') rows = rows.filter(function (r) { return crmWsMatch_(r); });
-  return { alerts: rows.map(laPub_), buyers: laBuyers_(ctx), connectors: laConnectors_(ctx.user.id), agent: laAgent_(ctx.user) };
+  var notices = laNoticesFor_(ctx);
+  return { alerts: rows.map(laPub_), buyers: laBuyers_(ctx), connectors: laConnectors_(ctx.user.id), agent: laAgent_(ctx.user), favorites: laFavsFor_(ctx, b.clientId), notices: notices, unread: notices.filter(function (n) { return !n.read; }).length };
+}
+function laGetFavorites_(ctx) {
+  laReady_();
+  var notices = laNoticesFor_(ctx);
+  return { favorites: laFavsFor_(ctx, ctx.body && ctx.body.clientId), notices: notices, unread: notices.filter(function (n) { return !n.read; }).length };
+}
+function laMarkFavoritesRead_(ctx) {
+  laReady_();
+  laNoticeRows_().forEach(function (n) {
+    if ((laAdmin_(ctx) || n.agentId === ctx.user.id) && !laOn_(n.read)) update_('CRM_Listing_Alert_Notices', n, { read: '1' });
+  });
+  return laGetFavorites_(ctx);
+}
+function laRecordFavorite_(ctx) {
+  laReady_();
+  var L = laLogic_();
+  var b = ctx.body || {};
+  var alertId = String(b.alertId || b.alert || '');
+  var buyerId = String(b.buyerId || b.buyer || '');
+  var mlsId = String(b.mlsId || b.mls || '');
+  var alert = get_('CRM_Listing_Alerts', alertId);
+  if (!alert) fail_('This favorite link is not valid.');
+  if (buyerId && alert.clientId !== buyerId) fail_('This favorite link is not valid.');
+  var client = laClient_(alert.clientId);
+  if (!client || client.deleted === '1') fail_('This favorite link is not valid.');
+  if (!mlsId) fail_('Choose a listing.');
+  var existing = laFavRows_().filter(function (f) { return f.alertId === alert.id && f.buyerId === client.id && f.mlsId === mlsId; })[0];
+  if (existing) return { favorite: laFavPub_(existing), duplicate: true };
+  var owner = get_('Users', alert.ownerId) || { id: alert.ownerId };
+  var agent = laAgent_(owner);
+  var listing = null;
+  try { listing = laLookupListing_(mlsId); } catch (e) { listing = null; }
+  var address = String(b.address || (listing ? L.listingAddress(listing) : '') || '');
+  var price = Number(b.price || (listing ? L.listingPrice(listing) : 0)) || 0;
+  var listingUrl = String(b.listingUrl || L.listingUrl({ listingId: mlsId }, agent));
+  var row = {
+    id: laId_('LF'), alertId: alert.id, buyerId: client.id,
+    buyerName: String(((client.firstName || '') + ' ' + (client.lastName || '')).trim()),
+    buyerEmail: client.email || '', agentId: alert.ownerId, agentEmail: agent.email || owner.email || '',
+    agentSlug: L.agentSlug(agent), mlsId: mlsId, address: address, price: price,
+    listingUrl: listingUrl, createdAt: laNow_()
+  };
+  insert_('CRM_Listing_Favorites', row);
+  var note = 'Hearted ' + (address || ('MLS ' + mlsId)) + (price ? ' · ' + L.money(price) : '') + '.';
+  laNote_({ user: owner }, client, note);
+  var notice = {
+    id: laId_('LN'), agentId: alert.ownerId, favoriteId: row.id, buyerId: client.id,
+    text: row.buyerName + ' Hearted ' + (address || ('MLS ' + mlsId)) + (price ? ' · ' + L.money(price) : ''),
+    listingUrl: listingUrl, read: '', createdAt: row.createdAt
+  };
+  insert_('CRM_Listing_Alert_Notices', notice);
+  try {
+    var em = typeof msgConn_ === 'function' ? msgConn_(alert.ownerId, 'email') : null;
+    if (em && typeof msgOn_ === 'function' && msgOn_(em.enabled) && em.sender && agent.email) {
+      var secret = typeof msgSecret_ === 'function' ? msgSecret_(em) : '';
+      var body = notice.text + '\n' + listingUrl;
+      msgRelaySend_(em, secret, { to: agent.email, from: em.sender, fromName: 'ENESMA Realty', subject: 'Buyer Hearted A Property', text: body, html: '<p>' + body.replace(/\n/g, '<br>') + '</p>' });
+    }
+  } catch (mailErr) { console.error(mailErr); }
+  return { favorite: laFavPub_(row), alerted: true };
+}
+function laDeleteFavoriteRow_(id) {
+  var sh = ss_().getSheetByName('CRM_Listing_Favorites');
+  if (!sh) return;
+  var values = sh.getDataRange().getValues();
+  var i;
+  for (i = values.length - 1; i >= 1; i--) {
+    if (String(values[i][0]) === String(id)) sh.deleteRow(i + 1);
+  }
+  if (typeof CTX !== 'undefined' && CTX && CTX.cache) delete CTX.cache.CRM_Listing_Favorites;
+}
+function laRemoveFavorite_(ctx) {
+  laReady_();
+  var b = ctx.body || {};
+  var id = String(b.id || '');
+  var alertId = String(b.alertId || b.alert || '');
+  var buyerId = String(b.buyerId || b.buyer || b.clientId || '');
+  var mlsId = String(b.mlsId || b.mls || '');
+  var rows = laFavRows_();
+  var row = null;
+  if (id) row = rows.filter(function (f) { return f.id === id; })[0];
+  else row = rows.filter(function (f) {
+    return String(f.mlsId) === mlsId && (!alertId || f.alertId === alertId) && (!buyerId || f.buyerId === buyerId);
+  })[0];
+  if (!row) fail_('Favorite not found.', 'NOT_FOUND');
+  if (ctx.user && !laAdmin_(ctx) && row.agentId !== ctx.user.id) fail_('Favorite not found.', 'NOT_FOUND');
+  if (!ctx.user) {
+    if (alertId && row.alertId !== alertId) fail_('Favorite not found.', 'NOT_FOUND');
+    if (buyerId && row.buyerId !== buyerId) fail_('Favorite not found.', 'NOT_FOUND');
+    if (!mlsId && !id) fail_('Favorite not found.', 'NOT_FOUND');
+  }
+  laDeleteFavoriteRow_(row.id);
+  return { ok: true, id: row.id };
 }
 function laSave_(ctx) {
   laReady_();
@@ -194,6 +321,7 @@ function laSave_(ctx) {
     stamp.createdAt = stamp.updatedAt;
     stamp.lastSentAt = '';
     stamp.lastSentMlsIds = {};
+    stamp.lastSentListings = {};
     stamp.unsubToken = Utilities.getUuid();
     insert_('CRM_Listing_Alerts', stamp);
     row = stamp;
@@ -238,6 +366,8 @@ function laPreview_(ctx) {
     count: listings.length,
     filters: src.filters || {},
     agent: agent,
+    alertId: src.id || src.alertId || '',
+    buyerId: (client && client.id) || src.clientId || '',
     unsubscribeUrl: 'https://app.enesmarealty.com/transactions/'
   };
   var html = L.emailHtml(opts);
@@ -265,9 +395,20 @@ function laSendOne_(row, now) {
   var filters = row.filters;
   if (typeof filters === 'string') { try { filters = JSON.parse(filters); } catch (e) { filters = {}; } }
   var listings = laSearchIdx_(filters);
-  var fresh = L.newOrDrop(listings, row.lastSentMlsIds);
+  var prev = L.parseSentListings(row.lastSentListings, row.lastSentMlsIds);
+  var seen = {};
+  listings.forEach(function (listing) { seen[L.listingId(listing)] = 1; });
+  Object.keys(prev).forEach(function (id) {
+    if (seen[id]) return;
+    var looked = laLookupListing_(id);
+    if (looked) listings.push(looked);
+  });
+  var currentMatches = listings.filter(function (listing) { return L.matchesLocal(listing, filters); });
+  var fresh = L.newOrDrop(currentMatches, row.lastSentListings, row.lastSentMlsIds);
+  var nextListings = L.nextSentListings(listings, row.lastSentListings, row.lastSentMlsIds);
+  var nextIds = L.parseSentMap(nextListings);
   if (!fresh.length) {
-    update_('CRM_Listing_Alerts', row, { lastSentMlsIds: L.nextSentMap(listings, row.lastSentMlsIds), updatedAt: laNow_() });
+    update_('CRM_Listing_Alerts', row, { lastSentMlsIds: nextIds, lastSentListings: nextListings, updatedAt: laNow_() });
     return { skipped: true, reason: 'nonew' };
   }
   var agent = laAgent_(owner);
@@ -277,6 +418,8 @@ function laSendOne_(row, now) {
     count: fresh.length,
     filters: filters,
     agent: agent,
+    alertId: row.id,
+    buyerId: client.id,
     unsubscribeUrl: laUnsubUrl_(row)
   };
   var html = L.emailHtml(opts), text = L.emailText(opts), sms = L.smsText(opts);
@@ -300,7 +443,8 @@ function laSendOne_(row, now) {
   }
   update_('CRM_Listing_Alerts', row, {
     lastSentAt: now || laNow_(),
-    lastSentMlsIds: L.nextSentMap(listings, row.lastSentMlsIds),
+    lastSentMlsIds: nextIds,
+    lastSentListings: nextListings,
     updatedAt: laNow_()
   });
   var bits = [];
@@ -350,14 +494,26 @@ function laInstall_() {
     CRM_ACTIONS.searchListingAlertMatches = function (ctx) { return laSearch_(ctx); };
     CRM_ACTIONS.previewListingAlert = function (ctx) { return laPreview_(ctx); };
     CRM_ACTIONS.runListingAlertsBatch = function (ctx) { return runListingAlertsBatch(ctx.body || {}); };
+    CRM_ACTIONS.getListingFavorites = function (ctx) { return laGetFavorites_(ctx); };
+    CRM_ACTIONS.markListingFavoritesRead = function (ctx) { return laMarkFavoritesRead_(ctx); };
+    CRM_ACTIONS.removeListingFavorite = function (ctx) { return laRemoveFavorite_(ctx); };
     if (typeof CRM_READ_ACTIONS !== 'undefined') {
       CRM_READ_ACTIONS.getListingAlerts = true;
       CRM_READ_ACTIONS.searchListingAlertMatches = true;
       CRM_READ_ACTIONS.previewListingAlert = true;
+      CRM_READ_ACTIONS.getListingFavorites = true;
     }
   }
-  if (typeof MSG_ACTIONS !== 'undefined') MSG_ACTIONS.listingAlertUnsubscribe = function (ctx) { return laUnsub_(ctx); };
-  if (typeof ACTIONS !== 'undefined') ACTIONS.listingAlertUnsubscribe = function (ctx) { return laUnsub_(ctx); };
+  if (typeof MSG_ACTIONS !== 'undefined') {
+    MSG_ACTIONS.listingAlertUnsubscribe = function (ctx) { return laUnsub_(ctx); };
+    MSG_ACTIONS.recordListingFavorite = function (ctx) { return laRecordFavorite_(ctx); };
+    MSG_ACTIONS.removeListingFavorite = function (ctx) { return laRemoveFavorite_(ctx); };
+  }
+  if (typeof ACTIONS !== 'undefined') {
+    ACTIONS.listingAlertUnsubscribe = function (ctx) { return laUnsub_(ctx); };
+    ACTIONS.recordListingFavorite = function (ctx) { return laRecordFavorite_(ctx); };
+    ACTIONS.removeListingFavorite = function (ctx) { return laRemoveFavorite_(ctx); };
+  }
   if (typeof ACTIONS !== 'undefined' && ACTIONS.ping && !ACTIONS.ping._listingAlerts) {
     var ping = ACTIONS.ping;
     ACTIONS.ping = function () { var r = ping(); r.features = (r.features || []).concat(listingAlertsFeatures_()); return r; };

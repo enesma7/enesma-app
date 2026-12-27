@@ -67,6 +67,31 @@
   function connBadge(on, labelOn, labelOff) {
     return '<span class="la-badge ' + (on ? 'on' : 'off') + '">' + h(on ? labelOn : labelOff) + '</span>';
   }
+  function laFeedHtml(d) {
+    var notes = (d && d.notices) || [];
+    var unread = (d && d.unread) || 0;
+    return '<div class="card gb"><div class="top"><h2>Agent Alerts</h2>' + (unread ? '<span class="pill p-ok la-unread">' + unread + '</span>' : '') + '</div>' +
+      (notes.length ? notes.slice(0, 12).map(function (n) {
+        return '<div class="la-fav"><span class="la-heart" aria-hidden="true">&#9829;</span><div><b>' + h(n.text) + '</b>' +
+          (n.listingUrl ? '<div><a href="' + h(n.listingUrl) + '" target="_blank" rel="noopener">View Property</a></div>' : '') + '</div></div>';
+      }).join('') : '<div class="uempty">No Agent Alerts.</div>') + '</div>';
+  }
+  function wireFavRemove(after) {
+    qsa('[data-unfav]').forEach(function (b) {
+      b.onclick = function () {
+        A().api('removeListingFavorite', { id: b.getAttribute('data-unfav') }).then(function () { if (after) after(); }).catch(function (e) { A().toast(e.message, 1); });
+      };
+    });
+  }
+  function laFavHtml(favs) {
+    return '<div class="card gb"><h2>Favorite Homes</h2>' +
+      ((favs || []).length ? favs.map(function (f) {
+        return '<div class="la-fav"><span class="la-heart" aria-hidden="true">&#9829;</span><div><b>' + h(f.address || ('MLS ' + f.mlsId)) + '</b>' +
+          '<div>' + h(f.buyerName || '') + (f.price ? ' · ' + h(L().money(f.price)) : '') + '</div>' +
+          (f.listingUrl ? '<div><a href="' + h(f.listingUrl) + '" target="_blank" rel="noopener">View Property</a></div>' : '') +
+          '</div><button type="button" class="ub red" data-unfav="' + h(f.id) + '">Remove</button></div>';
+      }).join('') : '<div class="uempty">No Favorite Homes.</div>') + '</div>';
+  }
 
   function filterFields(f) {
     f = L().normFilters(f);
@@ -105,7 +130,7 @@
       '<div class="bd"><b>' + h(L().money(L().listingPrice(listing))) + '</b>' +
       '<div>' + h(L().listingStreet(listing)) + '</div><div>' + h(L().listingCity(listing)) + '</div>' +
       (facts ? '<div>' + h(facts) + '</div>' : '') +
-      '<div class="la-meta"><span class="pill p-ok">' + h(L().listingStatus(listing)) + '</span></div>' +
+      '<div class="la-meta"><span class="pill p-ok">' + h(L().listingStatus(listing)) + '</span>' + (listing.alertBadges || []).map(function (b) { return '<span class="pill p-pend">' + h(b) + '</span>'; }).join('') + '</div>' +
       (L().listedBy(listing) ? '<div class="la-attr">' + h(L().listedBy(listing)) + '</div>' : '') +
       '</div></a></article>';
   }
@@ -158,6 +183,7 @@
       shell('<a class="link cback" href="' + (clientId ? '#/crm/c/' + h(clientId) : '#/crm') + '">← ' + (clientId ? 'Client' : 'All Clients') + '</a>' +
         '<div class="top"><div><h1>' + title + '</h1>' + (A().crmWsBar ? A().crmWsBar() : '') + '</div>' +
         '<div class="cact"><a class="btn" href="#/crm/listing-alerts/new' + (clientId ? '/' + h(clientId) : '') + '">New Listing Alert</a></div></div>' +
+        laFeedHtml(d) +
         (rows.length ? '<div class="la-grid">' + rows.map(function (a) {
           var f = L().normFilters(a.filters);
           return '<div class="card gb la-card"><h3><a href="#/crm/c/' + h(a.clientId) + '">' + h(a.clientName || 'Buyer') + '</a></h3>' +
@@ -167,8 +193,11 @@
             '<div class="cact"><a class="btn" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a>' +
             '<button type="button" class="ub" data-tog="' + h(a.id) + '" data-on="' + (a.active ? '1' : '0') + '">' + (a.active ? 'Pause' : 'Activate') + '</button>' +
             '<button type="button" class="ub red" data-del="' + h(a.id) + '">Delete</button></div></div>';
-        }).join('') + '</div>' : '<div class="card gb"><div class="uempty">No Listing Alerts.</div></div>'), function () {
+        }).join('') + '</div>' : '<div class="card gb"><div class="uempty">No Listing Alerts.</div></div>') +
+        laFavHtml(d.favorites || []), function () {
         if (A().wireCrmWs) A().wireCrmWs(function () { list(clientId); });
+        if (d.unread) A().api('markListingFavoritesRead', {}).catch(function () {});
+        wireFavRemove(function () { list(clientId); });
         qsa('[data-tog]').forEach(function (b) {
           b.onclick = function () {
             A().api('toggleListingAlert', { id: b.getAttribute('data-tog'), active: b.getAttribute('data-on') !== '1' }).then(function () { list(clientId); }).catch(function (e) { A().toast(e.message, 1); });
@@ -232,7 +261,7 @@
         }
         function paintTemplates(listings) {
           var buyer = currentBuyer();
-          var payload = { alert: { clientId: buyer.id, filters: readFilters(), listings: listings, buyerFirstName: buyer.firstName } };
+          var payload = { alert: { id: alert ? alert.id : '', clientId: buyer.id, filters: readFilters(), listings: listings, buyerFirstName: buyer.firstName } };
           return A().api('previewListingAlert', payload).then(function (p) {
             var mail = qs('#laMail');
             if (mail) mail.innerHTML = p.html;
@@ -308,10 +337,11 @@
     }
     A().api('getListingAlerts', { clientId: c.id }).then(function (d) {
       var rows = d.alerts || [];
-      qs('#laClientList').innerHTML = rows.length ? rows.map(function (a) {
+      qs('#laClientList').innerHTML = (rows.length ? rows.map(function (a) {
         return '<div class="row"><div class="n"><b>' + h(L().normFilters(a.filters).area) + '</b><small>' + h(a.frequency) + ' · ' + h(L().sendTimeLabel(a.sendTime)) + ' · ' + (a.active ? 'Active' : 'Paused') + '</small></div>' +
           '<div class="cact"><a class="ub" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a></div></div>';
-      }).join('') : '<div class="uempty">No Listing Alerts.</div>';
+      }).join('') : '<div class="uempty">No Listing Alerts.</div>') + laFavHtml(d.favorites || []);
+      wireFavRemove(function () { mountClient(c); });
     }).catch(function () { qs('#laClientList').innerHTML = '<div class="uempty">No Listing Alerts.</div>'; });
   }
 

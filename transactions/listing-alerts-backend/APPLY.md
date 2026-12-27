@@ -14,11 +14,11 @@ That file maps CRMLS IDX filters, builds locked agent URLs, and renders the emai
 
 Place the file after `Messaging.gs` and `Campaigns.gs`. `Perf.gs` stays last.
 
-The file adds a `CRM_Listing_Alerts` tab the first time a Listing Alert action runs. It does not rewrite client rows.
+The file adds `CRM_Listing_Alerts`, `CRM_Listing_Favorites`, and `CRM_Listing_Alert_Notices` tabs the first time a Listing Alert action runs. It does not rewrite client rows. When a buyer hearts a listing, `recordListingFavorite` stores the favorite, writes the buyer timeline, and emails the agent from the connected Email Connector.
 
 ## 3. Public unsubscribe
 
-Add `listingAlertUnsubscribe` to `PUBLIC_ACTIONS` in `Code.gs` so the email Unsubscribe link works without sign-in.
+Add `listingAlertUnsubscribe`, `recordListingFavorite`, and `removeListingFavorite` to `PUBLIC_ACTIONS` in `Code.gs` so the email Unsubscribe and Heart links work without sign-in. A buyer un-heart and an agent Remove both permanently delete the favorite row and do not send an agent alert.
 
 ## 4. Deploy the web app
 
@@ -30,7 +30,7 @@ Ping should include `crm_listing_alerts`.
 
 ## 5. Turn on the timer
 
-Select **listingAlertsInstallTrigger** and run it once. `runListingAlertsBatch` then checks every 15 minutes. It skips paused and expired alerts, sends Instant alerts when new listings or price drops appear, and sends Daily / Every 3 Days / Weekly alerts in the `9:00 AM PT` or `5:00 PM PT` hour.
+Select **listingAlertsInstallTrigger** and run it once. `runListingAlertsBatch` then checks every 15 minutes. It skips paused and expired alerts, and it never repeats a listing whose MLS status and price are unchanged. It re-alerts when a previously sent listing changes status, including Coming Soon to Active or Back on Market after Pending / Under Contract, or when the price drops. Instant alerts send on each run. Daily / Every 3 Days / Weekly alerts send in the `9:00 AM PT` or `5:00 PM PT` hour.
 
 ## Do not
 

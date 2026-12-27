@@ -16,8 +16,11 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var ui = fs.readFileSync(__dirname + '/listing-alerts.js', 'utf8');
 var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs', 'utf8');
 
-assert.ok(html.indexOf('listing-alerts.js?v=2') >= 0);
-assert.ok(html.indexOf('listing-alerts-logic.js?v=2') >= 0);
+assert.ok(html.indexOf('listing-alerts.js?v=5') >= 0);
+assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
+assert.ok(gs.indexOf('removeListingFavorite') >= 0);
+assert.ok(html.indexOf('listing-alerts-logic.js?v=4') >= 0);
+assert.ok(html.indexOf('listing-alerts.css?v=3') >= 0);
 assert.ok(html.indexOf('enesma-idx.enesma.workers.dev') >= 0);
 assert.ok(html.indexOf('media.crmls.org') >= 0);
 assert.ok(app.indexOf('#/crm/listing-alerts') >= 0);
@@ -26,6 +29,10 @@ assert.ok(ui.indexOf('List View') >= 0 && ui.indexOf('Map View') >= 0);
 assert.ok(ui.indexOf('9:00 AM PT') >= 0 && ui.indexOf('5:00 PM PT') >= 0);
 assert.ok(ui.indexOf('Email Connector') >= 0 && ui.indexOf('Twilio') >= 0);
 assert.ok(gs.indexOf('getListingAlerts') >= 0 && gs.indexOf('runListingAlertsBatch') >= 0);
+assert.ok(gs.indexOf('lastSentListings') >= 0);
+var css = fs.readFileSync(__dirname + '/listing-alerts.css', 'utf8');
+assert.ok(css.indexOf('.la-home a{text-decoration:none') >= 0);
+assert.ok(css.indexOf('overflow-wrap:anywhere') >= 0 && css.indexOf('word-break:break-word') >= 0);
 assert.ok(gs.indexOf('enesma-idx.enesma.workers.dev') < 0); // URL lives in the shared logic file
 assert.ok(fs.readFileSync(__dirname + '/listing-alerts-logic.js', 'utf8').indexOf('https://enesma-idx.enesma.workers.dev') >= 0);
 
@@ -62,6 +69,9 @@ assert.ok(email.indexOf('Listed by Maclons Capital Realty') >= 0);
 assert.ok(email.indexOf('Courtesy of') < 0);
 assert.ok(email.indexOf('02452262') < 0);
 assert.ok(email.indexOf('View Property') >= 0);
+assert.ok(email.indexOf('Heart') >= 0);
+assert.ok(L.favoriteUrl(listing, agent, 'LA1', 'C1').indexOf('favorite=1&alert=LA1&buyer=C1') >= 0);
+assert.ok(L.lockedOk(L.listingUrl(listing, agent)));
 assert.ok(email.indexOf('View All Matches (List View)') >= 0);
 assert.ok(email.indexOf('View on Map') >= 0);
 assert.ok(email.indexOf('Unsubscribe') >= 0);
@@ -80,6 +90,22 @@ L.assertNoLeak(sms);
 assert.deepStrictEqual(L.newOrDrop([listing], {}).map(L.listingId), ['PW26256675']);
 assert.deepStrictEqual(L.newOrDrop([listing], { PW26256675: 650000 }), []);
 assert.deepStrictEqual(L.newOrDrop([Object.assign({}, listing, { listPrice: 625000 })], { PW26256675: 650000 }).map(L.listingId), ['PW26256675']);
+assert.deepStrictEqual(L.newOrDrop([listing], { PW26256675: { mlsId: 'PW26256675', status: 'Active', price: 650000 } }), []);
+assert.deepStrictEqual(L.newOrDrop([Object.assign({}, listing, { listPrice: 670000 })], { PW26256675: { mlsId: 'PW26256675', status: 'Active', price: 650000 } }), []);
+var nowActive = L.newOrDrop([listing], { PW26256675: { mlsId: 'PW26256675', status: 'Coming Soon', price: 650000 } });
+assert.deepStrictEqual(nowActive.map(L.listingId), ['PW26256675']);
+assert.strictEqual(nowActive[0].alertBadges.join('|'), 'Now Active');
+var back = L.newOrDrop([listing], { PW26256675: { mlsId: 'PW26256675', status: 'Pending', price: 650000 } });
+assert.strictEqual(back[0].alertBadges.join('|'), 'Back on Market');
+var reduced = L.newOrDrop([Object.assign({}, listing, { listPrice: 625000 })], { PW26256675: { mlsId: 'PW26256675', status: 'Active', price: 650000 } });
+assert.strictEqual(reduced[0].alertBadges.join('|'), 'Price Reduced');
+var both = L.newOrDrop([Object.assign({}, listing, { listPrice: 625000 })], { PW26256675: { mlsId: 'PW26256675', status: 'Coming Soon', price: 650000 } });
+assert.strictEqual(both[0].alertBadges.join('|'), 'Now Active|Price Reduced');
+var stored = L.nextSentListings([listing], {}, {});
+assert.strictEqual(stored.PW26256675.mlsId, 'PW26256675');
+assert.strictEqual(stored.PW26256675.status, 'Active');
+assert.strictEqual(stored.PW26256675.price, 650000);
+assert.ok(L.emailHtml({ listings: [nowActive[0]], count: 1, filters: filters, agent: agent }).indexOf('Now Active') >= 0);
 assert.strictEqual(L.sendTimeLabel('09:00'), '9:00 AM PT');
 assert.strictEqual(L.sendTimeLabel('17:00'), '5:00 PM PT');
 assert.ok(L.inSendWindow({ frequency: 'Instant' }, new Date('2026-12-27T20:00:00Z')));
@@ -104,10 +130,34 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     var id = saved.data.alert.id;
     assert.strictEqual(saved.data.alert.frequency, 'Weekly');
     assert.strictEqual(saved.data.alert.sendTime, '17:00');
-    return call({ action: 'previewListingAlert', token: token, alert: { clientId: 'C1', filters: filters, listings: [listing, listing, listing] } }).then(function (prev) {
+    return call({ action: 'previewListingAlert', token: token, alert: { id: id, clientId: 'C1', filters: filters, listings: [listing, listing, listing] } }).then(function (prev) {
       assert.ok(prev.ok, prev.error);
       assert.ok(prev.data.html.indexOf('Listed by') >= 0);
+      assert.ok(prev.data.html.indexOf('Heart') >= 0);
+      assert.ok(prev.data.html.indexOf('favorite=1') >= 0);
       assert.ok(prev.data.sms.indexOf('Reply STOP to unsubscribe.') >= 0);
+      return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000, listingUrl: L.listingUrl(listing, agent) });
+    }).then(function (fav) {
+      assert.ok(fav.ok, fav.error);
+      assert.strictEqual(fav.data.favorite.mlsId, 'PW26256675');
+      return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
+    }).then(function (got) {
+      assert.ok(got.ok, got.error);
+      assert.ok(got.data.favorites.length >= 1);
+      assert.ok(got.data.unread >= 1);
+      return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675' });
+    }).then(function (removed) {
+      assert.ok(removed.ok, removed.error);
+      return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
+    }).then(function (afterFav) {
+      assert.ok(afterFav.ok, afterFav.error);
+      assert.strictEqual(afterFav.data.favorites.filter(function (f) { return f.mlsId === 'PW26256675'; }).length, 0);
+      return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000 });
+    }).then(function (fav2) {
+      assert.ok(fav2.ok, fav2.error);
+      return call({ action: 'removeListingFavorite', token: token, id: fav2.data.favorite.id });
+    }).then(function (removed2) {
+      assert.ok(removed2.ok, removed2.error);
       return call({ action: 'toggleListingAlert', token: token, id: id, active: false });
     }).then(function (tog) {
       assert.ok(tog.ok, tog.error);

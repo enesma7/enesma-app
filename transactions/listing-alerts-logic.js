@@ -61,10 +61,19 @@
   function listingPrice(listing) {
     return Number(listing && (listing.listPrice != null ? listing.listPrice : listing.price)) || 0;
   }
-  function listingStatus(listing) {
+  function listingMlsStatus(listing) {
     var raw = String((listing && (listing.mlsStatus || listing.standardStatus || listing.status)) || '').toLowerCase();
     if (raw.indexOf('coming') >= 0) return 'Coming Soon';
+    if (raw.indexOf('under contract') >= 0) return 'Under Contract';
+    if (raw.indexOf('pending') >= 0) return 'Pending';
+    if (raw.indexOf('closed') >= 0 || raw.indexOf('sold') >= 0) return 'Sold';
     return 'Active';
+  }
+  function listingStatus(listing) {
+    return listingMlsStatus(listing);
+  }
+  function offMarketStatus(status) {
+    return status === 'Pending' || status === 'Under Contract' || status === 'Sold';
   }
   function listingStreet(listing) {
     if (!listing) return '';
@@ -232,6 +241,9 @@
   function listingUrl(listing, agent) {
     return SITE + '/homes/listing/?mls=' + encodeURIComponent(listingId(listing)) + '&agent=' + encodeURIComponent(agentSlug(agent)) + '&locked=1';
   }
+  function favoriteUrl(listing, agent, alertId, buyerId) {
+    return listingUrl(listing, agent) + '&favorite=1&alert=' + encodeURIComponent(alertId || '') + '&buyer=' + encodeURIComponent(buyerId || '');
+  }
   function homeUrl(agent) {
     return SITE + '/' + encodeURIComponent(agentHomeKey(agent)) + '?locked=1';
   }
@@ -278,7 +290,7 @@
     var b = Date.parse(today + 'T12:00:00Z');
     return Math.round((b - a) / 86400000) >= days;
   }
-  function parseSentMap(raw) {
+  function parseJsonObj(raw) {
     if (!raw) return {};
     if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
     try {
@@ -294,24 +306,85 @@
     String(raw).split(/[,\s]+/).filter(Boolean).forEach(function (id) { map[id] = 0; });
     return map;
   }
-  function newOrDrop(listings, lastSent) {
-    var prev = parseSentMap(lastSent);
+  function parseSentMap(raw) {
+    var src = parseJsonObj(raw), out = {};
+    Object.keys(src).forEach(function (id) {
+      var v = src[id];
+      out[id] = v && typeof v === 'object' ? (Number(v.price) || 0) : (Number(v) || 0);
+    });
+    return out;
+  }
+  function sentRecord(id, raw) {
+    if (raw && typeof raw === 'object') {
+      return { mlsId: String(raw.mlsId || id), status: String(raw.status || ''), price: Number(raw.price) || 0 };
+    }
+    return { mlsId: String(id), status: '', price: Number(raw) || 0 };
+  }
+  function parseSentListings(lastSentListings, lastSentMlsIds) {
+    var map = {}, src = parseJsonObj(lastSentListings), legacy = parseJsonObj(lastSentMlsIds);
+    Object.keys(src).forEach(function (id) { map[id] = sentRecord(id, src[id]); });
+    Object.keys(legacy).forEach(function (id) {
+      if (!map[id]) map[id] = sentRecord(id, legacy[id]);
+    });
+    return map;
+  }
+  function changeBadges(listing, prev) {
+    var badges = [];
+    if (!prev) return badges;
+    var status = listingMlsStatus(listing);
+    var price = listingPrice(listing);
+    if (prev.status && prev.status !== status) {
+      if (status === 'Active' && prev.status === 'Coming Soon') badges.push('Now Active');
+      else if (status === 'Active' && offMarketStatus(prev.status)) badges.push('Back on Market');
+      else badges.push(status);
+    }
+    if (prev.price > 0 && price > 0 && price < prev.price) badges.push('Price Reduced');
+    return badges;
+  }
+  function shouldAlert(listing, prev) {
+    if (!prev) return true;
+    var status = listingMlsStatus(listing);
+    var price = listingPrice(listing);
+    if (prev.status && prev.status !== status) return true;
+    return prev.price > 0 && price > 0 && price < prev.price;
+  }
+  function newOrDrop(listings, lastSent, lastSentMlsIds) {
+    var prev = lastSentListLooksRich_(lastSent)
+      ? parseSentListings(lastSent, lastSentMlsIds)
+      : parseSentListings(lastSentMlsIds, lastSent);
     return (listings || []).filter(function (listing) {
       var id = listingId(listing);
       if (!id) return false;
-      if (!(id in prev)) return true;
-      var old = Number(prev[id]) || 0;
-      var price = listingPrice(listing);
-      return old > 0 && price > 0 && price < old;
+      return shouldAlert(listing, prev[id]);
+    }).map(function (listing) {
+      var id = listingId(listing);
+      var copy = {};
+      Object.keys(listing).forEach(function (k) { copy[k] = listing[k]; });
+      copy.alertBadges = changeBadges(listing, prev[id]);
+      return copy;
     });
   }
-  function nextSentMap(listings, lastSent) {
-    var map = parseSentMap(lastSent);
+  function lastSentListLooksRich_(raw) {
+    var src = parseJsonObj(raw), keys = Object.keys(src);
+    if (!keys.length) return false;
+    var v = src[keys[0]];
+    return !!(v && typeof v === 'object');
+  }
+  function nextSentListings(listings, lastSentListings, lastSentMlsIds) {
+    var map = parseSentListings(lastSentListings, lastSentMlsIds);
     (listings || []).forEach(function (listing) {
       var id = listingId(listing);
-      if (id) map[id] = listingPrice(listing);
+      if (!id) return;
+      map[id] = { mlsId: id, status: listingMlsStatus(listing), price: listingPrice(listing) };
     });
     return map;
+  }
+  function nextSentMap(listings, lastSent) {
+    var rich = nextSentListings(listings, lastSentListLooksRich_(lastSent) ? lastSent : null, lastSentListLooksRich_(lastSent) ? null : lastSent);
+    return parseSentMap(rich);
+  }
+  function idxListingUrl(mlsId) {
+    return IDX_BASE + '/listing?mls=' + encodeURIComponent(mlsId);
   }
 
   function areaLabel(filters) {
@@ -354,11 +427,18 @@
     var map = mapUrl(filters, agent);
     var unsub = String(opts.unsubscribeUrl || '#');
     var buyer = titleCaseName(opts.buyerFirstName || '');
+    var alertId = String(opts.alertId || '');
+    var buyerId = String(opts.buyerId || '');
     var cards = listings.map(function (listing) {
       var photoUrl = listingPhoto(listing);
       var href = listingUrl(listing, agent);
+      var heart = favoriteUrl(listing, agent, alertId, buyerId);
       var attr = listedBy(listing);
       var facts = [bedsOf(listing) ? bedsOf(listing) + ' Beds' : '', bathsOf(listing) ? bathsOf(listing) + ' Baths' : '', sqftOf(listing) ? sqftOf(listing).toLocaleString('en-US') + ' Sq Ft' : ''].filter(Boolean).join(' · ');
+      var badges = [listingStatus(listing)].concat(listing.alertBadges || []);
+      var badgeHtml = badges.map(function (label) {
+        return '<span style="display:inline-block;margin:0 6px 0 0;padding:3px 10px;border-radius:999px;background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);color:#000007;font-size:12px;font-weight:700">' + esc(label) + '</span>';
+      }).join('');
       return '<tr><td style="padding:0 0 18px 0">' +
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E6E0D2;border-radius:10px;overflow:hidden;background:#FBFBFB">' +
         (photoUrl ? '<tr><td><a href="' + esc(href) + '"><img src="' + esc(photoUrl) + '" alt="' + esc(listingAddress(listing)) + '" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></a></td></tr>' : '') +
@@ -367,9 +447,9 @@
         '<div style="margin-top:6px;font-size:15px;color:#000007">' + esc(listingStreet(listing)) + '</div>' +
         '<div style="font-size:14px;color:#000007">' + esc(listingCity(listing)) + (listing.postalCode ? ', CA ' + esc(listing.postalCode) : '') + '</div>' +
         (facts ? '<div style="margin-top:8px;font-size:14px;color:#000007">' + esc(facts) + '</div>' : '') +
-        '<div style="margin-top:8px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);color:#000007;font-size:12px;font-weight:700">' + esc(listingStatus(listing)) + '</span></div>' +
+        '<div style="margin-top:8px">' + badgeHtml + '</div>' +
         (attr ? '<div style="margin-top:8px;font-size:13px;font-weight:400;color:#000007">' + esc(attr) + '</div>' : '') +
-        '<div style="margin-top:14px"><a href="' + esc(href) + '" style="display:inline-block;padding:10px 18px;border-radius:8px;background:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);color:#FBFBFB;text-decoration:none;font-weight:700">View Property</a></div>' +
+        '<div style="margin-top:14px"><a href="' + esc(href) + '" style="display:inline-block;padding:10px 18px;border-radius:8px;background:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);color:#FBFBFB;text-decoration:none;font-weight:700">View Property</a> <a href="' + esc(heart) + '" style="display:inline-block;margin-left:8px;padding:8px 16px;border-radius:8px;border:2px solid #EF0207;color:#9A0007;text-decoration:none;font-weight:700;background:#FBFBFB">&#9829; Heart</a></div>' +
         '</td></tr></table></td></tr>';
     }).join('');
     var btns = '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr>' +
@@ -432,6 +512,7 @@
     esc: esc, money: money, agentSlug: agentSlug, agentHomeKey: agentHomeKey, listingId: listingId, listingPrice: listingPrice,
     listingStatus: listingStatus, listingStreet: listingStreet, listingCity: listingCity, listingAddress: listingAddress,
     listingPhoto: listingPhoto, listedBy: listedBy, bedsOf: bedsOf, bathsOf: bathsOf, sqftOf: sqftOf,
+    listingMlsStatus: listingMlsStatus, changeBadges: changeBadges, parseSentListings: parseSentListings, nextSentListings: nextSentListings, idxListingUrl: idxListingUrl, favoriteUrl: favoriteUrl,
     normFilters: normFilters, workerQueries: workerQueries, idxSearchUrl: idxSearchUrl, matchesLocal: matchesLocal, mergeListings: mergeListings,
     listUrl: listUrl, mapUrl: mapUrl, listingUrl: listingUrl, homeUrl: homeUrl, lockedOk: lockedOk,
     sendTimeLabel: sendTimeLabel, sendTimeValue: sendTimeValue, ptParts: ptParts, inSendWindow: inSendWindow, expired: expired, dueByFrequency: dueByFrequency,

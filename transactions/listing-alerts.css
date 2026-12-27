@@ -17,6 +17,7 @@
 .la-toggle button.on{background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);color:#000007;border-color:transparent}
 .la-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .la-home{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#FBFBFB}
+.la-home a{text-decoration:none;color:inherit}
 .la-home img{display:block;width:100%;height:150px;object-fit:cover;background:#000007}
 .la-home .bd{padding:12px}
 .la-home b{display:block;font-size:18px}
@@ -27,8 +28,12 @@
 .la-mail table{max-width:100%}
 .la-phone{width:320px;max-width:100%;margin:0 auto;background:#000007;border-radius:28px;padding:18px 14px 22px;color:#FBFBFB}
 .la-phone .scr{background:#FBFBFB;color:#000007;border-radius:18px;min-height:280px;padding:16px}
-.la-bub{background:#EAD59E;color:#000007;border-radius:16px 16px 16px 4px;padding:12px 14px;white-space:pre-wrap;font-size:14px;line-height:1.4}
+.la-bub{background:#EAD59E;color:#000007;border-radius:16px 16px 16px 4px;padding:12px 14px;white-space:pre-wrap;font-size:14px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
 .la-sms{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.la-heart{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);color:#FBFBFB;font-size:14px;line-height:1}
+.la-fav{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.la-fav:last-child{border-bottom:0}
+.la-unread{background:#000007;color:#FBFBFB}
 @media (max-width:760px){
   .la-form,.la-sms{grid-template-columns:1fr}
   .la-map{height:320px}

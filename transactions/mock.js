@@ -1753,14 +1753,20 @@ if (window.TCListingAlertsServer) {
     allClients: function () { return DB.crmClients; },
     canSee: function (u, c) { return crmSee(u, c); },
     isAdmin: function (u) { return u.role === 'admin'; },
-    msgStore: function () { return msgStore(); }
+    msgStore: function () { return msgStore(); },
+    userById: function (id) { return user(id); },
+    addNote: function (actor, client, text) {
+      DB.crmNotes.push({ id: nid('CN'), clientId: client.id, userId: actor.id, text: text, createdAt: now(), deleted: false });
+    }
   });
-  ['getListingAlerts', 'saveListingAlert', 'deleteListingAlert', 'toggleListingAlert', 'searchListingAlertMatches', 'previewListingAlert', 'runListingAlertsBatch'].forEach(function (name) {
+  ['getListingAlerts', 'saveListingAlert', 'deleteListingAlert', 'toggleListingAlert', 'searchListingAlertMatches', 'previewListingAlert', 'runListingAlertsBatch', 'getListingFavorites', 'markListingFavoritesRead'].forEach(function (name) {
     A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCListingAlertApi[name](b, u); };
   });
   A.listingAlertUnsubscribe = function (b) { return window.TCListingAlertApi.listingAlertUnsubscribe(b); };
+  A.recordListingFavorite = function (b) { return window.TCListingAlertApi.recordListingFavorite(b); };
+  A.removeListingFavorite = function (b, u) { return window.TCListingAlertApi.removeListingFavorite(b, u); };
 }
-var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1 };
+var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1, recordListingFavorite: 1, removeListingFavorite: 1 };
 window.TC_MOCK = {
   call: function (body) {
     return new Promise(function (res) {
