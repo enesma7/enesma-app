@@ -385,8 +385,70 @@ function fieldHtml(f, v, pre, all) {
     var t = f.t === 'money' ? 'text' : (f.t || 'text');
     inner = '<input id="' + id + '" type="' + t + '"' + (f.t === 'money' ? ' inputmode="decimal" placeholder="$"' : '') + (f.ph ? ' placeholder="' + h(f.ph) + '"' : '') + ' value="' + h(v) + '"' + (f.k === 'zip' ? ' inputmode="numeric" maxlength="10"' : '') + '>';
   }
-  if (f.k === 'escrowCompany') inner = '<div class="escrow-pick">' + inner + '<button type="button" class="ub sgEsc">Safeguard Escrow</button></div>';
+  if (f.k === 'escrowCompany' || f.k === 'lender' || f.k === 'loanOfficerName') {
+    inner = inner.replace('<input ', '<input autocomplete="off" ');
+    inner = '<div class="acwrap">' + inner + (f.k === 'lender' ? '<div class="lend-picks">' + INHOUSE_LENDERS.map(function (L) { return '<button type="button" class="ub lendPick" data-lend="' + h(L.id) + '">' + h(L.officer) + '</button>'; }).join('') + '</div>' : '') + '<div class="acdrop hidden" role="listbox"></div></div>';
+  }
+  if (f.k === 'escrowCompany') inner = '<div class="escrow-pick"><button type="button" class="ub sgEsc">Safeguard Escrow</button>' + inner + '</div>';
   return '<div class="' + cls + '" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"' + (f.oa ? ' data-oa="1"' : '') + '><label for="' + id + '">' + h(f.l) + req + '</label>' + inner + '</div>';
+}
+var SAFEGUARD_ESCROW = { company: 'Safeguard Escrow', phone: '(909) 966-4488', email: 'team@safeguardescrowinc.com' };
+var INHOUSE_LENDERS = [
+  { id: 'eileen', company: 'Exclusive Mortgage Company', officer: 'Eileen Mirabal', phone: '714-362-6087', email: 'eileen@yourlendingteam.net' },
+  { id: 'mike', company: 'Integrity Home Finance', officer: 'Mike Berrios', phone: '909-841-3843', email: 'berriosteam@ihfloans.com' },
+  { id: 'enrique', company: 'Exclusive Mortgage Company', officer: 'Enrique Esparza', phone: '', email: 'loansbyenrique@gmail.com' }
+];
+function setFieldInput(root, key, value) {
+  var el = root.querySelector('.f[data-k="' + key + '"] input');
+  if (el) el.value = value;
+}
+function fillSafeguard(root) {
+  setFieldInput(root, 'escrowCompany', SAFEGUARD_ESCROW.company);
+  setFieldInput(root, 'escrowPhone', SAFEGUARD_ESCROW.phone);
+  setFieldInput(root, 'escrowEmail', SAFEGUARD_ESCROW.email);
+}
+function fillInhouseLender(root, id) {
+  var L = INHOUSE_LENDERS.filter(function (x) { return x.id === id; })[0];
+  if (!L) return;
+  setFieldInput(root, 'lender', L.company);
+  setFieldInput(root, 'loanOfficerName', L.officer);
+  if (L.phone) setFieldInput(root, 'lenderPhone', L.phone);
+  setFieldInput(root, 'lenderEmail', L.email);
+}
+function safeguardMatch(q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return false;
+  if (q === 'sage' || q.indexOf('sage') === 0) return true;
+  return 'safeguard escrow'.indexOf(q) >= 0 || 'safeguard'.indexOf(q) === 0;
+}
+function lenderMatches(q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return [];
+  return INHOUSE_LENDERS.filter(function (L) { return (L.company + ' ' + L.officer + ' ' + L.email).toLowerCase().indexOf(q) >= 0; });
+}
+function closeAc(root) {
+  qsa('.acdrop', root).forEach(function (d) { d.classList.add('hidden'); d.innerHTML = ''; });
+}
+function showAc(input, html) {
+  var wrap = input.closest('.acwrap');
+  var drop = wrap && wrap.querySelector('.acdrop');
+  if (!drop) return;
+  if (!html) { drop.classList.add('hidden'); drop.innerHTML = ''; return; }
+  drop.innerHTML = html;
+  drop.classList.remove('hidden');
+}
+function refreshAc(root, input) {
+  var field = input.closest('.f'), key = field && field.getAttribute('data-k');
+  if (key === 'escrowCompany') {
+    showAc(input, safeguardMatch(input.value) ? '<button type="button" class="acitem on" data-ac="escrow"><b>Safeguard Escrow</b><small>(909) 966-4488 · team@safeguardescrowinc.com</small></button>' : '');
+    return;
+  }
+  if (key === 'lender' || key === 'loanOfficerName') {
+    var hits = lenderMatches(input.value);
+    showAc(input, hits.map(function (L, i) {
+      return '<button type="button" class="acitem' + (i === 0 ? ' on' : '') + '" data-lend="' + h(L.id) + '"><b>' + h(L.officer) + '</b><small>' + h([L.company, L.phone, L.email].filter(Boolean).join(' · ')) + '</small></button>';
+    }).join(''));
+  }
 }
 function personRow(p) {
   p = p || {};
@@ -409,11 +471,47 @@ function wireForm(root) {
   root.addEventListener('click', function (e) {
     if (e.target.classList.contains('addp')) { var l = e.target.closest('.people').querySelector('.plist'); l.insertAdjacentHTML('beforeend', personRow()); }
     if (e.target.classList.contains('x') && e.target.closest('.prow')) { var pl = e.target.closest('.plist'); if (pl.children.length > 1) e.target.closest('.prow').remove(); else qsa('input', e.target.closest('.prow')).forEach(function (i) { i.value = ''; }); }
-    if (e.target.classList.contains('sgEsc')) {
-      var co = root.querySelector('.f[data-k="escrowCompany"] input'), em = root.querySelector('.f[data-k="escrowEmail"] input');
-      if (co) co.value = 'Safeguard Escrow';
-      if (em) em.value = 'team@safeguardescrowinc.com';
+    if (e.target.classList.contains('sgEsc')) { fillSafeguard(root); closeAc(root); }
+    var lendBtn = e.target.closest('.lendPick');
+    if (lendBtn) { fillInhouseLender(root, lendBtn.getAttribute('data-lend')); closeAc(root); }
+    var ac = e.target.closest('.acitem');
+    if (ac) {
+      if (ac.getAttribute('data-ac') === 'escrow') fillSafeguard(root);
+      else fillInhouseLender(root, ac.getAttribute('data-lend'));
+      closeAc(root);
     }
+  });
+  function acInput(el) {
+    if (!el || el.tagName !== 'INPUT') return false;
+    var field = el.closest('.f'), key = field && field.getAttribute('data-k');
+    return key === 'escrowCompany' || key === 'lender' || key === 'loanOfficerName';
+  }
+  root.addEventListener('input', function (e) {
+    if (acInput(e.target)) refreshAc(root, e.target);
+  });
+  root.addEventListener('keydown', function (e) {
+    if (!acInput(e.target)) return;
+    var drop = e.target.closest('.acwrap') && e.target.closest('.acwrap').querySelector('.acdrop');
+    if (!drop || drop.classList.contains('hidden')) return;
+    var items = qsa('.acitem', drop), on = drop.querySelector('.acitem.on') || items[0], idx = items.indexOf(on);
+    if (e.key === 'Escape') { closeAc(root); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!items.length) return;
+      idx = e.key === 'ArrowDown' ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1);
+      items.forEach(function (x) { x.classList.remove('on'); });
+      items[idx].classList.add('on');
+      return;
+    }
+    if (e.key === 'Enter' && on) {
+      e.preventDefault();
+      if (on.getAttribute('data-ac') === 'escrow') fillSafeguard(root);
+      else fillInhouseLender(root, on.getAttribute('data-lend'));
+      closeAc(root);
+    }
+  });
+  root.addEventListener('focusout', function (e) {
+    setTimeout(function () { if (!root.contains(document.activeElement)) closeAc(root); }, 120);
   });
   root.addEventListener('change', function (e) {
     if (e.target.type === 'radio') qsa('label', e.target.closest('.radios,.seg')).forEach(function (l) { l.classList.toggle('on', l.contains(e.target)); });

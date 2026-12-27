@@ -102,6 +102,16 @@ a.tile{display:flex;flex-direction:column;padding:20px 22px;text-decoration:none
 .escrow-pick{display:flex;flex-direction:column;align-items:stretch;gap:8px}
 .escrow-pick input{width:100%}
 .escrow-pick .sgEsc{align-self:flex-start}
+.acwrap{position:relative}
+.acdrop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:35;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;border:2px solid transparent;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,7,.18);overflow:hidden}
+.acdrop.hidden{display:none}
+.acitem{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;cursor:pointer;color:var(--k)}
+.acitem:hover,.acitem.on{background:linear-gradient(135deg,rgba(234,213,158,.55) 0%,rgba(213,190,135,.55) 100%)}
+.acitem b{display:block;font-size:14px}
+.acitem small{display:block;margin-top:2px;color:var(--soft);font-size:12px}
+.lend-picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.f:has(.acwrap){position:relative;z-index:2}
+.f:has(.acdrop:not(.hidden)){z-index:6}
 .f label .req{background:var(--red);-webkit-background-clip:text;background-clip:text;color:transparent}
 input[type=text],input[type=email],input[type=tel],input[type=date],input[type=datetime-local],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;padding:11px 12px;border:1px solid rgba(0,0,7,.28);border-radius:8px;background:var(--w);font-size:16px;min-height:44px;outline:none}
 input:focus,select:focus,textarea:focus{border-color:#D5BE87;box-shadow:0 0 0 3px rgba(234,213,158,.45)}
