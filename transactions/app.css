@@ -746,7 +746,7 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .crn small .crline,.crcontact .crline{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .crcontact > .crline{flex:none}
 .cremail{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
-.crsep{flex:none;color:var(--soft);padding:0 2px}
+.crm-contact-sep,.crsep{flex:none;margin:0 10px;opacity:.45;color:var(--soft)}
 .crst,.crsrc{width:108px;min-width:0;display:flex;align-items:center;justify-content:center}
 .crst .pill,.crsrc .ctag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:108px;height:28px;margin:0;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:1;letter-spacing:0;text-transform:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crmuted{color:var(--soft)}
@@ -805,7 +805,20 @@ h1.crmh{font-size:56px;line-height:1;letter-spacing:-.02em;margin:0;padding-bott
 .cbulk[hidden]{display:none}
 .cbulk #cBulkN{font-weight:700;margin-right:auto}
 .cbulk .link{color:var(--w)}
-@media(max-width:760px){.cbulk{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));margin:0}.cbulk .btn{flex:1 1 0;justify-content:center}.cbulk #cBulkN{flex:1 0 100%}.crb{padding-left:16px}.crhead,.crow{grid-template-columns:36px minmax(0,1fr) 108px 108px 28px}.crh{grid-template-columns:minmax(0,1fr) 108px 108px 28px}}
+@media(max-width:760px){.cbulk{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));margin:0}.cbulk .btn{flex:1 1 0;justify-content:center}.cbulk #cBulkN{flex:1 0 100%}.crb{padding-left:16px}
+  .crhead{grid-template-columns:36px minmax(0,1fr);padding-right:12px}
+  .crhead span:nth-child(3),.crhead span:nth-child(4),.crhead span:nth-child(5){display:none}
+  .crow{grid-template-columns:36px minmax(0,1fr)}
+  .crh{grid-template-columns:108px 108px minmax(0,1fr) 28px;grid-template-rows:auto auto;row-gap:8px;padding:12px 8px 12px 0;min-height:0}
+  .crn{grid-column:1/4;grid-row:1;padding-right:8px}
+  .crst{grid-column:1;grid-row:2;justify-content:flex-start}
+  .crsrc{grid-column:2;grid-row:2;justify-content:flex-start}
+  .crc{grid-column:4;grid-row:1/3}
+  .crcontact{flex-wrap:wrap;row-gap:2px}
+  .crcontact > .crline,.crm-contact-sep{flex:none;white-space:nowrap}
+  .cremail{flex:1 1 160px}
+  .cremail .crline{white-space:normal;overflow:visible;text-overflow:unset;overflow-wrap:anywhere}
+}
 .msg-bulk .msg-picks{margin-bottom:4px}
 /* fast loading: skeleton while a page loads for the first time; cached copy shown locked while it refreshes */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

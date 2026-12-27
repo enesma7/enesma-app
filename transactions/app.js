@@ -3092,7 +3092,7 @@ function crmListContact(c) {
   var bits = [];
   if (phone) bits.push('<span class="crline">' + h(phone) + '</span>');
   if (email) bits.push('<span class="cremail"><span class="crline">' + h(email) + '</span>' + warn + '</span>');
-  return bits.length ? bits.join('<span class="crsep"> | </span>') : '—';
+  return bits.length ? bits.join('<span class="crm-contact-sep">|</span>') : '—';
 }
 function crmLangLabel(v) { return v === 'es' ? 'Spanish' : 'English'; }
 function dayPT(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }

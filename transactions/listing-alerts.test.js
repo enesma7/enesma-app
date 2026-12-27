@@ -20,7 +20,7 @@ assert.ok(html.indexOf('listing-alerts.js?v=14') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
 assert.ok(html.indexOf('listing-alerts-logic.js?v=5') >= 0);
-assert.ok(html.indexOf('listing-alerts.css?v=12') >= 0);
+assert.ok(html.indexOf('listing-alerts.css?v=13') >= 0);
 assert.ok(ui.indexOf('la-buyer') >= 0 && ui.indexOf('Listing Sent') >= 0 && ui.indexOf('la-mls hidden') >= 0 && ui.indexOf('▾') >= 0);
 assert.ok(ui.indexOf('All Statuses') >= 0 && ui.indexOf('All Channels') >= 0 && ui.indexOf('Email & Text') >= 0 && ui.indexOf('laClear') >= 0);
 assert.ok(ui.indexOf('data-hist') >= 0 && ui.indexOf('data-heart') >= 0 && ui.indexOf('Hearted Properties') >= 0 && ui.indexOf('No Hearted Properties') >= 0);
