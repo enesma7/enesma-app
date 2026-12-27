@@ -9,7 +9,7 @@ var vm = require('vm');
 var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=111') >= 0);
+assert.ok(html.indexOf('app.js?v=112') >= 0);
 assert.ok(app.indexOf("function ebSwitch(mode) {\n  if (!(S.user && S.user.owner)) return '';") >= 0);
 assert.ok(app.indexOf("id=\"ebOwn\"' + (ownerOk ? '' : ' disabled')") < 0);
 assert.ok(app.indexOf("if (!canEbooks()) EB.mode = 'agent'") >= 0);

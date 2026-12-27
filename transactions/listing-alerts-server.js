@@ -30,7 +30,10 @@
     }
     function seedDemo() {
       var d = db();
-      if (d.listingAlertsSeeded) return;
+      if (d.listingAlertsSeeded) {
+        alerts().forEach(function (a) { if (!a.unsubToken) a.unsubToken = 'demo-unsub-' + a.id; });
+        return;
+      }
       d.listingAlertsSeeded = true;
       if (!alerts().length) {
         alerts().push({
@@ -39,6 +42,7 @@
           frequency: 'Daily', sendTime: '09:00', expirationDate: '2027-06-01',
           emailOn: true, smsOn: true, active: true, lastSentAt: '2026-12-26T17:05:00.000Z',
           lastSentMlsIds: { PW26256675: 650000, SW26261016: 780000 }, lastSentListings: {},
+          unsubToken: 'demo-unsub-LADEMO1',
           createdAt: '2026-12-20T18:00:00.000Z', updatedAt: '2026-12-26T17:05:00.000Z'
         });
         alerts().push({
@@ -47,6 +51,7 @@
           frequency: 'Weekly', sendTime: '17:00', expirationDate: '2027-03-15',
           emailOn: true, smsOn: false, active: false, lastSentAt: '2026-12-22T01:10:00.000Z',
           lastSentMlsIds: {}, lastSentListings: {},
+          unsubToken: 'demo-unsub-LADEMO2',
           createdAt: '2026-12-18T18:00:00.000Z', updatedAt: '2026-12-22T01:10:00.000Z'
         });
       }
@@ -92,6 +97,14 @@
     }
     function clientOf(id) { return deps.getClient(id); }
     function canSeeClient(u, c) { return !!(c && deps.canSee(u, c)); }
+    function alertById(id) {
+      seedDemo();
+      return alerts().filter(function (a) { return a.id === id; })[0] || null;
+    }
+    function requireAlertToken(alert, token, msg) {
+      if (!alert || !L.tokenOk(alert.unsubToken, token)) fail(msg || 'This link is not valid.');
+      return alert;
+    }
     function ownAlert(u, id) {
       var row = alerts().filter(function (a) { return a.id === id; })[0];
       if (!row) fail('Listing Alert not found.', 'NOT_FOUND');
@@ -174,9 +187,10 @@
       if (!filters.area) fail('Enter a City, ZIP, or Area.');
       var row = src.id ? ownAlert(u, src.id) : null;
       if (!row) {
-        row = { id: deps.nid('LA'), ownerId: client.ownerId || u.id, createdAt: now(), lastSentAt: '', lastSentMlsIds: {}, lastSentListings: {} };
+        row = { id: deps.nid('LA'), ownerId: client.ownerId || u.id, createdAt: now(), lastSentAt: '', lastSentMlsIds: {}, lastSentListings: {}, unsubToken: deps.nid('tok') };
         alerts().push(row);
       }
+      if (!row.unsubToken) row.unsubToken = deps.nid('tok');
       row.clientId = client.id;
       row.filters = filters;
       row.frequency = freq;
@@ -213,6 +227,7 @@
       var client = src.clientId ? clientOf(src.clientId) : null;
       var listings = (src.listings || b.listings || []).slice(0, 8);
       var agent = agentOf(u);
+      var alert = (src.id || src.alertId) ? alertById(src.id || src.alertId) : null;
       var opts = {
         buyerFirstName: (client && client.firstName) || src.buyerFirstName || 'Jordan',
         listings: listings,
@@ -221,6 +236,8 @@
         agent: agent,
         alertId: src.id || src.alertId || '',
         buyerId: (client && client.id) || src.clientId || '',
+        token: (alert && alert.unsubToken) || '',
+        sendId: src.sendId || '',
         unsubscribeUrl: 'https://app.enesmarealty.com/transactions/?alertUnsub=preview'
       };
       var html = L.emailHtml(opts);
@@ -230,9 +247,10 @@
       return { html: html, sms: sms, subject: L.emailSubject(opts), listUrl: L.listUrl(opts.filters, agent), mapUrl: L.mapUrl(opts.filters, agent) };
     }
     function listingAlertUnsubscribe(b) {
+      seedDemo();
       var id = String((b && (b.id || b.alertId)) || '');
       var row = alerts().filter(function (a) { return a.id === id; })[0];
-      if (!row) fail('This unsubscribe link is not valid.');
+      requireAlertToken(row, b && b.token, 'This unsubscribe link is not valid.');
       row.active = false;
       row.emailOn = false;
       row.smsOn = false;
@@ -249,11 +267,12 @@
       return getListingFavorites(b, u);
     }
     function recordListingFavorite(b) {
+      seedDemo();
       var alertId = String((b && (b.alertId || b.alert)) || '');
       var buyerId = String((b && (b.buyerId || b.buyer)) || '');
       var mlsId = String((b && (b.mlsId || b.mls)) || '');
       var alert = alerts().filter(function (a) { return a.id === alertId; })[0];
-      if (!alert) fail('This favorite link is not valid.');
+      requireAlertToken(alert, b && b.token, 'This favorite link is not valid.');
       if (buyerId && alert.clientId !== buyerId) fail('This favorite link is not valid.');
       var client = clientOf(alert.clientId);
       if (!client) fail('This favorite link is not valid.');
@@ -281,6 +300,7 @@
       return { favorite: row, alerted: true };
     }
     function removeListingFavorite(b, u) {
+      seedDemo();
       var id = String((b && b.id) || '');
       var alertId = String((b && (b.alertId || b.alert)) || '');
       var buyerId = String((b && (b.buyerId || b.buyer || b.clientId)) || '');
@@ -292,8 +312,11 @@
         return f.mlsId === mlsId && (!alertId || f.alertId === alertId) && (!buyerId || f.buyerId === buyerId);
       })[0];
       if (!row) fail('Favorite not found.', 'NOT_FOUND');
-      if (u && !deps.isAdmin(u) && row.agentId !== u.id) fail('Favorite not found.', 'NOT_FOUND');
-      if (!u) {
+      if (u) {
+        if (!deps.isAdmin(u) && row.agentId !== u.id) fail('Favorite not found.', 'NOT_FOUND');
+      } else {
+        var alert = alertById(row.alertId);
+        requireAlertToken(alert, b && b.token, 'Favorite not found.');
         if (alertId && row.alertId !== alertId) fail('Favorite not found.', 'NOT_FOUND');
         if (buyerId && row.buyerId !== buyerId) fail('Favorite not found.', 'NOT_FOUND');
       }
@@ -305,6 +328,7 @@
       seedDemo();
       var row = sends().filter(function (s) { return s.id === String((b && (b.sendId || b.id)) || ''); })[0];
       if (!row) fail('This open link is not valid.');
+      requireAlertToken(alertById(row.alertId), b && b.token, 'This open link is not valid.');
       row.openCount = (Number(row.openCount) || 0) + 1;
       if (!row.openedAt) row.openedAt = now();
       return { ok: true, openCount: row.openCount, openedAt: row.openedAt };
@@ -313,6 +337,7 @@
       seedDemo();
       var row = sends().filter(function (s) { return s.id === String((b && (b.sendId || b.id)) || ''); })[0];
       if (!row) fail('This click link is not valid.');
+      requireAlertToken(alertById(row.alertId), b && b.token, 'This click link is not valid.');
       row.clickCount = (Number(row.clickCount) || 0) + 1;
       if (!row.clickedAt) row.clickedAt = now();
       return { ok: true, clickCount: row.clickCount, clickedAt: row.clickedAt };
@@ -322,6 +347,7 @@
       var sid = String((b && (b.sendId || b.id || b.MessageSid)) || '');
       var row = sends().filter(function (s) { return s.id === sid || s.extId === sid; })[0];
       if (!row) fail('This delivery update is not valid.');
+      requireAlertToken(alertById(row.alertId), b && b.token, 'This delivery update is not valid.');
       var st = String((b && (b.twilioStatus || b.MessageStatus || b.status)) || '').toLowerCase();
       row.twilioStatus = /fail|undeliver/.test(st) ? 'Failed' : 'Delivered';
       row.status = row.twilioStatus === 'Failed' ? 'failed' : 'delivered';

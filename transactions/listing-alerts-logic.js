@@ -241,8 +241,39 @@
   function listingUrl(listing, agent) {
     return SITE + '/homes/listing/?mls=' + encodeURIComponent(listingId(listing)) + '&agent=' + encodeURIComponent(agentSlug(agent)) + '&locked=1';
   }
-  function favoriteUrl(listing, agent, alertId, buyerId) {
-    return listingUrl(listing, agent) + '&favorite=1&alert=' + encodeURIComponent(alertId || '') + '&buyer=' + encodeURIComponent(buyerId || '');
+  function favoriteUrl(listing, agent, alertId, buyerId, token) {
+    return listingUrl(listing, agent) + '&favorite=1&alert=' + encodeURIComponent(alertId || '') + '&buyer=' + encodeURIComponent(buyerId || '') + '&token=' + encodeURIComponent(token || '');
+  }
+  function tokenOk(secret, token) {
+    var want = String(secret || '');
+    var got = String(token || '');
+    if (!want || !got || want.length !== got.length) return false;
+    var n = 0, i;
+    for (i = 0; i < want.length; i++) n |= want.charCodeAt(i) ^ got.charCodeAt(i);
+    return n === 0;
+  }
+  function trackBase(opts) {
+    return String((opts && opts.trackBase) || 'https://app.enesmarealty.com/transactions/');
+  }
+  function trackUrl(action, sendId, token, dest, opts) {
+    var base = trackBase(opts);
+    var url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'action=' + encodeURIComponent(action) + '&sendId=' + encodeURIComponent(sendId || '') + '&token=' + encodeURIComponent(token || '');
+    if (dest) url += '&url=' + encodeURIComponent(dest);
+    return url;
+  }
+  function openPixelUrl(sendId, token, opts) {
+    return trackUrl('trackListingAlertOpen', sendId, token, '', opts);
+  }
+  function clickTrackUrl(sendId, token, dest, opts) {
+    return trackUrl('trackListingAlertClick', sendId, token, dest, opts);
+  }
+  function twilioStatusUrl(sendId, token, opts) {
+    return trackUrl('listingAlertTwilioStatus', sendId, token, '', opts);
+  }
+  function trackedHref(dest, opts) {
+    opts = opts || {};
+    if (opts.sendId && opts.token) return clickTrackUrl(opts.sendId, opts.token, dest, opts);
+    return dest;
   }
   function homeUrl(agent) {
     return SITE + '/' + encodeURIComponent(agentHomeKey(agent)) + '?locked=1';
@@ -399,7 +430,7 @@
     var agent = opts.agent || {};
     var name = titleCaseName(agent.name || ((agent.firstName || '') + ' ' + (agent.lastName || ''))) || 'Your Agent';
     var phone = String(agent.phone || '').trim();
-    var link = listUrl(opts.filters, agent);
+    var link = trackedHref(listUrl(opts.filters, agent), opts);
     var homes = n === 1 ? '1 new home' : n + ' new homes';
     return 'Hi ' + buyer + ', ' + homes + ' in ' + area + ' match your search. View: ' + link +
       '\n' + name + (phone ? ' · ' + phone : '') +
@@ -423,16 +454,17 @@
     if (dre === OFFICE_DRE || dre === '2452262') dre = '';
     var phone = String(agent.phone || '').trim();
     var email = String(agent.email || '').trim();
-    var list = listUrl(filters, agent);
-    var map = mapUrl(filters, agent);
+    var list = trackedHref(listUrl(filters, agent), opts);
+    var map = trackedHref(mapUrl(filters, agent), opts);
     var unsub = String(opts.unsubscribeUrl || '#');
     var buyer = titleCaseName(opts.buyerFirstName || '');
     var alertId = String(opts.alertId || '');
     var buyerId = String(opts.buyerId || '');
+    var token = String(opts.token || '');
     var cards = listings.map(function (listing) {
       var photoUrl = listingPhoto(listing);
-      var href = listingUrl(listing, agent);
-      var heart = favoriteUrl(listing, agent, alertId, buyerId);
+      var href = trackedHref(listingUrl(listing, agent), opts);
+      var heart = favoriteUrl(listing, agent, alertId, buyerId, token);
       var attr = listedBy(listing);
       var facts = [bedsOf(listing) ? bedsOf(listing) + ' Beds' : '', bathsOf(listing) ? bathsOf(listing) + ' Baths' : '', sqftOf(listing) ? sqftOf(listing).toLocaleString('en-US') + ' Sq Ft' : ''].filter(Boolean).join(' · ');
       var badges = [listingStatus(listing)].concat(listing.alertBadges || []);
@@ -479,6 +511,7 @@
       '<tr><td style="padding:8px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + cards + '</table></td></tr>' +
       '<tr><td style="padding:8px 24px 24px"><div style="margin:8px 0 18px">' + btns + '</div>' +
       '<div style="font-size:13px"><a href="' + esc(unsub) + '" style="color:#000007">Unsubscribe</a></div>' +
+      (opts.sendId && token ? '<img src="' + esc(openPixelUrl(opts.sendId, token, opts)) + '" width="1" height="1" alt="">' : '') +
       '<div style="margin-top:16px;padding-top:12px;border-top:1px solid #E6E0D2;font-size:12px;line-height:1.45;color:#000007">Information deemed reliable but not guaranteed. Data provided by CRMLS.</div>' +
       '</td></tr></table></td></tr></table></body></html>';
   }
@@ -490,11 +523,11 @@
     (opts.listings || []).forEach(function (listing) {
       lines.push(money(listingPrice(listing)) + ' · ' + listingAddress(listing));
       lines.push(listedBy(listing));
-      lines.push(listingUrl(listing, agent));
+      lines.push(trackedHref(listingUrl(listing, agent), opts));
       lines.push('');
     });
-    lines.push('View All Matches (List View): ' + listUrl(opts.filters, agent));
-    lines.push('View on Map: ' + mapUrl(opts.filters, agent));
+    lines.push('View All Matches (List View): ' + trackedHref(listUrl(opts.filters, agent), opts));
+    lines.push('View on Map: ' + trackedHref(mapUrl(opts.filters, agent), opts));
     lines.push('Unsubscribe: ' + (opts.unsubscribeUrl || ''));
     lines.push('Information deemed reliable but not guaranteed. Data provided by CRMLS.');
     return lines.filter(function (x, i, a) { return x || a[i - 1]; }).join('\n');
@@ -545,7 +578,7 @@
     esc: esc, money: money, agentSlug: agentSlug, agentHomeKey: agentHomeKey, listingId: listingId, listingPrice: listingPrice,
     listingStatus: listingStatus, listingStreet: listingStreet, listingCity: listingCity, listingAddress: listingAddress,
     listingPhoto: listingPhoto, listedBy: listedBy, bedsOf: bedsOf, bathsOf: bathsOf, sqftOf: sqftOf,
-    listingMlsStatus: listingMlsStatus, changeBadges: changeBadges, parseSentListings: parseSentListings, nextSentListings: nextSentListings, idxListingUrl: idxListingUrl, favoriteUrl: favoriteUrl,
+    listingMlsStatus: listingMlsStatus, changeBadges: changeBadges, parseSentListings: parseSentListings, nextSentListings: nextSentListings, idxListingUrl: idxListingUrl, favoriteUrl: favoriteUrl, tokenOk: tokenOk, openPixelUrl: openPixelUrl, clickTrackUrl: clickTrackUrl, twilioStatusUrl: twilioStatusUrl,
     normFilters: normFilters, workerQueries: workerQueries, idxSearchUrl: idxSearchUrl, matchesLocal: matchesLocal, mergeListings: mergeListings,
     listUrl: listUrl, mapUrl: mapUrl, listingUrl: listingUrl, homeUrl: homeUrl, lockedOk: lockedOk,
     sendTimeLabel: sendTimeLabel, sendTimeValue: sendTimeValue, ptParts: ptParts, inSendWindow: inSendWindow, expired: expired, dueByFrequency: dueByFrequency,

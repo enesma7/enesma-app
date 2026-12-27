@@ -11,9 +11,9 @@ var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 var gs = fs.readFileSync(__dirname + '/uploads-backend/Uploads.gs', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=111') >= 0);
+assert.ok(html.indexOf('app.js?v=112') >= 0);
 assert.ok(html.indexOf('app.css?v=91') >= 0);
-assert.ok(app.indexOf("'mock.js?v=60'") >= 0);
+assert.ok(app.indexOf("'mock.js?v=61'") >= 0);
 assert.ok(app.indexOf("indexOf('large_upload')") >= 0);
 assert.ok(app.indexOf("api('uploadBegin'") >= 0);
 assert.ok(app.indexOf("api('uploadChunk'") >= 0);

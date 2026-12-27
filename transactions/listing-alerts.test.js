@@ -19,7 +19,8 @@ var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs',
 assert.ok(html.indexOf('listing-alerts.js?v=14') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
-assert.ok(html.indexOf('listing-alerts-logic.js?v=5') >= 0);
+assert.ok(html.indexOf('listing-alerts-logic.js?v=6') >= 0);
+assert.ok(html.indexOf('listing-alerts-server.js?v=6') >= 0);
 assert.ok(html.indexOf('listing-alerts.css?v=13') >= 0);
 assert.ok(ui.indexOf('la-buyer') >= 0 && ui.indexOf('Listing Sent') >= 0 && ui.indexOf('la-mls hidden') >= 0 && ui.indexOf('▾') >= 0);
 assert.ok(ui.indexOf('All Statuses') >= 0 && ui.indexOf('All Channels') >= 0 && ui.indexOf('Email & Text') >= 0 && ui.indexOf('laClear') >= 0);
@@ -83,7 +84,19 @@ assert.ok(email.indexOf('Courtesy of') < 0);
 assert.ok(email.indexOf('02452262') < 0);
 assert.ok(email.indexOf('View Property') >= 0);
 assert.ok(email.indexOf('Heart') >= 0);
-assert.ok(L.favoriteUrl(listing, agent, 'LA1', 'C1').indexOf('favorite=1&alert=LA1&buyer=C1') >= 0);
+assert.ok(L.favoriteUrl(listing, agent, 'LA1', 'C1', 'tok-1').indexOf('favorite=1&alert=LA1&buyer=C1&token=tok-1') >= 0);
+assert.ok(L.tokenOk('tok-1', 'tok-1'));
+assert.ok(!L.tokenOk('tok-1', 'tok-2'));
+assert.ok(!L.tokenOk('tok-1', ''));
+assert.ok(!L.tokenOk('', 'tok-1'));
+var tracked = L.emailHtml({ buyerFirstName: 'Jordan', listings: [listing], count: 1, filters: filters, agent: agent, alertId: 'LA1', buyerId: 'C1', token: 'tok-1', sendId: 'LS9', unsubscribeUrl: 'https://example.test/unsub' });
+assert.ok(tracked.indexOf('action=trackListingAlertOpen') >= 0 && tracked.indexOf('token=tok-1') >= 0);
+assert.ok(tracked.indexOf('action=trackListingAlertClick') >= 0 && tracked.indexOf('sendId=LS9') >= 0);
+assert.ok(tracked.indexOf('favorite=1') >= 0 && tracked.indexOf('token=tok-1') >= 0);
+assert.ok(L.smsText({ buyerFirstName: 'Jordan', count: 1, filters: filters, agent: agent, token: 'tok-1', sendId: 'LS8' }).indexOf('action=trackListingAlertClick') >= 0);
+assert.ok(L.twilioStatusUrl('LS8', 'tok-1').indexOf('action=listingAlertTwilioStatus') >= 0 && L.twilioStatusUrl('LS8', 'tok-1').indexOf('token=tok-1') >= 0);
+assert.ok(gs.indexOf('laRequireAlertToken_') >= 0 && gs.indexOf('laTrackOpen_') >= 0);
+assert.ok(gs.indexOf("get_('CRM_Listing_Alerts', row.alertId)") >= 0);
 assert.ok(L.lockedOk(L.listingUrl(listing, agent)));
 assert.ok(email.indexOf('View All Matches (List View)') >= 0);
 assert.ok(email.indexOf('View on Map') >= 0);
@@ -176,37 +189,73 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
       assert.ok(prev.data.html.indexOf('Listed by') >= 0);
       assert.ok(prev.data.html.indexOf('Heart') >= 0);
       assert.ok(prev.data.html.indexOf('favorite=1') >= 0);
+      assert.ok(prev.data.html.indexOf('token=') >= 0);
       assert.ok(prev.data.sms.indexOf('Reply STOP to unsubscribe.') >= 0);
-      return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000, listingUrl: L.listingUrl(listing, agent) });
+      var alertToken = decodeURIComponent((prev.data.html.match(/token=([^"&]+)/) || [])[1] || '');
+      assert.ok(alertToken, 'preview favorite URL includes the alert token');
+      return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000, listingUrl: L.listingUrl(listing, agent) }).then(function (missingFav) {
+        assert.ok(!missingFav.ok, 'favorite without token is rejected');
+        return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', token: 'wrong-token', address: '11771 Hazeldell, Riverside', price: 650000 });
+      }).then(function (badFav) {
+        assert.ok(!badFav.ok, 'favorite with a wrong token is rejected');
+        return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', token: alertToken, address: '11771 Hazeldell, Riverside', price: 650000, listingUrl: L.listingUrl(listing, agent) });
+      });
     }).then(function (fav) {
       assert.ok(fav.ok, fav.error);
       assert.strictEqual(fav.data.favorite.mlsId, 'PW26256675');
       var favId = fav.data.favorite.id;
-      return call({ action: 'getListingFavorites', token: token, clientId: 'C1' }).then(function (got) {
-        assert.ok(got.ok, got.error);
-        assert.ok(got.data.favorites.length >= 1);
-        assert.ok(got.data.unread >= 1);
-        return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675' });
-      }).then(function (removed) {
-        assert.ok(removed.ok, removed.error);
-        return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
-      }).then(function (afterFav) {
-        assert.ok(afterFav.ok, afterFav.error);
-        assert.strictEqual(afterFav.data.favorites.filter(function (f) { return f.id === favId; }).length, 0);
-        return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', address: '11771 Hazeldell, Riverside', price: 650000 });
+      return call({ action: 'previewListingAlert', token: token, alert: { id: id, clientId: 'C1', filters: filters, listings: [listing] } }).then(function (prev2) {
+        var alertToken = decodeURIComponent((prev2.data.html.match(/token=([^"&]+)/) || [])[1] || '');
+        return call({ action: 'getListingFavorites', token: token, clientId: 'C1' }).then(function (got) {
+          assert.ok(got.ok, got.error);
+          assert.ok(got.data.favorites.length >= 1);
+          assert.ok(got.data.unread >= 1);
+          return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675' }).then(function (missingRemove) {
+            assert.ok(!missingRemove.ok, 'public un-heart without token is rejected');
+            return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', token: 'wrong-token' });
+          }).then(function (badRemove) {
+            assert.ok(!badRemove.ok, 'public un-heart with a wrong token is rejected');
+            return call({ action: 'removeListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', token: alertToken });
+          });
+        }).then(function (removed) {
+          assert.ok(removed.ok, removed.error);
+          return call({ action: 'getListingFavorites', token: token, clientId: 'C1' });
+        }).then(function (afterFav) {
+          assert.ok(afterFav.ok, afterFav.error);
+          assert.strictEqual(afterFav.data.favorites.filter(function (f) { return f.id === favId; }).length, 0);
+          return call({ action: 'recordListingFavorite', alertId: id, buyerId: 'C1', mlsId: 'PW26256675', token: alertToken, address: '11771 Hazeldell, Riverside', price: 650000 });
+        });
       });
     }).then(function (fav2) {
       assert.ok(fav2.ok, fav2.error);
       return call({ action: 'removeListingFavorite', token: token, id: fav2.data.favorite.id });
     }).then(function (removed2) {
       assert.ok(removed2.ok, removed2.error);
-      return call({ action: 'trackListingAlertOpen', sendId: 'LS4' });
+      return call({ action: 'trackListingAlertOpen', sendId: 'LS4' }).then(function (missingOpen) {
+        assert.ok(!missingOpen.ok, 'open without token is rejected');
+        return call({ action: 'trackListingAlertOpen', sendId: 'LS4', token: 'wrong-token' });
+      }).then(function (badOpen) {
+        assert.ok(!badOpen.ok, 'open with a wrong token is rejected');
+        return call({ action: 'trackListingAlertOpen', sendId: 'LS4', token: 'demo-unsub-LADEMO2' });
+      });
     }).then(function (opened) {
       assert.ok(opened.ok, opened.error);
-      return call({ action: 'trackListingAlertClick', sendId: 'LS4' });
+      return call({ action: 'trackListingAlertClick', sendId: 'LS4' }).then(function (missingClick) {
+        assert.ok(!missingClick.ok, 'click without token is rejected');
+        return call({ action: 'trackListingAlertClick', sendId: 'LS4', token: 'wrong-token' });
+      }).then(function (badClick) {
+        assert.ok(!badClick.ok, 'click with a wrong token is rejected');
+        return call({ action: 'trackListingAlertClick', sendId: 'LS4', token: 'demo-unsub-LADEMO2' });
+      });
     }).then(function (clicked) {
       assert.ok(clicked.ok, clicked.error);
-      return call({ action: 'listingAlertTwilioStatus', sendId: 'LS2', MessageStatus: 'delivered' });
+      return call({ action: 'listingAlertTwilioStatus', sendId: 'LS2', MessageStatus: 'delivered' }).then(function (missingTw) {
+        assert.ok(!missingTw.ok, 'Twilio status without token is rejected');
+        return call({ action: 'listingAlertTwilioStatus', sendId: 'LS2', MessageStatus: 'delivered', token: 'wrong-token' });
+      }).then(function (badTw) {
+        assert.ok(!badTw.ok, 'Twilio status with a wrong token is rejected');
+        return call({ action: 'listingAlertTwilioStatus', sendId: 'LS2', MessageStatus: 'delivered', token: 'demo-unsub-LADEMO1' });
+      });
     }).then(function (tw) {
       assert.ok(tw.ok, tw.error);
       assert.strictEqual(tw.data.twilioStatus, 'Delivered');

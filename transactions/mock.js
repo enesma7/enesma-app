@@ -1814,6 +1814,8 @@ window.TC_MOCK = {
           if (!OPEN[body.action]) {
             u = user(DB.sessions[body.token]); if (!u || !u.active) Fail('Please sign in again.', 'AUTH');
             if (u.mustChange && ['me', 'changePassword', 'logout'].indexOf(body.action) < 0) Fail('Choose a new password first.', 'MUST_CHANGE');
+          } else if (body.token && DB.sessions[body.token]) {
+            u = user(DB.sessions[body.token]);
           }
           CRM_WS_NOW = 'personal';
           var data = fn(JSON.parse(JSON.stringify(body)), u);

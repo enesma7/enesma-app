@@ -150,6 +150,25 @@ function laUnsubUrl_(row) {
   if (!base) base = 'https://app.enesmarealty.com/transactions/';
   return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'action=listingAlertUnsubscribe&id=' + encodeURIComponent(row.id) + '&token=' + encodeURIComponent(row.unsubToken || '');
 }
+function laTrackBase_() {
+  var base = '';
+  try { base = ScriptApp.getService().getUrl(); } catch (e) { base = ''; }
+  return base || 'https://app.enesmarealty.com/transactions/';
+}
+function laTokenOk_(alert, token) {
+  return laLogic_().tokenOk(alert && alert.unsubToken, token);
+}
+function laRequireAlertToken_(alert, token, msg) {
+  if (!alert || !laTokenOk_(alert, token)) fail_(msg || 'This link is not valid.');
+  return alert;
+}
+function laEnsureUnsubToken_(row) {
+  if (row && row.unsubToken) return row;
+  var tok = Utilities.getUuid();
+  if (row && row.id) update_('CRM_Listing_Alerts', row, { unsubToken: tok });
+  if (row) row.unsubToken = tok;
+  return row;
+}
 function laNote_(ctx, client, text) {
   if (typeof crmAddNoteRow_ === 'function') crmAddNoteRow_(ctx, client, text);
 }
@@ -277,15 +296,21 @@ function laAgents_() {
 }
 function laTrackOpen_(ctx) {
   laReady_();
-  var row = get_('CRM_Listing_Alert_Sends', String((ctx.body && (ctx.body.sendId || ctx.body.id)) || ''));
+  var b = ctx.body || {};
+  var row = get_('CRM_Listing_Alert_Sends', String(b.sendId || b.id || ''));
   if (!row) fail_('This open link is not valid.');
+  var alert = get_('CRM_Listing_Alerts', row.alertId);
+  laRequireAlertToken_(alert, b.token, 'This open link is not valid.');
   update_('CRM_Listing_Alert_Sends', row, { openCount: String((Number(row.openCount) || 0) + 1), openedAt: row.openedAt || laNow_() });
   return { ok: true };
 }
 function laTrackClick_(ctx) {
   laReady_();
-  var row = get_('CRM_Listing_Alert_Sends', String((ctx.body && (ctx.body.sendId || ctx.body.id)) || ''));
+  var b = ctx.body || {};
+  var row = get_('CRM_Listing_Alert_Sends', String(b.sendId || b.id || ''));
   if (!row) fail_('This click link is not valid.');
+  var alert = get_('CRM_Listing_Alerts', row.alertId);
+  laRequireAlertToken_(alert, b.token, 'This click link is not valid.');
   update_('CRM_Listing_Alert_Sends', row, { clickCount: String((Number(row.clickCount) || 0) + 1), clickedAt: row.clickedAt || laNow_() });
   return { ok: true };
 }
@@ -295,6 +320,8 @@ function laTwilioStatus_(ctx) {
   var sid = String(b.sendId || b.id || b.MessageSid || '');
   var row = laSendRows_().filter(function (s) { return s.id === sid || s.extId === sid; })[0];
   if (!row) fail_('This delivery update is not valid.');
+  var alert = get_('CRM_Listing_Alerts', row.alertId);
+  laRequireAlertToken_(alert, b.token, 'This delivery update is not valid.');
   var st = String(b.twilioStatus || b.MessageStatus || b.status || '').toLowerCase();
   var label = /fail|undeliver/.test(st) ? 'Failed' : 'Delivered';
   update_('CRM_Listing_Alert_Sends', row, { twilioStatus: label, status: label === 'Failed' ? 'failed' : 'delivered' });
@@ -320,7 +347,7 @@ function laRecordFavorite_(ctx) {
   var buyerId = String(b.buyerId || b.buyer || '');
   var mlsId = String(b.mlsId || b.mls || '');
   var alert = get_('CRM_Listing_Alerts', alertId);
-  if (!alert) fail_('This favorite link is not valid.');
+  laRequireAlertToken_(alert, b.token, 'This favorite link is not valid.');
   if (buyerId && alert.clientId !== buyerId) fail_('This favorite link is not valid.');
   var client = laClient_(alert.clientId);
   if (!client || client.deleted === '1') fail_('This favorite link is not valid.');
@@ -384,8 +411,11 @@ function laRemoveFavorite_(ctx) {
     return String(f.mlsId) === mlsId && (!alertId || f.alertId === alertId) && (!buyerId || f.buyerId === buyerId);
   })[0];
   if (!row) fail_('Favorite not found.', 'NOT_FOUND');
-  if (ctx.user && !laAdmin_(ctx) && row.agentId !== ctx.user.id) fail_('Favorite not found.', 'NOT_FOUND');
-  if (!ctx.user) {
+  if (ctx.user) {
+    if (!laAdmin_(ctx) && row.agentId !== ctx.user.id) fail_('Favorite not found.', 'NOT_FOUND');
+  } else {
+    var alert = get_('CRM_Listing_Alerts', row.alertId);
+    laRequireAlertToken_(alert, b.token, 'Favorite not found.');
     if (alertId && row.alertId !== alertId) fail_('Favorite not found.', 'NOT_FOUND');
     if (buyerId && row.buyerId !== buyerId) fail_('Favorite not found.', 'NOT_FOUND');
     if (!mlsId && !id) fail_('Favorite not found.', 'NOT_FOUND');
@@ -433,6 +463,7 @@ function laSave_(ctx) {
     insert_('CRM_Listing_Alerts', stamp);
     row = stamp;
   } else {
+    if (!row.unsubToken) stamp.unsubToken = Utilities.getUuid();
     update_('CRM_Listing_Alerts', row, stamp);
     row = get_('CRM_Listing_Alerts', row.id);
   }
@@ -467,6 +498,8 @@ function laPreview_(ctx) {
   var listings = src.listings || [];
   if (!listings.length) listings = laSearchIdx_(src.filters).slice(0, 4);
   var agent = laAgent_(ctx.user);
+  var alert = (src.id || src.alertId) ? get_('CRM_Listing_Alerts', src.id || src.alertId) : null;
+  if (alert) laEnsureUnsubToken_(alert);
   var opts = {
     buyerFirstName: (client && client.firstName) || src.buyerFirstName || '',
     listings: listings.slice(0, 8),
@@ -475,6 +508,9 @@ function laPreview_(ctx) {
     agent: agent,
     alertId: src.id || src.alertId || '',
     buyerId: (client && client.id) || src.clientId || '',
+    token: (alert && alert.unsubToken) || '',
+    sendId: src.sendId || '',
+    trackBase: laTrackBase_(),
     unsubscribeUrl: 'https://app.enesmarealty.com/transactions/'
   };
   var html = L.emailHtml(opts);
@@ -486,7 +522,7 @@ function laUnsub_(ctx) {
   laReady_();
   var b = ctx.body || {};
   var row = get_('CRM_Listing_Alerts', String(b.id || b.alertId || ''));
-  if (!row || String(row.unsubToken || '') !== String(b.token || '')) fail_('This unsubscribe link is not valid.');
+  laRequireAlertToken_(row, b.token, 'This unsubscribe link is not valid.');
   update_('CRM_Listing_Alerts', row, { active: '', emailOn: '', smsOn: '', updatedAt: laNow_() });
   var client = laClient_(row.clientId);
   if (client) laNote_({ user: { id: row.ownerId } }, client, 'Listing Alert unsubscribed.');
@@ -519,6 +555,11 @@ function laSendOne_(row, now) {
     return { skipped: true, reason: 'nonew' };
   }
   var agent = laAgent_(owner);
+  laEnsureUnsubToken_(row);
+  var listingIds = fresh.slice(0, 8).map(function (listing) { return L.listingId(listing); });
+  var buyerName = String(((client.firstName || '') + ' ' + (client.lastName || '')).trim());
+  var emailSendId = laOn_(row.emailOn) ? laId_('LS') : '';
+  var smsSendId = laOn_(row.smsOn) ? laId_('LS') : '';
   var opts = {
     buyerFirstName: client.firstName || '',
     listings: fresh.slice(0, 8),
@@ -527,9 +568,16 @@ function laSendOne_(row, now) {
     agent: agent,
     alertId: row.id,
     buyerId: client.id,
+    token: row.unsubToken || '',
+    sendId: emailSendId || smsSendId,
+    trackBase: laTrackBase_(),
     unsubscribeUrl: laUnsubUrl_(row)
   };
-  var html = L.emailHtml(opts), text = L.emailText(opts), sms = L.smsText(opts);
+  var html = L.emailHtml(opts), text = L.emailText(opts);
+  var smsOpts = {};
+  Object.keys(opts).forEach(function (k) { smsOpts[k] = opts[k]; });
+  smsOpts.sendId = smsSendId || opts.sendId;
+  var sms = L.smsText(smsOpts);
   L.assertNoLeak(html); L.assertNoLeak(sms);
   var ctx = { user: owner, body: {} };
   var sentEmail = false, sentSms = false;
@@ -538,6 +586,7 @@ function laSendOne_(row, now) {
     if (!em || !msgOn_(em.enabled)) fail_('Connect Your Email Connector First.');
     var secret = typeof msgSecret_ === 'function' ? msgSecret_(em) : '';
     msgRelaySend_(em, secret, { to: client.email, from: em.sender, fromName: agent.name, subject: L.emailSubject(opts), text: text, html: html });
+    insert_('CRM_Listing_Alert_Sends', { id: emailSendId, alertId: row.id, ownerId: row.ownerId, clientId: client.id, buyerName: buyerName, channel: 'email', sentAt: laNow_(), listingIds: listingIds, listingCount: listingIds.length, status: 'sent', openedAt: '', openCount: '', clickedAt: '', clickCount: '', twilioStatus: '', extId: '' });
     sentEmail = true;
   }
   if (laOn_(row.smsOn)) {
@@ -545,7 +594,8 @@ function laSendOne_(row, now) {
     if (!tw || !msgOn_(tw.enabled)) fail_('Connect Twilio First.');
     var tok = typeof msgSecret_ === 'function' ? msgSecret_(tw) : '';
     var to = typeof msgE164_ === 'function' ? msgE164_(client.phone) : client.phone;
-    msgTwilioSend_(tw, tok, to, sms);
+    var sent = msgTwilioSend_(tw, tok, to, sms, L.twilioStatusUrl(smsSendId, row.unsubToken, { trackBase: laTrackBase_() }));
+    insert_('CRM_Listing_Alert_Sends', { id: smsSendId, alertId: row.id, ownerId: row.ownerId, clientId: client.id, buyerName: buyerName, channel: 'sms', sentAt: laNow_(), listingIds: listingIds, listingCount: listingIds.length, status: 'sent', openedAt: '', openCount: '', clickedAt: '', clickCount: '', twilioStatus: '', extId: (sent && sent.sid) || '' });
     sentSms = true;
   }
   update_('CRM_Listing_Alerts', row, {

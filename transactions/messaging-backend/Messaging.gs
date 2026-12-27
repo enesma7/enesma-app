@@ -732,10 +732,11 @@ MSG_ACTIONS.msgUnsubscribe = function (ctx) {
   msgGen_(data.u, true);
   return { ok: true };
 };
-function msgTwilioSend_(conn, token, to, body) {
+function msgTwilioSend_(conn, token, to, body, statusCallback) {
   var cfg = conn.config || {}, sid = cfg.accountSid;
   if (!sid || !token) fail_('Enter the Twilio Account SID and auth token.');
   var payload = { To: to, Body: body };
+  if (statusCallback) payload.StatusCallback = statusCallback;
   if (cfg.serviceSid) payload.MessagingServiceSid = cfg.serviceSid; else payload.From = msgE164_(conn.sender);
   var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', {
     method: 'post', muteHttpExceptions: true,
