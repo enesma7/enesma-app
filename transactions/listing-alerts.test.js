@@ -16,15 +16,15 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var ui = fs.readFileSync(__dirname + '/listing-alerts.js', 'utf8');
 var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs', 'utf8');
 
-assert.ok(html.indexOf('listing-alerts.js?v=13') >= 0);
+assert.ok(html.indexOf('listing-alerts.js?v=14') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
 assert.ok(html.indexOf('listing-alerts-logic.js?v=5') >= 0);
-assert.ok(html.indexOf('listing-alerts.css?v=11') >= 0);
+assert.ok(html.indexOf('listing-alerts.css?v=12') >= 0);
 assert.ok(ui.indexOf('la-buyer') >= 0 && ui.indexOf('Listing Sent') >= 0 && ui.indexOf('la-mls hidden') >= 0 && ui.indexOf('▾') >= 0);
 assert.ok(ui.indexOf('All Statuses') >= 0 && ui.indexOf('All Channels') >= 0 && ui.indexOf('Email & Text') >= 0 && ui.indexOf('laClear') >= 0);
 assert.ok(ui.indexOf('data-hist') >= 0 && ui.indexOf('data-heart') >= 0 && ui.indexOf('Hearted Properties') >= 0 && ui.indexOf('No Hearted Properties') >= 0);
-assert.ok(ui.indexOf('Hot Buyers') >= 0 && ui.indexOf('la-hot') >= 0);
+assert.ok(ui.indexOf('Hot Buyers') >= 0 && ui.indexOf('la-hot') < 0);
 assert.ok(app.indexOf('Lead Source') >= 0 && app.indexOf('Hot Buyers') >= 0 && app.indexOf('crm-hot') >= 0);
 assert.ok(gs.indexOf('captureWebsiteLead') >= 0 && gs.indexOf('captureSoldLead') >= 0 && gs.indexOf('SOLD.com') >= 0);
 assert.ok(ui.indexOf('id="laHistory"') >= 0 && ui.indexOf('id="laHearted"') >= 0 && ui.indexOf('data-latab') >= 0);

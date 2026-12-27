@@ -3268,11 +3268,13 @@ function crmHome() {
             var showMail = !c.phone && !!c.email;
             var contactBit = c.phone ? h(c.phone) : (showMail ? h(c.email) : '');
             var campBit = (c.campaignNames || []).length ? (c.campaignNames || []).join(', ') : '';
-            var srcBit = c.source ? '<span class="ctag">' + h(c.source) + '</span>' : '';
-            var line = '<span class="crline">' + [h(c.status), contactBit, campBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + srcBit + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
+            var warnBit = showMail && (emailIsBounced(c) || !emailLooksValid(c.email)) ? '<span class="ebad" title="' + (emailLooksValid(c.email) ? 'This email bounced' : 'This email address is not valid') + '" aria-label="Bad email address">!</span>' : '';
+            var line = '<span class="crline">' + [h(c.status), contactBit, campBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>';
             var canPick = bulkOk && c.ownerId === d.me;
-            return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : (bulkOk ? '<span class="cpick"></span>' : '')) + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
-              '<span class="crn"><b>' + h(cName(c)) + crmHotMark(c) + '</b><small>' + line + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
+            return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : '<span class="cpick"></span>') + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
+              '<span class="crn"><b>' + h(cName(c)) + crmHotMark(c) + warnBit + '</b><small>' + line + '</small></span>' +
+              '<span class="crsrc">' + (c.source ? '<span class="ctag">' + h(c.source) + '</span>' : '') + '</span>' +
+              '<span class="crc" aria-hidden="true"></span></button>' +
               '<div class="crb" id="cb_' + h(c.id) + '"' + (open ? '' : ' hidden') + '><div class="kv">' +
               kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
               kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') +

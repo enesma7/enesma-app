@@ -235,7 +235,6 @@
       '</div>';
   }
   function filtersOn() { return !!(String(state.q || '').trim() || state.status || state.channel || state.hot); }
-  function hotMark(a) { return a && a.hot ? ' <span class="la-hot" title="' + h(a.hotTip || 'Hot Buyer') + '" aria-label="' + h(a.hotTip || 'Hot Buyer') + '">🔥</span>' : ''; }
   function hayMatch(parts) {
     var q = String(state.q || '').trim().toLowerCase();
     if (!q) return true;
@@ -342,7 +341,7 @@
     var activeHtml = '<div class="card gb" id="laActive"><h2>Active Alerts</h2>' + (rows.length ? '<div class="la-table">' + rows.map(function (a) {
         var pills = (a.emailOn ? '<span class="pill p-pend">Email</span>' : '') + (a.smsOn ? '<span class="pill p-pend">Text</span>' : '');
         var hearts = favsFor(d, a).length;
-        return '<div class="la-alert"><a class="la-buyer" href="#/crm/listing-alerts/a/' + h(a.id) + '">' + h(a.clientName || 'Buyer') + hotMark(a) + '</a>' +
+        return '<div class="la-alert"><a class="la-buyer" href="#/crm/listing-alerts/a/' + h(a.id) + '">' + h(a.clientName || 'Buyer') + '</a>' +
           '<div class="la-chans">' + pills + '</div>' +
           '<button type="button" class="la-ico" data-hist="' + h(a.id) + '" aria-label="Send History" title="Send History">' + histIcon() + '</button>' +
           '<button type="button" class="la-ico la-heartbtn' + (hearts ? ' on' : '') + '" data-heart="' + h(a.id) + '" aria-label="Hearted Properties" title="Hearted Properties">' + heartIcon(!!hearts) + '<span>' + h(hearts) + '</span></button>' +
