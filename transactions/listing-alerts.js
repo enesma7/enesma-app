@@ -93,13 +93,26 @@
     var n = s.listingCount || (s.listingIds || []).length;
     return n + (n === 1 ? ' Listing Sent' : ' Listings Sent');
   }
+  function wireMlsToggle(root) {
+    qsa('[data-mls]', root).forEach(function (b) {
+      b.onclick = function () {
+        var box = qs('#mls-' + b.getAttribute('data-mls'), root || document);
+        if (!box) return;
+        var open = box.classList.contains('hidden');
+        box.classList.toggle('hidden', !open);
+        b.setAttribute('aria-expanded', open ? 'true' : 'false');
+        b.textContent = sendCountLabel({ listingCount: Number(b.getAttribute('data-n') || 0), listingIds: [] }) + (open ? ' ▴' : ' ▾');
+      };
+    });
+  }
   function sendRowsHtml(sends, agent, showBuyer) {
     if (!(sends || []).length) return '<div class="uempty">No Send History.</div>';
     return '<div class="la-table">' + sends.map(function (s) {
+      var n = s.listingCount || (s.listingIds || []).length;
       return '<div class="la-send"><div><b>' + h(A().fmtTs(s.sentAt)) + '</b>' + (showBuyer ? '<div>' + h(s.buyerName || '') + '</div>' : '') + '</div>' +
         '<div><span class="pill p-pend">' + (s.channel === 'sms' ? 'SMS' : 'Email') + '</span></div>' +
-        '<div><b>' + h(sendCountLabel(s)) + '</b>' +
-        '<div class="la-mls">' + (s.listingIds || []).map(function (id) { return '<a href="https://www.enesmarealty.com/homes/listing/?mls=' + h(id) + '&agent=' + h(L().agentSlug(agent)) + '&locked=1" target="_blank" rel="noopener">' + h(id) + '</a>'; }).join(' ') + '</div></div>' +
+        '<div><button type="button" class="ub la-mls-tog" data-mls="' + h(s.id) + '" data-n="' + h(n) + '" aria-expanded="false">' + h(sendCountLabel(s)) + ' ▾</button>' +
+        '<div class="la-mls hidden" id="mls-' + h(s.id) + '">' + (s.listingIds || []).map(function (id) { return '<a href="https://www.enesmarealty.com/homes/listing/?mls=' + h(id) + '&agent=' + h(L().agentSlug(agent)) + '&locked=1" target="_blank" rel="noopener">' + h(id) + '</a>'; }).join(' ') + '</div></div>' +
         '<div class="la-eng">' + engageHtml(s) + '</div></div>';
     }).join('') + '</div>';
   }
@@ -291,7 +304,8 @@
   function openHistoryModal(d, alertId) {
     var alert = alertById(d.alerts, alertId);
     if (!alert) return;
-    A().modal('<h2>Send History</h2>' + sendRowsHtml(sendsFor(d, alert), d.agent), true);
+    var m = A().modal('<h2>Send History</h2>' + sendRowsHtml(sendsFor(d, alert), d.agent), true);
+    wireMlsToggle(m);
   }
   function openHeartedModal(d, alertId, clientId) {
     var alert = alertById(d.alerts, alertId);
@@ -330,10 +344,10 @@
           '<div class="la-chans">' + pills + '</div>' +
           '<button type="button" class="la-ico" data-hist="' + h(a.id) + '" aria-label="Send History" title="Send History">' + histIcon() + '</button>' +
           '<button type="button" class="la-ico la-heartbtn' + (hearts ? ' on' : '') + '" data-heart="' + h(a.id) + '" aria-label="Hearted Properties" title="Hearted Properties">' + heartIcon(!!hearts) + '<span>' + h(hearts) + '</span></button>' +
-          '<div class="cact"><button type="button" class="ub" data-tog="' + h(a.id) + '" data-on="' + (a.active ? '1' : '0') + '">' + (a.active ? 'Active' : 'Paused') + '</button>' +
-          '<a class="ub" href="#/crm/listing-alerts/a/' + h(a.id) + '">Preview</a>' +
-          '<a class="btn" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a>' +
-          '<button type="button" class="ub red" data-del="' + h(a.id) + '">Delete</button></div></div>';
+          '<button type="button" class="ub la-status" data-tog="' + h(a.id) + '" data-on="' + (a.active ? '1' : '0') + '">' + (a.active ? 'Active' : 'Paused') + '</button>' +
+          '<a class="ub la-preview-btn" href="#/crm/listing-alerts/a/' + h(a.id) + '">Preview</a>' +
+          '<a class="btn la-edit" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a>' +
+          '<button type="button" class="ub red la-del" data-del="' + h(a.id) + '">Delete</button></div>';
       }).join('') + '</div>' : '<div class="uempty">No Listing Alerts.</div>') + '</div>';
     var historyHtml = '<div class="card gb" id="laHistory"><h2>Send History</h2>' + sendRowsHtml(sends, d.agent, true) + '</div>';
     var heartedHtml = '<div class="card gb" id="laHearted"><h2>Hearted Homes</h2>' + favRowsHtml(favs, true, 'No Hearted Homes.') + '</div>';
@@ -368,6 +382,7 @@
       qsa('[data-heart]').forEach(function (b) {
         b.onclick = function () { openHeartedModal(d, b.getAttribute('data-heart'), clientId); };
       });
+      wireMlsToggle();
       wireFavRemove(function () { list(clientId); });
       qsa('[data-tog]').forEach(function (b) {
         b.onclick = function () {
@@ -517,6 +532,7 @@
         return '<div class="row"><div class="n"><b>' + h(L().normFilters(a.filters).area) + '</b><small>' + h(a.frequency) + ' · ' + h(L().sendTimeLabel(a.sendTime)) + ' · ' + (a.active ? 'Active' : 'Paused') + '</small></div>' +
           '<div class="cact"><a class="ub" href="#/crm/listing-alerts/a/' + h(a.id) + '">Edit</a></div></div>';
       }).join('') : '<div class="uempty">No Listing Alerts.</div>') + laHistHtml(d.sends || [], d.agent) + laFavHtml(d.favorites || []);
+      wireMlsToggle(qs('#laClient'));
       wireFavRemove(function () { mountClient(c); });
     }).catch(function () { qs('#laClientList').innerHTML = '<div class="uempty">No Listing Alerts.</div>'; });
   }

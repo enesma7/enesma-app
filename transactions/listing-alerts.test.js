@@ -16,12 +16,12 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var ui = fs.readFileSync(__dirname + '/listing-alerts.js', 'utf8');
 var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs', 'utf8');
 
-assert.ok(html.indexOf('listing-alerts.js?v=10') >= 0);
+assert.ok(html.indexOf('listing-alerts.js?v=12') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
 assert.ok(html.indexOf('listing-alerts-logic.js?v=4') >= 0);
-assert.ok(html.indexOf('listing-alerts.css?v=8') >= 0);
-assert.ok(ui.indexOf('la-buyer') >= 0 && ui.indexOf('Listing Sent') >= 0);
+assert.ok(html.indexOf('listing-alerts.css?v=10') >= 0);
+assert.ok(ui.indexOf('la-buyer') >= 0 && ui.indexOf('Listing Sent') >= 0 && ui.indexOf('la-mls hidden') >= 0 && ui.indexOf('▾') >= 0);
 assert.ok(ui.indexOf('All Statuses') >= 0 && ui.indexOf('All Channels') >= 0 && ui.indexOf('Email & Text') >= 0 && ui.indexOf('laClear') >= 0);
 assert.ok(ui.indexOf('data-hist') >= 0 && ui.indexOf('data-heart') >= 0 && ui.indexOf('Hearted Properties') >= 0 && ui.indexOf('No Hearted Properties') >= 0);
 assert.ok(ui.indexOf('id="laHistory"') >= 0 && ui.indexOf('id="laHearted"') >= 0 && ui.indexOf('data-latab') >= 0);
@@ -41,6 +41,7 @@ assert.ok(gs.indexOf('getListingAlerts') >= 0 && gs.indexOf('runListingAlertsBat
 assert.ok(gs.indexOf('lastSentListings') >= 0);
 var css = fs.readFileSync(__dirname + '/listing-alerts.css', 'utf8');
 assert.ok(css.indexOf('.la-home a{text-decoration:none') >= 0);
+assert.ok(css.indexOf('grid-template-columns:minmax(0,1fr) 130px 42px 62px 84px 84px 64px 74px') >= 0);
 assert.ok(css.indexOf('overflow-wrap:anywhere') >= 0 && css.indexOf('word-break:break-word') >= 0);
 assert.ok(gs.indexOf('enesma-idx.enesma.workers.dev') < 0); // URL lives in the shared logic file
 assert.ok(fs.readFileSync(__dirname + '/listing-alerts-logic.js', 'utf8').indexOf('https://enesma-idx.enesma.workers.dev') >= 0);
