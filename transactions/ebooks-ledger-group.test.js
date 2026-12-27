@@ -10,8 +10,8 @@ var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=112') >= 0);
-assert.ok(html.indexOf('app.css?v=92') >= 0);
+assert.ok(html.indexOf('app.js?v=113') >= 0);
+assert.ok(html.indexOf('app.css?v=93') >= 0);
 assert.ok(app.indexOf('function ebLedgerItems') >= 0);
 assert.ok(app.indexOf('function ebTxnCard') >= 0);
 assert.ok(app.indexOf('function ebGroupNet') >= 0);

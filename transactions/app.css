@@ -746,6 +746,7 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .crn small .crline,.crcontact .crline{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .crcontact > .crline{flex:none}
 .cremail{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
+.cremail .crline.crm-email-bad{color:#C40008}
 .crm-contact-sep,.crsep{flex:none;margin:0 10px;opacity:.45;color:var(--soft)}
 .crst,.crsrc{width:108px;min-width:0;display:flex;align-items:center;justify-content:center}
 .crst .pill,.crsrc .ctag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:108px;height:28px;margin:0;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:1;letter-spacing:0;text-transform:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

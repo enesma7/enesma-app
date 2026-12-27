@@ -3088,10 +3088,11 @@ function crmDotPhone(v) {
 function crmListContact(c) {
   var phone = c.phone ? crmDotPhone(c.phone) : '';
   var email = String(c.email || '').trim();
-  var warn = email && (emailIsBounced(c) || !emailLooksValid(email)) ? '<span class="ebad" title="' + (emailLooksValid(email) ? 'This email bounced' : 'This email address is not valid') + '" aria-label="Bad email address">!</span>' : '';
+  var bad = email && (emailIsBounced(c) || !emailLooksValid(email));
+  var why = bad ? (emailLooksValid(email) ? 'This email bounced' : 'This email address is not valid') : '';
   var bits = [];
   if (phone) bits.push('<span class="crline">' + h(phone) + '</span>');
-  if (email) bits.push('<span class="cremail"><span class="crline">' + h(email) + '</span>' + warn + '</span>');
+  if (email) bits.push('<span class="cremail"><span class="crline' + (bad ? ' crm-email-bad' : '') + '"' + (bad ? ' title="' + why + '"' : '') + '>' + h(email) + '</span></span>');
   return bits.length ? bits.join('<span class="crm-contact-sep">|</span>') : '—';
 }
 function crmLangLabel(v) { return v === 'es' ? 'Spanish' : 'English'; }
