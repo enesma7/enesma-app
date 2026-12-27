@@ -447,12 +447,75 @@ function restoreDemoState() {
   } catch (e) { /* start from the seeded sample data */ }
 }
 restoreDemoState();
+if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
 saveDemoState();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
+function seedPreferredPartners() {
+  var ts = now();
+  return [
+    { id: 'escrow-safeguard', type: 'escrow', company: 'Safeguard Escrow', contact_name: '', phone: '(909) 966-4488', email: 'team@safeguardescrowinc.com', nmls: '', aliases: 'safeguard,safe guard,sage guard,safeguardescrow', active: true, created_at: ts, updated_at: ts },
+    { id: 'lender-eileen-mirabal', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Eileen Mirabal', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', aliases: 'eileen,mirabal,yourlendingteam', active: true, created_at: ts, updated_at: ts },
+    { id: 'lender-mike-berrios', type: 'lender', company: 'Integrity Home Finance', contact_name: 'Mike Berrios', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '155795', aliases: 'mike,berrios,integrity,ihfloans', active: true, created_at: ts, updated_at: ts },
+    { id: 'lender-enrique-esparza', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Enrique Esparza', phone: '', email: 'loansbyenrique@gmail.com', nmls: '', aliases: 'enrique,esparza,loansbyenrique', active: true, created_at: ts, updated_at: ts }
+  ];
+}
+function partnerText(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
+function partnerAliases(p) {
+  var bits = [];
+  function add(raw) { String(raw || '').toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && bits.indexOf(w) < 0) bits.push(w); }); }
+  add(p.company); add(p.contact_name);
+  var email = String(p.email || '').toLowerCase();
+  if (email) { add(email.split('@')[0]); add(email); }
+  return bits.join(',');
+}
+function partnerOut(p) {
+  return { id: partnerText(p.id), type: partnerText(p.type).toLowerCase(), company: partnerText(p.company), contact_name: partnerText(p.contact_name), phone: partnerText(p.phone), email: partnerText(p.email), nmls: partnerText(p.nmls), aliases: partnerText(p.aliases).toLowerCase(), active: p.active !== false && p.active !== 'false' && p.active !== 0 && p.active !== '0', created_at: partnerText(p.created_at), updated_at: partnerText(p.updated_at) };
+}
 function touch(t) { t.updatedAt = now(); }
 var A = {};
 A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150', 'hub_files'] }; };
+A.getPreferredPartners = function () {
+  if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
+  return { partners: DB.partners.map(partnerOut) };
+};
+A.savePreferredPartner = function (b, u) {
+  needAdmin(u);
+  if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
+  var raw = (b && b.partner) || {};
+  var type = partnerText(raw.type).toLowerCase();
+  if (type !== 'escrow' && type !== 'lender') Fail('Partner type must be escrow or lender.');
+  var company = partnerText(raw.company);
+  if (!company) Fail('Company is required.');
+  var id = partnerText(raw.id);
+  var idx = id ? DB.partners.map(function (p) { return p.id; }).indexOf(id) : -1;
+  var existing = idx >= 0 ? DB.partners[idx] : null;
+  var partner = {
+    id: id, type: type, company: company,
+    contact_name: partnerText(raw.contact_name != null ? raw.contact_name : raw.contactName),
+    phone: partnerText(raw.phone), email: partnerText(raw.email), nmls: partnerText(raw.nmls),
+    aliases: partnerText(raw.aliases).toLowerCase(),
+    active: raw.active == null ? true : !(raw.active === false || raw.active === 'false' || raw.active === 0 || raw.active === '0'),
+    created_at: existing ? existing.created_at : now(), updated_at: now()
+  };
+  if (!partner.aliases) partner.aliases = partnerAliases(partner);
+  if (!partner.id) {
+    var base = (type === 'lender' ? 'lender' : 'escrow') + '-' + String(partner.contact_name || partner.company).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    partner.id = base; var n = 2;
+    while (DB.partners.some(function (p) { return p.id === partner.id; })) partner.id = base + '-' + (n++);
+  }
+  if (idx >= 0) DB.partners[idx] = partner; else DB.partners.push(partner);
+  return { partner: partnerOut(partner), partners: DB.partners.map(partnerOut) };
+};
+A.deletePreferredPartner = function (b, u) {
+  needAdmin(u);
+  var id = partnerText(b && b.id);
+  if (!id) Fail('Partner id is required.');
+  var before = (DB.partners || []).length;
+  DB.partners = (DB.partners || []).filter(function (p) { return p.id !== id; });
+  if (DB.partners.length === before) Fail('Partner not found.', 'NOT_FOUND');
+  return { partners: DB.partners.map(partnerOut) };
+};
 var DEMO_PDF = 'JVBERi0xLjEKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDMwMCA0MDBdL1BhcmVudCAyIDAgUj4+CmVuZG9iagp0cmFpbGVyCjw8L1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKMjAKJSVFT0YK';
 A.hubPrivate = function () {
   return { content: {

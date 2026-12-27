@@ -172,7 +172,7 @@ async function tcApi(action, params) {
     if (role) body.asRole = role;
   } catch (e) { /* private mode */ }
   if (tcDemo()) {
-    if (!window.TC_MOCK) await loadScript(new URL("../transactions/mock.js?v=54", location.href).href);
+    if (!window.TC_MOCK) await loadScript(new URL("../transactions/mock.js?v=55", location.href).href);
     const res = await window.TC_MOCK.call(body);
     if (!res || !res.ok) throw new Error((res && res.error) || "Could not save the invoice.");
     return res.data;

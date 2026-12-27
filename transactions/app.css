@@ -101,6 +101,7 @@ a.tile{display:flex;flex-direction:column;padding:20px 22px;text-decoration:none
 .f label{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
 .escrow-pick{display:flex;flex-direction:column;align-items:stretch;gap:8px}
 .escrow-pick input{width:100%}
+.escrow-picks{display:flex;flex-wrap:wrap;gap:8px}
 .escrow-pick .sgEsc{align-self:flex-start}
 .acwrap{position:relative}
 .acdrop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:35;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;border:2px solid transparent;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,7,.18);overflow:hidden}

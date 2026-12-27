@@ -4,7 +4,7 @@
 var CFG = window.TC_CONFIG || {};
 var DEMO = /[?&]demo=1\b/.test(location.search) || sessionStorage.getItem('tc_demo') === '1';
 var $app = document.getElementById('app');
-var S = { token: null, user: null, scope: 'personal', filter: '', dash: null, txn: null, tab: 'checklist', badges: { review: 0 }, tcApi: undefined, crmApi: false, crm: null, asRole: sessionStorage.getItem('tc_role') || '' };
+var S = { token: null, user: null, scope: 'personal', filter: '', dash: null, txn: null, tab: 'checklist', badges: { review: 0 }, tcApi: undefined, crmApi: false, crm: null, asRole: sessionStorage.getItem('tc_role') || '', preferredPartners: null };
 
 /* ---------------- utilities ---------------- */
 function h(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=54';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=55';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -98,7 +98,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, getPreferredPartners: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -387,44 +387,74 @@ function fieldHtml(f, v, pre, all) {
   }
   if (f.k === 'escrowCompany' || f.k === 'lender' || f.k === 'loanOfficerName') {
     inner = inner.replace('<input ', '<input autocomplete="off" ');
-    inner = '<div class="acwrap">' + inner + (f.k === 'lender' ? '<div class="lend-picks">' + INHOUSE_LENDERS.map(function (L) { return '<button type="button" class="ub lendPick" data-lend="' + h(L.id) + '">' + h(L.officer) + '</button>'; }).join('') + '</div>' : '') + '<div class="acdrop hidden" role="listbox"></div></div>';
+    inner = '<div class="acwrap">' + inner + (f.k === 'lender' ? '<div class="lend-picks">' + partnerPills('lender') + '</div>' : '') + '<div class="acdrop hidden" role="listbox"></div></div>';
   }
-  if (f.k === 'escrowCompany') inner = '<div class="escrow-pick"><button type="button" class="ub sgEsc">Safeguard Escrow</button>' + inner + '</div>';
+  if (f.k === 'escrowCompany') inner = '<div class="escrow-pick"><div class="escrow-picks">' + partnerPills('escrow') + '</div>' + inner + '</div>';
   return '<div class="' + cls + '" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"' + (f.oa ? ' data-oa="1"' : '') + '><label for="' + id + '">' + h(f.l) + req + '</label>' + inner + '</div>';
 }
-var SAFEGUARD_ESCROW = { company: 'Safeguard Escrow', phone: '(909) 966-4488', email: 'team@safeguardescrowinc.com' };
-var INHOUSE_LENDERS = [
-  { id: 'eileen', company: 'Exclusive Mortgage Company', officer: 'Eileen Mirabal', phone: '714-362-6087', email: 'eileen@yourlendingteam.net' },
-  { id: 'mike', company: 'Integrity Home Finance', officer: 'Mike Berrios', phone: '909-841-3843', email: 'berriosteam@ihfloans.com' },
-  { id: 'enrique', company: 'Exclusive Mortgage Company', officer: 'Enrique Esparza', phone: '', email: 'loansbyenrique@gmail.com' }
+var DEFAULT_PARTNERS = [
+  { id: 'escrow-safeguard', type: 'escrow', company: 'Safeguard Escrow', contact_name: '', phone: '(909) 966-4488', email: 'team@safeguardescrowinc.com', nmls: '', aliases: 'safeguard,safe guard,sage guard,safeguardescrow', active: true },
+  { id: 'lender-eileen-mirabal', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Eileen Mirabal', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', aliases: 'eileen,mirabal,yourlendingteam', active: true },
+  { id: 'lender-mike-berrios', type: 'lender', company: 'Integrity Home Finance', contact_name: 'Mike Berrios', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '155795', aliases: 'mike,berrios,integrity,ihfloans', active: true },
+  { id: 'lender-enrique-esparza', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Enrique Esparza', phone: '', email: 'loansbyenrique@gmail.com', nmls: '', aliases: 'enrique,esparza,loansbyenrique', active: true }
 ];
+function partnerActive(p) {
+  if (!p) return false;
+  if (p.active === false || p.active === 0 || p.active === '0' || p.active === 'false') return false;
+  return true;
+}
+function partnerList() {
+  var list = Array.isArray(S.preferredPartners) ? S.preferredPartners : DEFAULT_PARTNERS;
+  return list.filter(partnerActive);
+}
+function partnersOf(type) {
+  return partnerList().filter(function (p) { return String(p.type || '').toLowerCase() === type; });
+}
+function partnerPills(type) {
+  return partnersOf(type).map(function (p) {
+    var label = type === 'lender' ? (p.contact_name || p.company) : p.company;
+    return '<button type="button" class="ub ' + (type === 'escrow' ? 'sgEsc' : 'lendPick') + '" data-partner="' + h(p.id) + '">' + h(label) + '</button>';
+  }).join('');
+}
+function loadPreferredPartners() {
+  return api('getPreferredPartners').then(function (d) {
+    S.preferredPartners = d && Array.isArray(d.partners) ? d.partners : DEFAULT_PARTNERS.slice();
+    return S.preferredPartners;
+  }, function () {
+    S.preferredPartners = DEFAULT_PARTNERS.slice();
+    return S.preferredPartners;
+  });
+}
+function partnerById(id) {
+  return partnerList().filter(function (p) { return p.id === id; })[0] || null;
+}
 function setFieldInput(root, key, value) {
   var el = root.querySelector('.f[data-k="' + key + '"] input');
   if (el) el.value = value;
 }
-function fillSafeguard(root) {
-  setFieldInput(root, 'escrowCompany', SAFEGUARD_ESCROW.company);
-  setFieldInput(root, 'escrowPhone', SAFEGUARD_ESCROW.phone);
-  setFieldInput(root, 'escrowEmail', SAFEGUARD_ESCROW.email);
+function fillEscrowPartner(root, id) {
+  var p = partnerById(id);
+  if (!p) return;
+  setFieldInput(root, 'escrowCompany', p.company || '');
+  setFieldInput(root, 'escrowPhone', p.phone || '');
+  setFieldInput(root, 'escrowEmail', p.email || '');
+  if (p.contact_name) setFieldInput(root, 'escrowOfficerName', p.contact_name);
 }
-function fillInhouseLender(root, id) {
-  var L = INHOUSE_LENDERS.filter(function (x) { return x.id === id; })[0];
-  if (!L) return;
-  setFieldInput(root, 'lender', L.company);
-  setFieldInput(root, 'loanOfficerName', L.officer);
-  if (L.phone) setFieldInput(root, 'lenderPhone', L.phone);
-  setFieldInput(root, 'lenderEmail', L.email);
+function fillLenderPartner(root, id) {
+  var p = partnerById(id);
+  if (!p) return;
+  setFieldInput(root, 'lender', p.company || '');
+  setFieldInput(root, 'loanOfficerName', p.contact_name || '');
+  if (p.phone) setFieldInput(root, 'lenderPhone', p.phone);
+  if (p.email) setFieldInput(root, 'lenderEmail', p.email);
 }
-function safeguardMatch(q) {
-  q = String(q || '').trim().toLowerCase();
-  if (!q) return false;
-  if (q === 'sage' || q.indexOf('sage') === 0) return true;
-  return 'safeguard escrow'.indexOf(q) >= 0 || 'safeguard'.indexOf(q) === 0;
+function partnerHay(p) {
+  return [p.company, p.contact_name, p.email, p.phone, p.aliases, p.nmls].join(' ').toLowerCase();
 }
-function lenderMatches(q) {
+function partnerMatches(type, q) {
   q = String(q || '').trim().toLowerCase();
   if (!q) return [];
-  return INHOUSE_LENDERS.filter(function (L) { return (L.company + ' ' + L.officer + ' ' + L.email).toLowerCase().indexOf(q) >= 0; });
+  return partnersOf(type).filter(function (p) { return partnerHay(p).indexOf(q) >= 0; });
 }
 function closeAc(root) {
   qsa('.acdrop', root).forEach(function (d) { d.classList.add('hidden'); d.innerHTML = ''; });
@@ -440,13 +470,14 @@ function showAc(input, html) {
 function refreshAc(root, input) {
   var field = input.closest('.f'), key = field && field.getAttribute('data-k');
   if (key === 'escrowCompany') {
-    showAc(input, safeguardMatch(input.value) ? '<button type="button" class="acitem on" data-ac="escrow"><b>Safeguard Escrow</b><small>(909) 966-4488 · team@safeguardescrowinc.com</small></button>' : '');
+    showAc(input, partnerMatches('escrow', input.value).map(function (p, i) {
+      return '<button type="button" class="acitem' + (i === 0 ? ' on' : '') + '" data-partner="' + h(p.id) + '" data-kind="escrow"><b>' + h(p.company) + '</b><small>' + h([p.phone, p.email].filter(Boolean).join(' · ')) + '</small></button>';
+    }).join(''));
     return;
   }
   if (key === 'lender' || key === 'loanOfficerName') {
-    var hits = lenderMatches(input.value);
-    showAc(input, hits.map(function (L, i) {
-      return '<button type="button" class="acitem' + (i === 0 ? ' on' : '') + '" data-lend="' + h(L.id) + '"><b>' + h(L.officer) + '</b><small>' + h([L.company, L.phone, L.email].filter(Boolean).join(' · ')) + '</small></button>';
+    showAc(input, partnerMatches('lender', input.value).map(function (p, i) {
+      return '<button type="button" class="acitem' + (i === 0 ? ' on' : '') + '" data-partner="' + h(p.id) + '" data-kind="lender"><b>' + h(p.contact_name || p.company) + '</b><small>' + h([p.company, p.phone, p.email].filter(Boolean).join(' · ')) + '</small></button>';
     }).join(''));
   }
 }
@@ -471,13 +502,16 @@ function wireForm(root) {
   root.addEventListener('click', function (e) {
     if (e.target.classList.contains('addp')) { var l = e.target.closest('.people').querySelector('.plist'); l.insertAdjacentHTML('beforeend', personRow()); }
     if (e.target.classList.contains('x') && e.target.closest('.prow')) { var pl = e.target.closest('.plist'); if (pl.children.length > 1) e.target.closest('.prow').remove(); else qsa('input', e.target.closest('.prow')).forEach(function (i) { i.value = ''; }); }
-    if (e.target.classList.contains('sgEsc')) { fillSafeguard(root); closeAc(root); }
-    var lendBtn = e.target.closest('.lendPick');
-    if (lendBtn) { fillInhouseLender(root, lendBtn.getAttribute('data-lend')); closeAc(root); }
+    var pick = e.target.closest('.sgEsc,.lendPick');
+    if (pick) {
+      if (pick.classList.contains('sgEsc')) fillEscrowPartner(root, pick.getAttribute('data-partner'));
+      else fillLenderPartner(root, pick.getAttribute('data-partner'));
+      closeAc(root);
+    }
     var ac = e.target.closest('.acitem');
     if (ac) {
-      if (ac.getAttribute('data-ac') === 'escrow') fillSafeguard(root);
-      else fillInhouseLender(root, ac.getAttribute('data-lend'));
+      if (ac.getAttribute('data-kind') === 'escrow') fillEscrowPartner(root, ac.getAttribute('data-partner'));
+      else fillLenderPartner(root, ac.getAttribute('data-partner'));
       closeAc(root);
     }
   });
@@ -505,8 +539,8 @@ function wireForm(root) {
     }
     if (e.key === 'Enter' && on) {
       e.preventDefault();
-      if (on.getAttribute('data-ac') === 'escrow') fillSafeguard(root);
-      else fillInhouseLender(root, on.getAttribute('data-lend'));
+      if (on.getAttribute('data-kind') === 'escrow') fillEscrowPartner(root, on.getAttribute('data-partner'));
+      else fillLenderPartner(root, on.getAttribute('data-partner'));
       closeAc(root);
     }
   });
@@ -1684,7 +1718,7 @@ function newView(type) {
   var tcMode = isTC();
   var agentsP = isAdmin() ? api('listUsers') : Promise.resolve(null);
   var peopleP = (S.tcApi && !isAdmin()) ? api('listPeople') : Promise.resolve(null);
-  Promise.all([agentsP, peopleP]).then(function (res) {
+  Promise.all([agentsP, peopleP, loadPreferredPartners()]).then(function (res) {
     var users = res[0], ppl = res[1], me = S.user.id;
     var tcOpts = function (list) { return '<option value="">None</option>' + list.map(function (u) { return '<option value="' + h(u.id) + '">' + h(uName(u)) + '</option>'; }).join(''); };
     var people = '';
@@ -2084,11 +2118,13 @@ function drawTab() {
       (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub' + (tcRemoveOnly() ? ' red' : '') + '" id="editTc">' + (tcRemoveOnly() ? 'Remove TC' : t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
     if (qs('#editTc')) qs('#editTc').onclick = tcModal;
     if (qs('#editI')) qs('#editI').onclick = function () {
+      loadPreferredPartners().then(function () {
       c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, withSideCommission(partyIntake(t.intake), t.side, t.type), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
       var f = qs('#ef'); f.setAttribute('data-side', t.side || ''); f.setAttribute('data-type', t.type); wireForm(f); qs('#ecan').onclick = drawTab;
       qsa('.f[data-oa]', f).forEach(function (el) { var x = qs('input', el); if (x && !x.value) el.classList.add('bad'); });
       f.onsubmit = function (e) { e.preventDefault(); var r = readForm(f); if (r.missing.length) { qs('#ee').innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; return; }
         api('updateIntake', { id: t.id, intake: r.intake }).then(function () { toast('Saved.'); refresh(); }).catch(function (err) { qs('#ee').innerHTML = '<div class="err">' + h(err.message) + '</div>'; }); };
+      });
     };
   } else {
     c.innerHTML = '<div class="split" style="grid-template-columns:1fr 1fr"><div class="card gb"><h3>Notes</h3><textarea id="nt" placeholder="Add a note for this file"></textarea><div class="actions" style="margin-top:8px"><button class="btn sm" id="ntb">Add Note</button></div><div class="feed">' +
@@ -2555,6 +2591,10 @@ function splitModal(existingDocId) {
   }
 }
 function convertModal() {
+  if (!convertModal.ready) {
+    loadPreferredPartners().then(function () { convertModal.ready = true; convertModal(); convertModal.ready = false; });
+    return;
+  }
   var t = S.txn.txn, to = t.type === 'listing' ? 'purchase' : 'lease';
   var pre = withSideCommission(Object.assign({}, t.intake), to === 'purchase' ? 'seller' : 'landlord', t.type);
   pre.side = to === 'purchase' ? 'seller' : 'landlord';
