@@ -1,0 +1,128 @@
+/* Buyer Listing Alerts: IDX filters, locked URLs, templates, demo CRUD, connector gating. */
+'use strict';
+var assert = require('assert');
+var fs = require('fs');
+var vm = require('vm');
+var window = {};
+var context = { window: window, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout, crypto: require('crypto'), Intl: Intl };
+vm.createContext(context);
+['listing-alerts-logic.js', 'listing-alerts-server.js', 'crm-campaigns-logic.js', 'crm-campaigns-server.js', 'messaging-logic.js', 'messaging-server.js', 'mock.js'].forEach(function (f) {
+  vm.runInContext(fs.readFileSync(__dirname + '/' + f, 'utf8'), context, { filename: f });
+});
+var L = context.window.TCListingAlerts;
+var mock = context.window.TC_MOCK;
+var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
+var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
+var ui = fs.readFileSync(__dirname + '/listing-alerts.js', 'utf8');
+var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs', 'utf8');
+
+assert.ok(html.indexOf('listing-alerts.js?v=2') >= 0);
+assert.ok(html.indexOf('listing-alerts-logic.js?v=2') >= 0);
+assert.ok(html.indexOf('enesma-idx.enesma.workers.dev') >= 0);
+assert.ok(html.indexOf('media.crmls.org') >= 0);
+assert.ok(app.indexOf('#/crm/listing-alerts') >= 0);
+assert.ok(app.indexOf('TCListingAlertsUi.mountClient') >= 0);
+assert.ok(ui.indexOf('List View') >= 0 && ui.indexOf('Map View') >= 0);
+assert.ok(ui.indexOf('9:00 AM PT') >= 0 && ui.indexOf('5:00 PM PT') >= 0);
+assert.ok(ui.indexOf('Email Connector') >= 0 && ui.indexOf('Twilio') >= 0);
+assert.ok(gs.indexOf('getListingAlerts') >= 0 && gs.indexOf('runListingAlertsBatch') >= 0);
+assert.ok(gs.indexOf('enesma-idx.enesma.workers.dev') < 0); // URL lives in the shared logic file
+assert.ok(fs.readFileSync(__dirname + '/listing-alerts-logic.js', 'utf8').indexOf('https://enesma-idx.enesma.workers.dev') >= 0);
+
+var agent = { firstName: 'Enrique', lastName: 'Esparza', name: 'Enrique Esparza', phone: '(909) 212-2994', email: 'enrique@enesmabroker.com', dre: '01926362', photoUrl: 'https://app.enesmarealty.com/hub/assets/agents/enrique.jpg' };
+var filters = L.normFilters({ area: 'Riverside', minPrice: 500000, maxPrice: 900000, minBeds: 3, minBaths: 2, propertyType: 'Single Family', minSqFt: 1400, statuses: ['Active', 'Coming Soon'] });
+var queries = L.workerQueries(filters);
+assert.ok(queries.some(function (q) { return q.city === 'Riverside' && q.status === 'Active' && q.type === 'Single Family' && q.beds === '3' && q.baths === '2' && q.minPrice === '500000'; }));
+assert.ok(queries.some(function (q) { return q.status === 'Coming Soon'; }));
+assert.ok(L.idxSearchUrl(queries[0]).indexOf('https://enesma-idx.enesma.workers.dev/search?') === 0);
+assert.ok(L.workerQueries({ area: '92506', propertyType: 'Condo/Townhome' }).some(function (q) { return q.city === '92506' && q.type === 'Condo'; }));
+assert.ok(L.workerQueries({ area: 'Riverside', propertyType: 'Multi-Family' }).some(function (q) { return q.type === 'Duplex'; }));
+assert.ok(L.workerQueries({ area: 'Riverside', propertyType: 'Land' }).some(function (q) { return q.type === 'Land'; }));
+
+var listing = {
+  listingId: 'PW26256675', listPrice: 650000, standardStatus: 'Active', city: 'Riverside', postalCode: '92505',
+  unparsedAddress: '11771 Hazeldell', bedroomsTotal: 6, bathroomsTotalInteger: 4, livingArea: 1560,
+  photos: ['https://media.crmls.org/medias/34f8bc17-ebaa-49e3-99a6-d1acd3d02474.jpg'],
+  listOfficeName: 'Maclons Capital Realty', latitude: 33.91, longitude: -117.50, propertySubType: 'Single Family Residence'
+};
+assert.ok(L.matchesLocal(listing, filters));
+assert.ok(!L.matchesLocal(Object.assign({}, listing, { livingArea: 900 }), filters));
+assert.strictEqual(L.listingUrl(listing, agent), 'https://www.enesmarealty.com/homes/listing/?mls=PW26256675&agent=enrique-esparza&locked=1');
+assert.ok(L.listUrl(filters, agent).indexOf('https://www.enesmarealty.com/homes/?agent=enrique-esparza&locked=1&view=list') === 0);
+assert.ok(L.mapUrl(filters, agent).indexOf('view=map') >= 0);
+assert.strictEqual(L.homeUrl(agent), 'https://www.enesmarealty.com/enriqueesparza?locked=1');
+assert.ok(L.lockedOk(L.listingUrl(listing, agent)));
+assert.ok(L.lockedOk(L.listUrl(filters, agent)));
+assert.ok(L.lockedOk(L.mapUrl(filters, agent)));
+
+var email = L.emailHtml({ buyerFirstName: 'Jordan', listings: [listing, listing, listing], count: 3, filters: filters, agent: agent, unsubscribeUrl: 'https://example.test/unsub' });
+assert.ok(email.indexOf('#000007') >= 0 && email.indexOf('#FBFBFB') >= 0);
+assert.ok(email.indexOf('#EAD59E') >= 0 && email.indexOf('#EF0207') >= 0);
+assert.ok(email.indexOf('Listed by Maclons Capital Realty') >= 0);
+assert.ok(email.indexOf('Courtesy of') < 0);
+assert.ok(email.indexOf('02452262') < 0);
+assert.ok(email.indexOf('View Property') >= 0);
+assert.ok(email.indexOf('View All Matches (List View)') >= 0);
+assert.ok(email.indexOf('View on Map') >= 0);
+assert.ok(email.indexOf('Unsubscribe') >= 0);
+assert.ok(email.indexOf('Information deemed reliable but not guaranteed. Data provided by CRMLS.') >= 0);
+assert.ok(email.indexOf('agent=enrique-esparza') >= 0 && email.indexOf('locked=1') >= 0);
+L.assertNoLeak(email);
+
+var sms = L.smsText({ buyerFirstName: 'Jordan', count: 4, filters: filters, agent: agent });
+assert.ok(sms.indexOf('Hi Jordan') === 0);
+assert.ok(sms.indexOf('4 new homes in Riverside') >= 0);
+assert.ok(sms.indexOf('view=list') >= 0 && sms.indexOf('locked=1') >= 0);
+assert.ok(sms.indexOf('Enrique Esparza') >= 0);
+assert.ok(sms.indexOf('Reply STOP to unsubscribe.') >= 0);
+L.assertNoLeak(sms);
+
+assert.deepStrictEqual(L.newOrDrop([listing], {}).map(L.listingId), ['PW26256675']);
+assert.deepStrictEqual(L.newOrDrop([listing], { PW26256675: 650000 }), []);
+assert.deepStrictEqual(L.newOrDrop([Object.assign({}, listing, { listPrice: 625000 })], { PW26256675: 650000 }).map(L.listingId), ['PW26256675']);
+assert.strictEqual(L.sendTimeLabel('09:00'), '9:00 AM PT');
+assert.strictEqual(L.sendTimeLabel('17:00'), '5:00 PM PT');
+assert.ok(L.inSendWindow({ frequency: 'Instant' }, new Date('2026-12-27T20:00:00Z')));
+assert.ok(L.expired({ expirationDate: '2026-12-01' }, new Date('2026-12-27T20:00:00Z')));
+assert.ok(!L.expired({ expirationDate: '2026-12-31' }, new Date('2026-12-27T20:00:00Z')));
+
+function call(body) { return mock.call(body); }
+
+call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(function (login) {
+  var token = login.data.token;
+  return call({ action: 'getListingAlerts', token: token }).then(function (boot) {
+    assert.ok(boot.ok, boot.error);
+    assert.ok(boot.data.connectors.email, 'demo admin mailbox is connected');
+    assert.ok(!boot.data.connectors.twilio, 'demo admin Twilio starts disconnected');
+    assert.ok(boot.data.buyers.some(function (b) { return b.id === 'C1'; }));
+    return call({ action: 'saveListingAlert', token: token, alert: { clientId: 'C1', filters: filters, frequency: 'Daily', sendTime: '09:00', emailOn: true, smsOn: true, active: true } });
+  }).then(function (saved) {
+    assert.ok(!saved.ok, 'SMS stays blocked until Twilio is connected');
+    return call({ action: 'saveListingAlert', token: token, alert: { clientId: 'C1', filters: filters, frequency: 'Weekly', sendTime: '17:00', expirationDate: '2027-06-01', emailOn: true, smsOn: false, active: true } });
+  }).then(function (saved) {
+    assert.ok(saved.ok, saved.error);
+    var id = saved.data.alert.id;
+    assert.strictEqual(saved.data.alert.frequency, 'Weekly');
+    assert.strictEqual(saved.data.alert.sendTime, '17:00');
+    return call({ action: 'previewListingAlert', token: token, alert: { clientId: 'C1', filters: filters, listings: [listing, listing, listing] } }).then(function (prev) {
+      assert.ok(prev.ok, prev.error);
+      assert.ok(prev.data.html.indexOf('Listed by') >= 0);
+      assert.ok(prev.data.sms.indexOf('Reply STOP to unsubscribe.') >= 0);
+      return call({ action: 'toggleListingAlert', token: token, id: id, active: false });
+    }).then(function (tog) {
+      assert.ok(tog.ok, tog.error);
+      assert.strictEqual(tog.data.alert.active, false);
+      return call({ action: 'deleteListingAlert', token: token, id: id });
+    }).then(function (del) {
+      assert.ok(del.ok, del.error);
+      return call({ action: 'getListingAlerts', token: token, clientId: 'C1' });
+    }).then(function (after) {
+      assert.strictEqual(after.data.alerts.length, 0, 'deleted alerts are removed for good');
+    });
+  });
+}).then(function () {
+  console.log('transactions/listing-alerts.test.js: all checks passed');
+}).catch(function (e) {
+  console.error(e);
+  process.exit(1);
+});

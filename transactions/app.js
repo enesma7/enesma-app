@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=55';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=56';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -98,7 +98,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, getPreferredPartners: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, getPreferredPartners: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, getListingAlerts: 1, searchListingAlertMatches: 1, previewListingAlert: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -3214,7 +3214,7 @@ function crmHome() {
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var inner = '<div class="top"><div><h1 class="crmh">CRM</h1>' + crmWsBar() + '</div>' +
-      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
+      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/listing-alerts">Listing Alerts</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
       '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + (crmScope() === 'office' ? '<button class="ub" id="cRoster">Import ENESMA Agents</button>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
       (d.admin && crmScope() === 'personal' ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
@@ -3358,6 +3358,7 @@ function clientView(id) {
         var ebtn = qs('#cEmail'); if (ebtn) ebtn.onclick = function () { focus('email'); };
         TCMsg.mountClient(c);
       }
+      if (window.TCListingAlertsUi) TCListingAlertsUi.mountClient(c);
       qs('#cEdit').onclick = function () { clientForm(c, d, g.txns, g.lender); };
       qs('#cDel').onclick = function () { if (!confirm('Delete ' + cName(c) + ' from the CRM?')) return; api('crmDeleteClient', { id: c.id }).then(function () { toast('Client deleted.'); S.crm = null; location.hash = '#/crm'; }).catch(function (e) { toast(e.message, 1); }); };
       wireRems(qs('#rl'), g.reminders, by, function () { S.crm = null; again(); });
@@ -4016,6 +4017,7 @@ function route() {
   if (me || /^\/mybooks\/?$/.test(hs)) { location.hash = '#/'; return; }
   if (hs.indexOf('/crm/messages') === 0 && canCrm()) return window.TCMsg ? TCMsg.route(hs) : crmHome();
   if (hs.indexOf('/crm/campaigns') === 0 && canCrm()) return window.TCCamp ? TCCamp.route(hs) : crmHome();
+  if (hs.indexOf('/crm/listing-alerts') === 0 && canCrm()) return window.TCListingAlertsUi ? TCListingAlertsUi.route(hs) : crmHome();
   var mc = hs.match(/^\/crm\/c\/([A-Za-z0-9_-]+)$/);
   if (mc && canCrm()) return clientView(mc[1]);
   if (/^\/crm\/?$/.test(hs) && canCrm()) { CRM_UI.remPick = ''; return crmHome(); }

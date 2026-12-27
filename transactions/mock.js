@@ -474,7 +474,7 @@ function partnerOut(p) {
 }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150', 'hub_files'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'crm_listing_alerts', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150', 'hub_files'] }; };
 A.getPreferredPartners = function () {
   if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
   return { partners: DB.partners.map(partnerOut) };
@@ -1746,7 +1746,21 @@ if (window.TCCampServer) {
     A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCCampApi[name](b, u); };
   });
 }
-var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1 };
+if (window.TCListingAlertsServer) {
+  window.TCListingAlertApi = window.TCListingAlertsServer.create({
+    Fail: Fail, nid: nid, now: now, db: function () { return DB; },
+    getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0] || null; },
+    allClients: function () { return DB.crmClients; },
+    canSee: function (u, c) { return crmSee(u, c); },
+    isAdmin: function (u) { return u.role === 'admin'; },
+    msgStore: function () { return msgStore(); }
+  });
+  ['getListingAlerts', 'saveListingAlert', 'deleteListingAlert', 'toggleListingAlert', 'searchListingAlertMatches', 'previewListingAlert', 'runListingAlertsBatch'].forEach(function (name) {
+    A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCListingAlertApi[name](b, u); };
+  });
+  A.listingAlertUnsubscribe = function (b) { return window.TCListingAlertApi.listingAlertUnsubscribe(b); };
+}
+var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1 };
 window.TC_MOCK = {
   call: function (body) {
     return new Promise(function (res) {

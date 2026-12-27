@@ -1,0 +1,35 @@
+.la-wrap{max-width:1120px}
+.la-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:0 0 16px}
+.la-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.la-card{padding:16px}
+.la-card h3{margin:0 0 8px;font-size:18px}
+.la-meta{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.la-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.la-form .full{grid-column:1/-1}
+.la-picks{display:flex;flex-wrap:wrap;gap:8px}
+.la-picks label,.la-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.la-gate{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.la-badge{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700}
+.la-badge.on{background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);color:#000007}
+.la-badge.off{background:#000007;color:#FBFBFB}
+.la-preview{margin-top:16px}
+.la-toggle{display:flex;gap:8px;margin:0 0 12px}
+.la-toggle button.on{background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);color:#000007;border-color:transparent}
+.la-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.la-home{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#FBFBFB}
+.la-home img{display:block;width:100%;height:150px;object-fit:cover;background:#000007}
+.la-home .bd{padding:12px}
+.la-home b{display:block;font-size:18px}
+.la-attr{font-weight:400;font-size:13px;margin-top:6px}
+.la-map{height:420px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.la-price-pin{background:#000007;color:#FBFBFB;border:2px solid #D5BE87;border-radius:999px;padding:3px 8px;font-size:12px;font-weight:700;white-space:nowrap}
+.la-mail{border:1px solid var(--line);border-radius:10px;overflow:auto;background:#FBFBFB;max-height:920px}
+.la-mail table{max-width:100%}
+.la-phone{width:320px;max-width:100%;margin:0 auto;background:#000007;border-radius:28px;padding:18px 14px 22px;color:#FBFBFB}
+.la-phone .scr{background:#FBFBFB;color:#000007;border-radius:18px;min-height:280px;padding:16px}
+.la-bub{background:#EAD59E;color:#000007;border-radius:16px 16px 16px 4px;padding:12px 14px;white-space:pre-wrap;font-size:14px;line-height:1.4}
+.la-sms{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+@media (max-width:760px){
+  .la-form,.la-sms{grid-template-columns:1fr}
+  .la-map{height:320px}
+}
