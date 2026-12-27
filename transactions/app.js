@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=51';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=54';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -637,7 +637,7 @@ function wireShell() {
   qsa('.rtog button').forEach(function (b) { b.onclick = function () { if (b.getAttribute('data-role') !== activeRole()) setRole(b.getAttribute('data-role')); }; });
   var gl = qs('#goalsLnk'); if (gl) gl.onclick = function (e) { e.preventDefault(); qs('#udrop').classList.add('hidden'); goalsModal(); };
   var so = qs('#signout'); if (so) so.onclick = function () { api('logout').catch(function () { }); signOutLocal(); location.hash = '#/'; render(); };
-  var ex = qs('#exitDemo'); if (ex) ex.onclick = function (e) { e.preventDefault(); sessionStorage.removeItem('tc_demo'); signOutLocal(); location.href = location.pathname; };
+  var ex = qs('#exitDemo'); if (ex) ex.onclick = function (e) { e.preventDefault(); sessionStorage.removeItem('tc_demo'); try { sessionStorage.removeItem('tc_demo_state'); localStorage.removeItem('tc_demo_state'); } catch (err) { } signOutLocal(); location.href = location.pathname; };
 }
 /* Which page the current URL should show; a slow response for a page the user already left is dropped. */
 function expectedPage() {
@@ -1633,21 +1633,40 @@ function setChecklistMissingOnly(on) {
   S.missingOnly = !!on;
   try { localStorage.setItem(MISS_ONLY_KEY, S.missingOnly ? '1' : '0'); } catch (e) { /* private mode keeps the choice for this visit */ }
 }
+function invText(v) {
+  var s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  if (!s || s === 'undefined' || s === 'null' || s === 'NaN') return '';
+  return s;
+}
+function invNames(arr) {
+  if (!arr) return '';
+  if (typeof arr === 'string') return invText(arr);
+  if (!Array.isArray(arr)) return invText(arr.name || arr);
+  return arr.map(function (x) { return invText(x && (typeof x === 'string' ? x : x.name)); }).filter(Boolean).join(', ');
+}
+function invoiceDate() {
+  var d = new Date();
+  return String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '/' + d.getFullYear();
+}
 function invoiceUrl(t) {
-  var a = addrLines(t), i = (t && t.intake) || {};
+  t = t || {};
+  var a = addrLines(t), i = t.intake || {};
   var q = [];
-  function add(k, v) { if (v) q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }
-  add('address1', a[0]); add('address2', a[1]);
+  function add(k, v) { v = invText(v); if (v) q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }
+  add('address1', a[0] || i.location || t.title);
+  add('address2', a[1] || (t.type === 'referral' ? i.location : ''));
   add('agent', t.agentName || uName(S.user));
   add('escrow', i.escrowNumber || t.escrowNumber || '');
-  add('client', names(i.buyers) || names(i.sellers) || i.clientName || names(i.tenants) || names(i.landlords) || '');
+  add('client', invNames(i.buyers) || invNames(i.sellers) || i.clientName || [invNames(i.tenants), invNames(i.landlords)].filter(Boolean).join(', ') || '');
+  add('date', invoiceDate());
+  add('back', location.pathname + location.search + '#/t/' + invText(t.id));
   return '../forms/invoice.html' + (q.length ? '?' + q.join('&') : '');
 }
 function invoiceBtn() {
   return '<button type="button" class="ub invBtn" id="invBtn">Invoice</button>';
 }
 function openInvoice(t) {
-  window.open(invoiceUrl(t), '_blank', 'noopener');
+  location.href = invoiceUrl(t);
 }
 function missingOnlySwitch() {
   var on = checklistMissingOnly();

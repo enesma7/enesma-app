@@ -18,14 +18,54 @@ const pdf = await pdfjsLib.getDocument({ url: new URL(file, location.href).href,
 viewer.setDocument(pdf); linkService.setDocument(pdf, null);
 window.__pdf = pdf; window.__viewer = viewer;
 document.getElementById("rawLink").href = file;
+function cleanInvoiceValue(v) {
+  const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  if (!s || s === "undefined" || s === "null" || s === "NaN") return "";
+  return s;
+}
+function todayInvoiceDate() {
+  const d = new Date();
+  return String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0") + "/" + d.getFullYear();
+}
+function invoiceBackHref() {
+  const raw = new URLSearchParams(location.search).get("back") || "";
+  if (!raw) return "";
+  try {
+    const u = new URL(raw, location.origin);
+    if (u.origin !== location.origin) return "";
+    if (!(u.pathname === "/transactions" || u.pathname.startsWith("/transactions/"))) return "";
+    if (!/^#\/t\/[A-Za-z0-9_-]+$/.test(u.hash)) return "";
+    return u.pathname + u.search + u.hash;
+  } catch (e) {
+    return "";
+  }
+}
+function applyInvoiceBack() {
+  if (key !== "invoice") return;
+  const href = invoiceBackHref();
+  const back = document.getElementById("back");
+  if (!back || !href) return;
+  back.setAttribute("href", href);
+  back.setAttribute("aria-label", "Back to Transaction");
+  back.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    location.href = href;
+  }, true);
+}
+applyInvoiceBack();
 function prefillInvoice() {
   const q = new URLSearchParams(location.search);
+  const escrow = cleanInvoiceValue(q.get("escrow"));
   const map = {
-    property_address_1: q.get("address1") || "",
-    property_address_2: q.get("address2") || "",
-    buyer_seller_1: q.get("client") || "",
-    bill_to_name: q.get("agent") || "",
-    payment_terms: q.get("escrow") ? "Escrow #" + q.get("escrow") : ""
+    property_address_1: cleanInvoiceValue(q.get("address1")),
+    property_address_2: cleanInvoiceValue(q.get("address2")),
+    buyer_seller_1: cleanInvoiceValue(q.get("client")),
+    bill_to_name: cleanInvoiceValue(q.get("agent")),
+    payment_terms: escrow ? (/^escrow\s*#/i.test(escrow) ? escrow : "Escrow #" + escrow) : "",
+    invoice_date: cleanInvoiceValue(q.get("date")) || todayInvoiceDate()
   };
   const apply = () => {
     Object.keys(map).forEach((name) => {

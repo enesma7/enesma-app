@@ -432,6 +432,22 @@ function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
   blank.closeRequest = { state: 'pending', closeDate: day(2), finalPrice: '400000', requestedBy: 'U4', requestedByName: 'Casey Blank', requestedAt: daysAgo(0) };
   DB.txns.forEach(function (t, k) { t.updatedAt = daysAgo(k); audit(t.id, (user(t.agentId) || {}).username, 'transaction_created'); });
 })();
+var DEMO_STATE_KEY = 'tc_demo_state';
+function saveDemoState() {
+  var raw = JSON.stringify({ seq: seq, DB: DB });
+  try { sessionStorage.setItem(DEMO_STATE_KEY, raw); } catch (e) { /* private mode keeps the sample data for this page only */ }
+  try { localStorage.setItem(DEMO_STATE_KEY, raw); } catch (e2) { /* ignore quota or private mode */ }
+}
+function restoreDemoState() {
+  try {
+    var saved = JSON.parse(sessionStorage.getItem(DEMO_STATE_KEY) || localStorage.getItem(DEMO_STATE_KEY) || 'null');
+    if (!saved || !saved.DB || !Array.isArray(saved.DB.txns) || !saved.DB.txns.length || !saved.DB.sessions) return;
+    seq = Number(saved.seq) || seq;
+    DB = saved.DB;
+  } catch (e) { /* start from the seeded sample data */ }
+}
+restoreDemoState();
+saveDemoState();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
@@ -1681,6 +1697,7 @@ window.TC_MOCK = {
           }
           CRM_WS_NOW = 'personal';
           var data = fn(JSON.parse(JSON.stringify(body)), u);
+          saveDemoState();
           res({ ok: true, data: JSON.parse(JSON.stringify(data)) });
         } catch (e) { if (!e.tc) console.error(e); res({ ok: false, error: e.message, code: e.code || 'ERR' }); }
       }, 120);

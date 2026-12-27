@@ -19,8 +19,8 @@ assert.ok(app.indexOf('function mirrorSideCommission') >= 0);
 assert.ok(app.indexOf('function withSideCommission') >= 0);
 assert.ok(app.indexOf("out.commission = v") >= 0);
 assert.ok(app.indexOf("% · ") >= 0);
-assert.ok(html.indexOf('app.js?v=97') >= 0);
-assert.ok(app.indexOf("'mock.js?v=51'") >= 0);
+assert.ok(html.indexOf('app.js?v=100') >= 0);
+assert.ok(app.indexOf("'mock.js?v=54'") >= 0);
 
 var window = {};
 var context = { window: window, console: console, setTimeout: setTimeout, clearTimeout: clearTimeout };
