@@ -3059,6 +3059,21 @@ function crmAg() { if (CRM_UI.agentId === null) CRM_UI.agentId = S.user ? S.user
 var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', campaign: '', source: '', hot: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
 function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group', 'campaign', 'source', 'hot'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
 function crmHotMark(c) { return c && c.hot ? '<span class="crm-hot" title="' + h(c.hotTip || 'Hot Buyer') + '" aria-label="' + h(c.hotTip || 'Hot Buyer') + '">🔥</span>' : ''; }
+function crmDotPhone(v) {
+  var d = String(v || '').replace(/\D/g, '');
+  if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
+  if (d.length === 10) return d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6);
+  return String(v || '').trim();
+}
+function crmListContact(c) {
+  var phone = c.phone ? crmDotPhone(c.phone) : '';
+  var email = String(c.email || '').trim();
+  var warn = email && (emailIsBounced(c) || !emailLooksValid(email)) ? '<span class="ebad" title="' + (emailLooksValid(email) ? 'This email bounced' : 'This email address is not valid') + '" aria-label="Bad email address">!</span>' : '';
+  var bits = [];
+  if (phone) bits.push('<span class="crline">' + h(phone) + '</span>');
+  if (email) bits.push('<span class="cremail"><span class="crline">' + h(email) + '</span>' + warn + '</span>');
+  return bits.length ? bits.join('<span class="crsep"> | </span>') : '—';
+}
 function crmLangLabel(v) { return v === 'es' ? 'Spanish' : 'English'; }
 function dayPT(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
 function remBucket(r) { var now = Date.now(), t = new Date(r.dueAt).getTime(); if (t < now) return 'overdue'; return dayPT(t) === dayPT(now) ? 'due' : 'upcoming'; }
@@ -3263,18 +3278,13 @@ function crmHome() {
         var pickable = list.filter(function (c) { return c.ownerId === d.me; });
         var allOn = bulkOk && pickable.length && pickable.every(function (c) { return CRM_UI.sel[c.id]; });
         qs('#cRows').innerHTML = (list.length && bulkOk && pickable.length ? '<div class="cselall"><label><input type="checkbox" id="cAll"' + (allOn ? ' checked' : '') + '> Select all' + (list.length < d.clients.length ? ' (' + pickable.length + ' shown by the filter)' : '') + '</label></div>' : '') +
-          (list.length ? '<div class="crhead" aria-hidden="true"><span></span><span>Client</span><span>Status</span><span>Source</span><span class="crcamp">Campaign</span><span></span></div><ul class="crl' + (bulkOk ? ' wpick' : '') + '">' + shown.map(function (c) {
+          (list.length ? '<div class="crhead" aria-hidden="true"><span></span><span>Client</span><span>Status</span><span>Source</span><span></span></div><ul class="crl' + (bulkOk ? ' wpick' : '') + '">' + shown.map(function (c) {
             var open = !!CRM_UI.open[c.id], late = c.nextDue && new Date(c.nextDue).getTime() < Date.now();
-            var showMail = !c.phone && !!c.email;
-            var contactBit = c.phone ? h(c.phone) : (showMail ? h(c.email) : '—');
-            var campBit = (c.campaignNames || []).length ? (c.campaignNames || []).join(', ') : '—';
-            var warnBit = showMail && (emailIsBounced(c) || !emailLooksValid(c.email)) ? '<span class="ebad" title="' + (emailLooksValid(c.email) ? 'This email bounced' : 'This email address is not valid') + '" aria-label="Bad email address">!</span>' : '';
             var canPick = bulkOk && c.ownerId === d.me;
             return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : '<span class="cpick"></span>') + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
-              '<span class="crn"><b>' + h(cName(c)) + crmHotMark(c) + '</b><small class="crcontact"><span class="crline">' + contactBit + '</span>' + warnBit + '</small></span>' +
+              '<span class="crn"><b>' + h(cName(c)) + crmHotMark(c) + '</b><small class="crcontact">' + crmListContact(c) + '</small></span>' +
               '<span class="crst">' + crmStatusPill(c.status) + '</span>' +
               '<span class="crsrc">' + (c.source ? '<span class="ctag">' + h(c.source) + '</span>' : '<span class="crmuted">—</span>') + '</span>' +
-              '<span class="crcamp">' + h(campBit) + '</span>' +
               '<span class="crc" aria-hidden="true"></span></button>' +
               '<div class="crb" id="cb_' + h(c.id) + '"' + (open ? '' : ' hidden') + '><div class="kv">' +
               kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
