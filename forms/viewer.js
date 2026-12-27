@@ -12,12 +12,35 @@ const scriptingManager = new PDFScriptingManager({ eventBus, sandboxBundleSrc: n
 const viewer = new PDFViewer({ container, eventBus, linkService, scriptingManager,
   annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS, enableScripting: true });
 linkService.setViewer(viewer); scriptingManager.setViewer(viewer);
-eventBus.on("pagesinit", () => { viewer.currentScaleValue = "page-width"; });
+eventBus.on("pagesinit", () => { viewer.currentScaleValue = "page-width"; if (key === "invoice") prefillInvoice(); });
 let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => viewer.currentScaleValue = "page-width", 150); });
 const pdf = await pdfjsLib.getDocument({ url: new URL(file, location.href).href, standardFontDataUrl: new URL("./pdfjs/standard_fonts/", import.meta.url).href, enableXfa: false }).promise;
 viewer.setDocument(pdf); linkService.setDocument(pdf, null);
 window.__pdf = pdf; window.__viewer = viewer;
 document.getElementById("rawLink").href = file;
+function prefillInvoice() {
+  const q = new URLSearchParams(location.search);
+  const map = {
+    property_address_1: q.get("address1") || "",
+    property_address_2: q.get("address2") || "",
+    buyer_seller_1: q.get("client") || "",
+    bill_to_name: q.get("agent") || "",
+    payment_terms: q.get("escrow") ? "Escrow #" + q.get("escrow") : ""
+  };
+  const apply = () => {
+    Object.keys(map).forEach((name) => {
+      if (!map[name]) return;
+      const el = document.querySelector('#viewer [name="' + name + '"], #viewer [data-element-id][name="' + name + '"]') || document.querySelector('[name="' + name + '"]');
+      if (!el || el.value) return;
+      el.value = map[name];
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  apply();
+  setTimeout(apply, 400);
+  setTimeout(apply, 1200);
+}
 async function blob() { document.activeElement?.blur?.(); await new Promise(r => setTimeout(r, 300));
   return new Blob([await pdf.saveDocument()], { type: "application/pdf" }); }
 document.getElementById("dl").onclick = async () => {

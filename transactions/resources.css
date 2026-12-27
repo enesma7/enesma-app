@@ -14,3 +14,6 @@
 .crumb{margin:0 0 10px}
 .crumb a{font-weight:600;text-decoration:none}
 nav.main a.restab{margin-left:4px}
+.tabs button.invBtn{opacity:1;flex:none;align-self:center;margin:0 0 0 auto;padding:8px 14px;min-height:36px;border:2px solid transparent;border-radius:8px;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;color:var(--k);font-weight:600;font-size:13px}
+.tabs button.invBtn:after{content:none}
+.tabs button.invBtn + .missw{margin-left:8px}

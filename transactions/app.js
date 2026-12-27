@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=50';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=51';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -594,11 +594,6 @@ function shell(active, inner) {
   // No '+ New' tab: My Transactions has the '+ New Transaction' button; the new-transaction screen lights up Transactions.
   var nav = '<a href="#/" class="' + (active === 'dash' || active === 'new' ? 'on' : '') + '">Transactions</a>';
   if (isAdmin()) nav += '<a href="#/review" class="' + (active === 'review' ? 'on' : '') + '">Review' + (S.badges.review ? '<span class="cnt">' + S.badges.review + '</span>' : '') + '</a><a href="#/users" class="' + (active === 'users' ? 'on' : '') + '">Users</a><a href="#/archive" class="' + (active === 'archive' ? 'on' : '') + '">Archive</a>';
-  // CRM sits last, set apart from the transaction tabs (gold tab, divider before it).
-  if (canCrm()) nav += '<a href="#/crm" class="crmtab' + (active === 'crm' ? ' on' : '') + '"' + (active === 'crm' ? ' aria-current="page"' : '') + '>CRM</a>';
-  if (canEbooks() || canMyEbooks()) nav += '<a href="#/ebooks" class="crmtab ebtab' + (active === 'ebooks' || active === 'mybooks' ? ' on' : '') + '"' + (active === 'ebooks' || active === 'mybooks' ? ' aria-current="page"' : '') + '>E-Books</a>';
-  nav += '<a href="#/checklists" class="restab' + (active === 'checklists' ? ' on' : '') + '">Checklists</a>';
-  nav += '<a href="#/legal-hotline" class="restab' + (active === 'legal' ? ' on' : '') + '">C.A.R. Legal Hotline</a>';
   nav += '<a href="#/office-documents" class="restab' + (active === 'office' ? ' on' : '') + '">Office Documents</a>';
   var tog = isDual() ? '<div class="rtog seg" role="group" aria-label="View as">' + [['agent', 'My Files'], ['tc', 'TC View']].map(function (x) { return '<button type="button" data-role="' + x[0] + '" class="' + (activeRole() === x[0] ? 'on' : '') + '" aria-pressed="' + (activeRole() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' : '';
   return (DEMO ? '<div class="demo"><b>DEMO PREVIEW</b> · Sample data only, nothing is saved · <a href="#" id="exitDemo" style="color:#FBFBFB">Exit demo</a></div>' : '') +
@@ -1638,6 +1633,22 @@ function setChecklistMissingOnly(on) {
   S.missingOnly = !!on;
   try { localStorage.setItem(MISS_ONLY_KEY, S.missingOnly ? '1' : '0'); } catch (e) { /* private mode keeps the choice for this visit */ }
 }
+function invoiceUrl(t) {
+  var a = addrLines(t), i = (t && t.intake) || {};
+  var q = [];
+  function add(k, v) { if (v) q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }
+  add('address1', a[0]); add('address2', a[1]);
+  add('agent', t.agentName || uName(S.user));
+  add('escrow', i.escrowNumber || t.escrowNumber || '');
+  add('client', names(i.buyers) || names(i.sellers) || i.clientName || names(i.tenants) || names(i.landlords) || '');
+  return '../forms/invoice.html' + (q.length ? '?' + q.join('&') : '');
+}
+function invoiceBtn() {
+  return '<button type="button" class="ub invBtn" id="invBtn">Invoice</button>';
+}
+function openInvoice(t) {
+  window.open(invoiceUrl(t), '_blank', 'noopener');
+}
 function missingOnlySwitch() {
   var on = checklistMissingOnly();
   return '<button type="button" class="missw" id="missOnly" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="Missing Only"><span class="missw-lab">Missing Only</span><span class="missw-ui" aria-hidden="true"></span></button>';
@@ -1848,7 +1859,7 @@ function drawTxn() {
   var docCount = d.documents.filter(function (x) { return !x.removed; }).length;
   var inner = '<div class="top"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + statusPill(t.status) + '<span class="pill p-pend">' + h(t.typeLabel) + '</span>' + (t.convertedFrom ? '<span class="pill p-miss">' + (t.convertedFrom === 'listing' ? 'Accepted Contract · From Listing' : 'Converted from ' + h(TYPE_LABEL[t.convertedFrom] || t.convertedFrom)) + '</span>' : '') + '</div>' + addrHtml(t, 'h1', 'taddr') + '' +
     (who.length ? '<dl class="tmeta gb">' + who.map(function (x) { return '<div><dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">' + acts + '</div></div>' + banner +
-    '<div class="tabs"><div class="tabbtns">' + [['checklist', 'Checklist'], ['storage', 'Document Storage (' + docCount + ')'], ['details', 'Details'], ['activity', 'Notes & Activity']].map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + missingOnlySwitch() + '</div><div id="tabc"></div>' +
+    '<div class="tabs"><div class="tabbtns">' + [['checklist', 'Checklist'], ['storage', 'Document Storage (' + docCount + ')'], ['details', 'Details'], ['activity', 'Notes & Activity']].map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + invoiceBtn(t) + missingOnlySwitch() + '</div><div id="tabc"></div>' +
     '<div class="pbar"><div class="in"><b>' + p.approved + ' of ' + p.required + ' required approved</b><div class="bar"><i style="width:' + pct + '%"></i></div><b class="gt">' + pct + '%</b></div></div>';
   page('dash', inner, function () {
     qsa('.tabbtns button').forEach(function (b) { b.onclick = function () { S.tab = b.getAttribute('data-tab'); qsa('.tabbtns button').forEach(function (x) { x.classList.toggle('on', x === b); }); drawTab(); }; });
@@ -1858,6 +1869,7 @@ function drawTxn() {
     if (qs('#aCancel')) qs('#aCancel').onclick = cancelModal;
     if (qs('#aStatus')) qs('#aStatus').onclick = statusModal;
     if (qs('#aPrint')) qs('#aPrint').onclick = printTxn;
+    if (qs('#invBtn')) qs('#invBtn').onclick = function () { openInvoice(t); };
     if (qs('#aCloseOk')) qs('#aCloseOk').onclick = function () { var b = this; b.disabled = true; api('approveClose', { id: t.id }).then(function () { toast('Closed and archived.'); refresh(); }).catch(function (e) { b.disabled = false; toast(e.message, 1); }); };
     if (qs('#aCloseNo')) qs('#aCloseNo').onclick = function () { declineCloseModal(t); };
     drawTab();

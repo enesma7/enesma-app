@@ -10,7 +10,7 @@ var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 var mockSrc = fs.readFileSync(__dirname + '/mock.js', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=96') >= 0);
+assert.ok(html.indexOf('app.js?v=97') >= 0);
 assert.ok(html.indexOf('app.css?v=83') >= 0);
 assert.ok(app.indexOf('function ebLedgerItems') >= 0);
 assert.ok(app.indexOf('function ebTxnCard') >= 0);

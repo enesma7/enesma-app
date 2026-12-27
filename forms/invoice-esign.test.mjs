@@ -18,7 +18,9 @@ test("client-name fields sit under both signature lines", () => {
 test("invoice viewer sends the filled PDF into the existing E-Sign envelope", () => {
   assert.match(invoice, /id="esign">E-Sign</);
   assert.equal(invoice.includes('id="share"'), false);
-  assert.match(invoice, /viewer\.js\?v=2/);
+  assert.match(invoice, /viewer\.js\?v=3/);
+  assert.match(viewer, /prefillInvoice/);
+  assert.match(viewer, /property_address_1/);
   assert.match(invoice, /invoice\.pdf\?v=2/);
   assert.match(viewer, /invoice: \["invoice\.pdf\?v=2"/);
   assert.match(viewer, /es_new_pdf/);

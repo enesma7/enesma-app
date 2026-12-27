@@ -51,13 +51,13 @@
   }
 
   function checklistsView() {
-    A().loading('checklists');
+    A().loading('office');
     loadPrivate().then(function (box) {
-      A().page('checklists', heading('Checklists') + cards(box.C.site && box.C.site.checklists));
-    }).catch(function (e) { fail('checklists', e); });
+      A().page('office', '<p class="crumb"><a href="#/office-documents">Office Documents</a></p>' + heading('Checklists') + cards(box.C.site && box.C.site.checklists));
+    }).catch(function (e) { fail('office', e); });
   }
   function legalView() {
-    A().loading('legal');
+    A().loading('office');
     loadPrivate().then(function (box) {
       var L = box.C.legal || {};
       var tel = L.tel || '(213) 739-8282';
@@ -65,19 +65,24 @@
       var qa = (L.items || []).map(function (it) {
         return '<article class="card gb res-qa"><h2>' + A().h(it.q) + '</h2><div>' + (it.a || '') + '</div></article>';
       }).join('');
-      A().page('legal', heading('C.A.R. Legal Hotline') +
+      A().page('office', '<p class="crumb"><a href="#/office-documents">Office Documents</a></p>' + heading('C.A.R. Legal') +
         '<div class="card gb hotline-card"><p class="kicker">' + A().h(L.title || 'Member Legal Services') + '</p>' +
         '<a class="tel" href="tel:+12137398282">' + A().h(tel) + '</a>' +
         (L.revised ? '<p>' + A().h(L.revised) + '</p>' : '') +
         '<p>Designated REALTORS®, Broker/Owners, And Office Managers May Also Call <a href="tel:+12137398350">' + A().h(broker) + '</a>.</p></div>' +
         qa);
-    }).catch(function (e) { fail('legal', e); });
+    }).catch(function (e) { fail('office', e); });
   }
   function officeDocsView() {
     A().loading('office');
-    loadPrivate().then(function (box) {
-      var extra = [{ title: 'Policies & Procedures', href: '#/office-documents/policies' }];
-      A().page('office', heading('Office Documents') + cards(box.C.site && box.C.site.officeDocs, extra));
+    loadPrivate().then(function () {
+      var cards4 = [
+        { title: 'Checklists', href: '#/checklists' },
+        { title: 'W9', href: '#/w9' },
+        { title: 'C.A.R. Legal', href: '#/legal-hotline' },
+        { title: 'Policies and Procedures', href: '#/office-documents/policies' }
+      ];
+      A().page('office', heading('Office Documents') + cards(cards4));
     }).catch(function (e) { fail('office', e); });
   }
   function policiesView() {
@@ -85,7 +90,7 @@
     loadPrivate().then(function () {
       var html = window.HubPolicy ? window.HubPolicy.present(CACHE.policies, CACHE.content) : (CACHE.policies || '');
       html = String(html || '').replace(/href="#\/file\//g, 'href="#/file/').replace(/href="#\/compliance\/office-documents"/g, 'href="#/office-documents"');
-      A().page('office', '<p class="crumb"><a href="#/office-documents">Office Documents</a></p>' + heading('Policies & Procedures') +
+      A().page('office', '<p class="crumb"><a href="#/office-documents">Office Documents</a></p>' + heading('Policies and Procedures') +
         '<div class="card gb policy-doc">' + (html || '<p>Nothing Here</p>') + '</div>');
     }).catch(function (e) { fail('office', e); });
   }
@@ -110,7 +115,7 @@
   function w9View() {
     A().loading('office');
     if (CACHE.files.w9) {
-      return A().page('office', heading('W-9') + '<div class="card gb res-file"><iframe class="res-frame" title="W-9" src="' + A().h(CACHE.files.w9.url) + '"></iframe><p class="policy-actions"><a class="btn" href="' + A().h(CACHE.files.w9.url) + '" target="_blank" rel="noopener">Open W-9</a> <a class="ub" href="' + A().h(CACHE.files.w9.url) + '" download="ENESMA-Realty-W9.pdf">Download PDF</a></p></div>');
+      return A().page('office', '<p class="crumb"><a href="#/office-documents">Office Documents</a></p>' + heading('W9') + '<div class="card gb res-file"><iframe class="res-frame" title="W9" src="' + A().h(CACHE.files.w9.url) + '"></iframe><p class="policy-actions"><a class="btn" href="' + A().h(CACHE.files.w9.url) + '" target="_blank" rel="noopener">Open W9</a> <a class="ub" href="' + A().h(CACHE.files.w9.url) + '" download="ENESMA-Realty-W9.pdf">Download PDF</a></p></div>');
     }
     A().api('hubW9').then(function (d) {
       var bin = atob(d.base64), bytes = new Uint8Array(bin.length), i;
@@ -121,7 +126,6 @@
   }
   function pageForFile() {
     var hs = (location.hash || '').replace(/^#/, '');
-    if (hs.indexOf('/checklists') === 0) return 'checklists';
     return 'office';
   }
 
@@ -137,9 +141,7 @@
       return false;
     },
     pageFor: function (hs) {
-      if (hs === '/checklists') return 'checklists';
-      if (hs === '/legal-hotline') return 'legal';
-      if (hs === '/office-documents' || hs === '/office-documents/policies' || hs === '/office-policies' || hs === '/w9') return 'office';
+      if (hs === '/checklists' || hs === '/legal-hotline' || hs === '/office-documents' || hs === '/office-documents/policies' || hs === '/office-policies' || hs === '/w9') return 'office';
       if (/^\/file\/[A-Za-z0-9._~-]+$/.test(hs)) return pageForFile();
       return '';
     },
