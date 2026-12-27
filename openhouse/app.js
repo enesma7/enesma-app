@@ -86,7 +86,7 @@
       : mode() === 'local'
         ? '<div class="demo"><b>THIS BROWSER ONLY</b> · add the Open House web app URL before visitors use a QR code on their own phones</div>'
         : '';
-    var nav = '<a href="#/" class="' + (active === 'home' || active === 'house' ? 'on' : '') + '">Open Houses</a><a href="#/new" class="' + (active === 'new' ? 'on' : '') + '">New</a>';
+    var nav = '<a href="#/" class="' + (active === 'home' || active === 'house' ? 'on' : '') + '">Open Houses</a><a href="#/new" class="' + (active === 'new' ? 'on' : '') + '">New Open House</a>';
     return banner + '<header id="hdr"><button class="nbtn" id="nbtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><span></span><span></span><span></span></button>' +
       '<a class="brand" href="#/" aria-label="Open House Dashboard Home">' + titleMark('oh-sm', 'oh-on-dark') + '</a>' +
       '<nav class="main" id="mnav" aria-label="Main">' + nav + '</nav><div class="hspace"></div>' +
@@ -126,7 +126,7 @@
       (mode() === 'demo' ? '<div class="ok">Demo preview. Username <b>agent@demo.test</b>, password <b>demo</b>.</div>' : '') +
       '<div class="f"><label for="lu">Username</label><input id="lu" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required></div>' +
       '<div class="f"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>' +
-      '<button class="btn" id="lb" type="submit">Sign in</button><p class="fine"><a href="#" id="lc">First Time or Forgot Password?</a><br>Same sign-in as Transaction Center.</p></form></div>';
+      '<button class="btn" id="lb" type="submit">Sign In</button><p class="fine"><a href="#" id="lc">First Time Or Forgot Password?</a></p></form></div>';
     qs('#lc').onclick = function (e) { e.preventDefault(); codeView(qs('#lu').value.trim()); };
     qs('#lf').onsubmit = function (e) {
       e.preventDefault();
@@ -155,7 +155,7 @@
       '<h2>Enter Your Sign-In Code</h2><p class="sub">We emailed a 6-digit code to <b>' + h(hint) + '</b>.</p>' +
       (msg ? '<div class="err" role="alert">' + h(msg) + '</div>' : '') +
       '<div class="f"><label for="oc">Code</label><input id="oc" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></div>' +
-      '<button class="btn" type="submit">Verify and Sign in</button><p class="fine"><a href="#" id="obk">Back to Sign in</a></p></form></div>';
+      '<button class="btn" type="submit">Verify And Sign In</button><p class="fine"><a href="#" id="obk">Back To Sign In</a></p></form></div>';
     qs('#obk').onclick = function (e) { e.preventDefault(); loginView(); };
     qs('#of').onsubmit = function (e) {
       e.preventDefault();
@@ -171,7 +171,7 @@
       (two
         ? '<input type="hidden" id="ce" value="' + h(email) + '"><div class="f"><label for="cc">Code</label><input id="cc" inputmode="numeric" maxlength="6" required></div><div class="f"><label for="c1">New Password</label><input id="c1" type="password" minlength="10" required></div><div class="f"><label for="c2">Repeat New Password</label><input id="c2" type="password" required></div>'
         : '<div class="f"><label for="ce">Username</label><input id="ce" type="text" autocomplete="username" value="' + h(email || '') + '" required></div>') +
-      '<button class="btn" type="submit">' + (two ? 'Save Password and Sign in' : 'Email Me a Code') + '</button><p class="fine"><a href="#" id="cbk">Back to Sign in</a></p></form></div>';
+      '<button class="btn" type="submit">' + (two ? 'Save Password And Sign In' : 'Email Me A Code') + '</button><p class="fine"><a href="#" id="cbk">Back To Sign In</a></p></form></div>';
     qs('#cbk').onclick = function (e) { e.preventDefault(); loginView(); };
     qs('#cf').onsubmit = function (e) {
       e.preventDefault();
@@ -248,8 +248,8 @@
       return '<a class="hcard gb" href="#/h/' + h(item.id) + '"><div class="pills"><span class="pill ' + (item.status === 'open' ? 'p-ok' : 'p-dark') + '">' + (item.status === 'open' ? 'Open' : 'Closed') + '</span>' +
         '<span class="pill p-pend">' + h(dayWord(item.date)) + '</span></div><h2>' + h(item.address || line) + '</h2><p>' + h([item.city, [item.state, item.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')) + '</p>' +
         '<p class="meta">' + h(window.OHLogic.fmtDay(item.date)) + (timeRange(item) ? '<br>' + timeRange(item) : '') + '</p><p class="count"><b>' + (item.crmCount || 0) + '</b> Guests in CRM</p></a>';
-    }).join('') : '<div class="empty gb"><h2>No Open Houses Yet</h2><p>Start a sign-in sheet with the property address. You can type it, or pick it from your Transaction Center files.</p><a class="btn" href="#/new">New Open House</a></div>';
-    $app.innerHTML = shell('home', '<div class="top"><div><h1>Open Houses</h1><p class="sub">Sign-in sheets for your open houses. Every guest is saved here and sent to your CRM.</p></div><a class="btn" href="#/new">New Open House</a></div>' +
+    }).join('') : '<div class="empty gb"><h2>No Open Houses Yet</h2><a class="btn" href="#/new">New Open House</a></div>';
+    $app.innerHTML = shell('home', '<div class="top"><div><h1>Open Houses</h1></div><a class="btn" href="#/new">New Open House</a></div>' +
       '<div class="stats"><div class="stat gb"><b>' + upcoming + '</b><span>Upcoming</span></div><div class="stat gb"><b>' + ytd + '</b><span>Open Houses YTD</span></div><div class="stat gb"><b>' + crm + '</b><span>In CRM</span></div></div>' +
       '<div class="f searchline"><label for="hq">Search History</label><input id="hq" type="search" placeholder="Address or city" autocomplete="off"></div>' +
       '<div class="houses" id="houses">' + cards + '</div>');

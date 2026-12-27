@@ -436,7 +436,39 @@ function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.age
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150', 'hub_files'] }; };
+var DEMO_PDF = 'JVBERi0xLjEKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDMwMCA0MDBdL1BhcmVudCAyIDAgUj4+CmVuZG9iagp0cmFpbGVyCjw8L1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKMjAKJSVFT0YK';
+A.hubPrivate = function () {
+  return { content: {
+    'site.checklists': [
+      { title: 'Residential Listing', href: '#/file/checklist-listing' },
+      { title: 'Residential Purchase', href: '#/file/checklist-purchase' },
+      { title: 'Lease', href: '#/file/checklist-lease' }
+    ],
+    'site.officeDocs': [
+      { title: 'CDA', href: 'https://app.enesmarealty.com/forms/cda.html', ext: true },
+      { title: 'Invoice', href: 'https://app.enesmarealty.com/forms/invoice.html', ext: true },
+      { title: 'W-9', href: '#/w9' }
+    ],
+    legal: {
+      title: 'Member Legal Services',
+      tel: '(213) 739-8282',
+      brokerTel: '(213) 739-8350',
+      revised: 'Revised 2026',
+      items: [
+        { q: 'Who May Call?', a: '<p>C.A.R. members in good standing.</p>' },
+        { q: 'What Does The Hotline Cover?', a: '<p>California real estate forms and practice questions.</p>' }
+      ]
+    },
+    policies: '<p class="tag">UNDERPROMISE &amp; OVERDELIVER</p><h1>Policies &amp; Procedures</h1><p>ENESMA Realty brokerage manual.</p>',
+    policiesPdfHref: '#/file/policies'
+  } };
+};
+A.hubFile = function (b) {
+  var key = String(b.key || 'document');
+  return { name: key + '.pdf', mime: 'application/pdf', base64: DEMO_PDF };
+};
+A.hubW9 = function () { return { base64: DEMO_PDF }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];

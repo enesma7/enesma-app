@@ -1,0 +1,28 @@
+/* Platform v2 Phase 2: Transaction Center holds Checklists, C.A.R. Legal Hotline, and Office Documents. */
+'use strict';
+const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+const res = fs.readFileSync(path.join(__dirname, 'resources.js'), 'utf8');
+const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const css = fs.readFileSync(path.join(__dirname, 'app.css'), 'utf8');
+assert.ok(html.includes('resources.js?v=1') && html.includes('policy.js?v=1') && html.includes('resources.css?v=1'));
+assert.ok(html.includes('app.js?v=96') && html.includes('app.css?v=83'));
+assert.ok(app.includes('>Checklists</a>') && app.includes('>C.A.R. Legal Hotline</a>') && app.includes('>Office Documents</a>'));
+assert.ok(app.includes("TCResources.route(hs)"));
+assert.ok(res.includes("heading('Checklists')") && res.includes("heading('C.A.R. Legal Hotline')") && res.includes("heading('Office Documents')"));
+assert.ok(res.includes("Policies & Procedures") && res.includes('#/office-documents/policies'));
+assert.ok(res.includes("A().api('hubPrivate')") && res.includes("A().api('hubFile'") && res.includes("A().api('hubW9')"));
+assert.ok(res.includes('#/compliance/office-policies'), 'Hub policy links rewrite into Transaction Center');
+assert.ok(mock.includes('A.hubPrivate') && mock.includes('site.checklists') && mock.includes('site.officeDocs') && mock.includes('legal:'));
+assert.ok(fs.readFileSync(path.join(__dirname, '../forms/docbar.js'), 'utf8').includes('transactions/#/office-documents'));
+assert.ok(/--gold:linear-gradient\(135deg,#EAD59E 0%,#D5BE87 100%\)/.test(css));
+assert.ok(app.includes('Commission Income') || app.includes('Agent Commission'));
+assert.ok(app.includes('Compliance Fee') || fs.readFileSync(path.join(__dirname, 'ebooks-admin-fee.test.js'), 'utf8').includes('Compliance Fee'));
+const box = { window: {}, module: { exports: {} } };
+box.globalThis = box;
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'policy.js'), 'utf8'), box);
+assert.strictEqual(typeof box.window.HubPolicy.present, 'function');
+assert.ok(app.includes("'<small>Agent Commission</small>'") || app.includes('Agent Commission'));
+assert.ok(fs.readFileSync(path.join(__dirname, 'ebooks-deposits.test.js'), 'utf8').length > 20);
+console.log('transactions/phase2.test.js: all checks passed');

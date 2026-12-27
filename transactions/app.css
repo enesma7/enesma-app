@@ -1,7 +1,7 @@
 /* ENESMA REALTY · Transaction Center — styles (based on the approved compliance mockup look) */
 @font-face{font-family:'Inter';src:url(assets/Inter.woff2) format('woff2'),url(assets/Inter.ttf) format('truetype');font-weight:100 900;font-display:swap}
 @font-face{font-family:'Michroma';src:url(assets/Michroma.woff2) format('woff2'),url(assets/Michroma.ttf) format('truetype');font-weight:400;font-display:swap}
-:root{--k:#000007;--w:#FBFBFB;--black:#000007;--white:#FBFBFB;--gold-a:#EAD59E;--gold-b:#D5BE87;--gold:linear-gradient(135deg,#EAD59E,#D5BE87);--red-a:#EF0207;--red-b:#9A0007;--red:linear-gradient(135deg,#EF0207,#9A0007);--line:rgba(0,0,7,.12);--soft:rgba(0,0,7,.6);--max:1120px;--radius:8px;--nav-h:64px;--gap:22px;--section-pad:64px}
+:root{--k:#000007;--w:#FBFBFB;--black:#000007;--white:#FBFBFB;--gold-a:#EAD59E;--gold-b:#D5BE87;--gold:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);--red-a:#EF0207;--red-b:#9A0007;--red:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);--line:rgba(0,0,7,.12);--soft:rgba(0,0,7,.6);--max:1120px;--radius:8px;--nav-h:64px;--gap:22px;--section-pad:64px}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--w);color:var(--k);font-family:Inter,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45;padding-bottom:env(safe-area-inset-bottom)}
 a{color:inherit}button,input,select,textarea{font:inherit;color:var(--k)}
@@ -53,8 +53,8 @@ main{max-width:var(--max,1120px);margin:0 auto;padding:28px max(28px,env(safe-ar
 html,body{overflow-x:hidden}
 h1{font-size:28px;margin:0 0 4px;letter-spacing:-.01em}h2{font-size:20px;margin:28px 0 12px}.sub{color:var(--soft);margin:0 0 22px;font-size:14px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:6px}
-.btn{border:0;padding:11px 20px;border-radius:8px;font-weight:700;cursor:pointer;color:var(--k);background:var(--gold);font-size:14px;text-decoration:none;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
-.btn.red{background:var(--red);color:var(--w)}.btn:disabled{opacity:.5;cursor:default}
+.btn{border:0;padding:11px 20px;border-radius:8px;font-weight:700;cursor:pointer;color:var(--k);background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);font-size:14px;text-decoration:none;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn.red{background:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);color:var(--w)}.btn:disabled{opacity:.5;cursor:default}
 .btn.sm{padding:7px 12px;font-size:13px}
 .ub{color:var(--k);border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;font-size:13px;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
 .ub.red{background:linear-gradient(var(--w),var(--w)) padding-box,var(--red) border-box}

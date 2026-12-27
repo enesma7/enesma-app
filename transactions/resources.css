@@ -1,0 +1,16 @@
+.rule{display:block;width:40px;height:3px;background:var(--gold);border-radius:2px;margin:0 0 12px}
+.res-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;margin:8px 0 24px}
+.res-card{display:flex;flex-direction:column;gap:10px;min-height:120px;padding:20px;text-decoration:none;color:inherit}
+.res-card b{font-size:18px;line-height:1.25}
+.hotline-card .kicker{margin:0 0 8px;font-weight:700}
+.hotline-card .tel{display:inline-block;font-size:28px;font-weight:700;text-decoration:none;background:var(--gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+.res-qa{margin:0 0 14px}
+.res-qa h2{margin:0 0 8px;font-size:18px}
+.policy-doc{padding:24px}
+.policy-doc h1,.policy-doc h2,.policy-doc h3{margin:18px 0 8px}
+.policy-actions{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0 0}
+.res-file{padding:16px}
+.res-frame{width:100%;min-height:70vh;border:0;border-radius:8px;background:var(--w)}
+.crumb{margin:0 0 10px}
+.crumb a{font-weight:600;text-decoration:none}
+nav.main a.restab{margin-left:4px}

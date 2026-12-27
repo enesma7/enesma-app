@@ -15,7 +15,7 @@ assert(rec.includes("['agent', 'Agent'], ['team', 'Team'], ['tc', 'TC'], ['admin
 assert(rec.includes('shownName(a).localeCompare(shownName(b)'), 'alphabetical within the selected role');
 assert(rec.includes("'aria-expanded': 'false'") && rec.includes('arec-chev'), 'rows start collapsed');
 assert(rec.includes("(shownName(g) + ' ' + (g.email || '')).toLowerCase()"), 'search matches name and email inside the role');
-assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=34'), 'sign open cache bust');
+assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=35'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');
@@ -70,7 +70,7 @@ assert(tc.includes("fail_(f.agentSignedAt ? 'The agent already signed.") && es.i
 assert(es.includes("if (obPacketSigned_(e) && !opt.force) return { kept: true") && es.includes("audit_('ob_packet_deleted'"), 'only unsigned packets are deleted; one audit line');
 assert(/ACTIONS\.obCanceledCount = function \(\) \{\s*var rows = all_\('Envelopes'\)/.test(es) && !/obCanceledCount[\s\S]{0,600}(deleteRow|setTrashed)/.test(es), 'count is read-only');
 // Connect your accounts: optional, links only, after the signature
-assert(js.includes("'https://agent.enesmarealty.com/#/connections'") && js.includes('Connect now') && js.includes('Skip for now'), 'connect step');
+assert(js.includes("'https://agent.enesmarealty.com/?open=connections'") && js.includes('Connect now') && js.includes('Skip for now'), 'connect step');
 const cs = js.slice(js.indexOf('function connectStep()'), js.indexOf('function connectStep()') + 2000);
 assert(!/A\.api\(|ob\(/.test(cs), 'connect step makes no API calls (cannot affect the packet)');
 // Invite email: black logo, gradients, no office address

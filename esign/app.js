@@ -185,14 +185,12 @@
     $nav.classList.toggle('hidden', !inApp); $user.classList.toggle('hidden', !inApp); $new.classList.toggle('hidden', !inApp);
     document.body.classList.toggle('signing', S.route === 'sign');
     if (inApp) $user.textContent = initials(S.user.name) || '?';
-    var onb = $nav.querySelector('a[data-r="onboarding"]');
-    if (onb) onb.hidden = !isAdmin();
     Array.prototype.forEach.call($nav.querySelectorAll('a'), function (a) { a.classList.toggle('on', a.dataset.r === S.section); });
   }
   $user.addEventListener('click', function (e) {
     e.stopPropagation(); var old = document.querySelector('.menu'); if (old) return old.remove();
     var m = h('div', { class: 'menu' }, h('div', { class: 'me' }, h('b', null, S.user.name), S.user.email, h('div', null, h('span', { class: 'pill' + (isAdmin() ? ' dark' : '') }, isAdmin() ? 'Admin' : 'Agent'))),
-      h('button', { type: 'button', onclick: function () { m.remove(); go('#/profile'); } }, 'Profile & Email' + (S.gmail && !S.gmail.connected ? ' · not connected' : '')),
+      h('button', { type: 'button', onclick: function () { m.remove(); go('#/profile'); } }, 'Profile & Email Connector' + (S.gmail && !S.gmail.connected ? ' · Not Connected' : '')),
       h('button', { type: 'button', onclick: function () { m.remove(); api('logout').catch(function () { }); setSession(null); go('#/login'); } }, 'Sign Out'));
     document.body.appendChild(m); setTimeout(function () { document.addEventListener('click', function z(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', z); } }); });
   });
@@ -222,11 +220,11 @@
       if (!S.token && intakePdfWaiting()) S.afterLogin = '#/new';
       S.section = ''; S.route = 'login'; chrome(); if (S.token && r.name === 'login') return go('#/'); return ROUTES.login(r);
     }
-    if ((r.name === 'onboarding' || r.name === 'records') && !isAdmin()) { S.section = 'envelopes'; chrome(); return go('#/'); }
+    if (r.name === 'onboarding' || r.name === 'records') { S.section = 'envelopes'; chrome(); return go('#/'); }
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
     if (r.name === 'new' && S.gmail && !S.gmail.connected) { S.section = 'envelopes'; S.afterConnect = location.hash; chrome(); return ROUTES.connect({ q: { blocked: '1' } }); }
     var fn = ROUTES[r.name || 'envelopes'] || ROUTES.envelopes;
-    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', onboarding: 'onboarding', records: 'onboarding', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
+    S.section = { '': 'envelopes', envelopes: 'envelopes', envelope: 'envelopes', 'new': 'envelopes', templates: 'templates', template: 'templates', intake: 'envelopes', documents: 'documents' }[r.name] || 'envelopes';
     chrome(); fn(r);
   }
   function loading(msg) { clear($app).appendChild(h('div', { class: 'loading' }, msg || 'Loading…')); }
@@ -288,36 +286,43 @@
       }).catch(function (err) { busy(btn, false); msg.appendChild(errBox(err.message)); });
     } }, h('div', { class: 'f' }, h('label', { for: 'em' }, 'Email'), em), h('div', { class: 'f' }, h('label', { for: 'pw' }, 'Password'), pw), msg, btn);
     $app.appendChild(h('div', { class: 'auth' }, h('div', { class: 'card' }, h('img', { class: 'logo', src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign' }),
-      h('p', { class: 'sub' }, 'Sign in with your Transaction Center email and password. For ENESMA agents and admins.'), form,
-      h('p', { class: 'hint', style: { textAlign: 'center', marginTop: '16px' } }, 'Forgot your password? Reset it in the Transaction Center.'))));
+      form,
+      h('p', { class: 'hint', style: { textAlign: 'center', marginTop: '16px' } }, 'Forgot Your Password?')));
     setTimeout(function () { em.focus(); }, 30);
   };
 
   function refreshMe() { return api('me').then(function (d) { S.user = d.user; S.testMode = !!d.testMode; S.gmail = d.gmail || { connected: true, legacy: true }; try { localStorage.setItem('es_user', JSON.stringify(d.user)); } catch (e) { } chrome(); }); }
 
-  /* ---------- Google email connection: managed in the Agent Hub (My Profile → Connections). Read-only here. ---------- */
+  /* ---------- Email Connector: managed in the Agent Hub (My Profile → Connections). Read-only here. ---------- */
   var HUB_CONN = 'https://agent.enesmarealty.com/?open=connections';
   function lockSvg() {
     var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'cn-lock-ico'); s.setAttribute('aria-hidden', 'true');
     var p = document.createElementNS(NS, 'path'); p.setAttribute('d', 'M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3'); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.8'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); s.appendChild(p); return s;
   }
-  function lockNote() { return h('a', { class: 'cn-lock', href: HUB_CONN, target: '_blank', rel: 'noopener' }, lockSvg(), 'Managed in Agent Hub, then Connections'); }
+  function lockNote() { return h('a', { class: 'cn-lock', href: HUB_CONN, target: '_blank', rel: 'noopener' }, lockSvg(), 'Open Connections'); }
+  function emailProviderLabel(g) {
+    var p = String((g && g.provider) || '').toLowerCase();
+    if (p === 'google' || p === 'gmail') return 'Gmail';
+    if (p === 'yahoo') return 'Yahoo';
+    if (p === 'icloud') return 'iCloud';
+    if (p === 'outlook' || p === 'hotmail' || p === 'msn') return 'Outlook';
+    return '';
+  }
   function gmailStatusLine() {
-    var g = S.gmail || {};
-    return g.connected ? h('div', { class: 'ok', id: 'gstatus' }, h('b', null, 'Connected'), ' · sending as ' + g.email + (g.connectedAt ? ' · since ' + fmtDate(g.connectedAt) : ''))
-      : h('div', { class: 'err', id: 'gstatus' }, h('b', null, g.error ? 'Needs reconnecting' : 'Not connected'), g.error ? ' · ' + g.error : '');
+    var g = S.gmail || {}, label = emailProviderLabel(g);
+    return g.connected ? h('div', { class: 'ok', id: 'gstatus' }, h('b', null, 'Connected'), g.email ? ' · ' + g.email : '', label ? ' · ' + label : '')
+      : h('div', { class: 'err', id: 'gstatus' }, h('b', null, g.error ? 'Needs Reconnecting' : 'Not Connected'));
   }
-  function gmailCard(blocked) {
-    var g = S.gmail || {};
-    return h('div', { class: 'card connect cn-locked' }, h('span', { class: 'rule' }), h('h1', null, blocked ? 'Connect Your Email to Send' : 'Your Google Email'),
-      gmailStatusLine(), g.error ? errBox('Your connection stopped working: ' + g.error) : null,
-      h('p', null, lockNote()), h('p', { class: 'hint', style: { marginTop: '12px' } }, h('a', { href: '#/' }, 'Back to envelopes')));
+  function gmailCard() {
+    return h('div', { class: 'card connect cn-locked' }, h('span', { class: 'rule' }), h('h1', null, 'Email Connector'),
+      gmailStatusLine(),
+      h('p', null, lockNote()), h('p', { class: 'hint', style: { marginTop: '12px' } }, h('a', { href: '#/' }, 'Back To Envelopes')));
   }
-  ROUTES.connect = function (r) { add($app, [h('div', { class: 'auth' }, gmailCard(r && r.q && r.q.blocked))]); };
+  ROUTES.connect = function () { add($app, [h('div', { class: 'auth' }, gmailCard())]); };
   ROUTES.profile = function () {
     add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Profile'))),
       h('div', { class: 'card cn-locked', style: { maxWidth: '640px' } }, h('h2', null, S.user.name), h('p', { class: 'hint' }, S.user.email + ' · ' + (isAdmin() ? 'Admin' : 'Agent')),
-        h('h2', { style: { marginTop: '18px' } }, 'Sending Email'), gmailStatusLine(),
+        h('h2', { style: { marginTop: '18px' } }, 'Email Connector'), gmailStatusLine(),
         h('p', null, lockNote()))]);
   };
   function fmtDate(iso) { try { return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return iso; } }
@@ -768,17 +773,17 @@
           h('div', { class: 'acts' }, h('a', { class: 'btn sm red', href: '#/new?t=' + encodeURIComponent(t.id) }, 'Use'), t.canEdit ? h('a', { class: 'btn sm ghost', href: '#/template/' + encodeURIComponent(t.id) }, 'Edit') : null,
             t.canEdit ? h('button', { class: 'btn sm plain', type: 'button', onclick: function () { confirmBox('Delete Template?', '“' + t.name + '” will no longer be available. Envelopes already sent are not affected.', 'Delete', true).then(function (ok) { if (ok) api('deleteTemplate', { id: t.id }).then(function () { toast('Template deleted'); ROUTES.templates(); }).catch(function (e) { toast(e.message); }); }); } }, 'Delete') : null));
       }
-      var onb = ts.filter(function (t) { return t.category === 'onboarding'; }), gen = ts.filter(function (t) { return t.category !== 'onboarding'; });
+      var gen = ts.filter(function (t) { return t.category !== 'onboarding'; });
       var bits = [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Templates')),
-        h('div', { class: 'toolbar', style: { margin: 0 } }, isAdmin() ? h('a', { class: 'btn ghost', href: '#/template/new?cat=onboarding' }, 'New Onboarding Template') : null, h('a', { class: 'btn red', href: '#/template/new' }, 'New Template'))),
-        h('h2', null, 'General'), gen.length ? h('div', { class: 'cards' }, gen.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Templates Yet')))];
-      if (isAdmin()) bits.push(h('h2', { style: { marginTop: '28px' } }, 'Onboarding'), onb.length ? h('div', { class: 'cards' }, onb.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Onboarding Templates Yet'))));
+        h('div', { class: 'toolbar', style: { margin: 0 } }, h('a', { class: 'btn red', href: '#/template/new' }, 'New Template'))),
+        gen.length ? h('div', { class: 'cards' }, gen.map(card)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', null, 'No Templates Yet')))];
       add($app, bits);
     }).catch(function (e) { fatal(e, ROUTES.templates); });
   };
 
   /* ---------- onboarding: see onboarding.js (window.ES_ONB) ---------- */
-  ROUTES.onboarding = function () { fatal(new Error('Onboarding did not load. Refresh the page.')); };
+  ROUTES.onboarding = function () { go('#/'); };
+  ROUTES.records = function () { go('#/'); };
 
   /* ---------- documents ---------- */
   ROUTES.documents = function () {

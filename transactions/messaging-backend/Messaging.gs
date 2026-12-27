@@ -169,6 +169,8 @@ function msgProviders_() {
     yahoo: { label: 'Yahoo', host: 'smtp.mail.yahoo.com', port: 465, secure: 'tls' },
     icloud: { label: 'iCloud', host: 'smtp.mail.me.com', port: 587, secure: 'starttls' },
     outlook: { label: 'Outlook', host: 'smtp-mail.outlook.com', port: 587, secure: 'starttls' },
+    hotmail: { label: 'Hotmail', host: 'smtp-mail.outlook.com', port: 587, secure: 'starttls' },
+    msn: { label: 'MSN', host: 'smtp-mail.outlook.com', port: 587, secure: 'starttls' },
     other: { label: 'Other', host: '', port: 465, secure: 'tls' }
   };
 }
@@ -764,6 +766,7 @@ function msgRelaySend_(conn, password, mail) {
   var cfg = conn.config || {}, port = Number(cfg.port) === 587 ? 587 : 465;
   var body = { ts: String(Date.now()), host: cfg.host || '', port: String(port), secure: port === 587 ? 'starttls' : 'tls', username: conn.sender, from: mail.from, fromName: mail.fromName || msgUserName_(conn.userId), to: mail.to, subject: mail.subject || '', text: mail.text || '', password: password };
   if (mail.html && props_().getProperty('MSG_RELAY_HTML') === '1') body.html = String(mail.html);
+  if (mail.attachments && mail.attachments.length) body.attachments = mail.attachments;
   var cc = msgCcList_(mail.cc, mail.to);   // optional: one email, To + Cc (needs relay 1.1.0)
   if (cc.length) body.cc = cc.join(',');
   if (!password) fail_('Your saved mailbox password could not be read. Tap Reconnect on the Mailbox card and paste the app password again.', 'SETUP');

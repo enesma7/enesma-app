@@ -23,4 +23,7 @@ assert.ok(mixed.indexOf('multipart/alternative') > 0 && mixed.indexOf('text/html
 assert.ok(mixed.indexOf(Buffer.from('<p>Hello</p>').toString('base64')) > 0);
 assert.ok(mixed.split('\r\n').every(function (l) { return l.length <= 998; }));
 assert.ok(mixed.trim().endsWith('.'));
+const attached = smtpData({ from: 'a@b.co', to: 'c@d.co', subject: 'Hi', text: 'Hello', html: '<p>Hello</p>', attachments: [{ name: 'packet.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] });
+assert.ok(attached.indexOf('multipart/mixed') > 0 && attached.indexOf('packet.pdf') > 0);
+assert.ok(canon({ ts: '1', text: 'a', html: '<b>a</b>', attachments: [{ name: 'a.pdf', base64: 'QQ==' }] }).indexOf('a.pdf') > 0);
 console.log('relay protocol ok');
