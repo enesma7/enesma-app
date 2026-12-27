@@ -207,6 +207,25 @@ function setCookie(n, v, maxAge) {
 function clearCookie(n) {
   document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
 }
+var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+function getDeviceToken() {
+  var tok = getCookie('enesma_dt') || '';
+  if (tok) return tok;
+  try { tok = localStorage.getItem('enesma_dt') || ''; } catch (e) { tok = ''; }
+  if (tok) setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+  return tok;
+}
+function saveDeviceToken(tok) {
+  tok = String(tok || '').trim();
+  if (!tok) return;
+  setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+  try { localStorage.setItem('enesma_dt', tok); } catch (e) { }
+}
+function refreshDeviceToken() {
+  var tok = getDeviceToken();
+  if (tok) saveDeviceToken(tok);
+  return tok;
+}
 function storeToken(tok) {
   S.token = tok;
   sessionStorage.removeItem('tc_t');
@@ -216,7 +235,8 @@ function storeToken(tok) {
 }
 function finishLogin(d) {
   if (!d || !d.token) throw new Error('Sign-in did not complete. Please try again.');
-  if (d.deviceToken) setCookie('enesma_dt', d.deviceToken, 30 * 24 * 60 * 60);
+  if (d.deviceToken) saveDeviceToken(d.deviceToken);
+  else refreshDeviceToken();
   storeToken(d.token); S.user = d.user; BOOT.set(d.user, S.pingData); render();
 }
 function signOutLocal() { LC.clear(); STALE.off(); storeToken(null); S.user = null; S.crm = null; CRM_UI.agentId = null; S.dash = null; S.txn = null; S.asRole = ''; sessionStorage.removeItem('tc_role'); }
@@ -1571,7 +1591,7 @@ function loginView(msg) {
   qs('#lc').onclick = function (e) { e.preventDefault(); codeView(qs('#lu').value.trim()); };
   qs('#lf').onsubmit = function (e) {
     e.preventDefault(); var b = qs('#lb'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Signing in…';
-    api('login', { email: qs('#lu').value.trim().toLowerCase(), username: qs('#lu').value.trim().toLowerCase(), password: qs('#lp').value, deviceToken: getCookie('enesma_dt') || '' }).then(function (d) {
+    api('login', { email: qs('#lu').value.trim().toLowerCase(), username: qs('#lu').value.trim().toLowerCase(), password: qs('#lp').value, deviceToken: getDeviceToken() || '' }).then(function (d) {
       if (d && d.needsOtp) return otpView(d);
       finishLogin(d);
     }).catch(function (err) { var em = qs('#lu').value; loginView(err.message); qs('#lu').value = em; qs('#lp').focus(); });
@@ -4094,6 +4114,7 @@ if (DEMO) sessionStorage.setItem('tc_demo', '1');
 S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
 if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
 try { localStorage.removeItem('tc_t'); } catch (e) { }
+refreshDeviceToken();
 window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, confirmModal: confirmModal, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, crmScope: crmScope, crmWsBar: crmWsBar, wireCrmWs: wireCrmWs, get DEMO() { return DEMO; } };
 render();
 })();

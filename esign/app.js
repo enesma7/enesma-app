@@ -129,9 +129,29 @@
   function clearCookie(n) {
     document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
   }
+  var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+  function getDeviceToken() {
+    var tok = getCookie('enesma_dt') || '';
+    if (tok) return tok;
+    try { tok = localStorage.getItem('enesma_dt') || ''; } catch (e) { tok = ''; }
+    if (tok) setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+    return tok;
+  }
+  function saveDeviceToken(tok) {
+    tok = String(tok || '').trim();
+    if (!tok) return;
+    setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+    try { localStorage.setItem('enesma_dt', tok); } catch (e) { }
+  }
+  function refreshDeviceToken() {
+    var tok = getDeviceToken();
+    if (tok) saveDeviceToken(tok);
+    return tok;
+  }
   function applyTcTokens(d) {
     if (d && d.tcToken) setCookie('enesma_sso', d.tcToken, 24 * 60 * 60);
-    if (d && d.deviceToken) setCookie('enesma_dt', d.deviceToken, 30 * 24 * 60 * 60);
+    if (d && d.deviceToken) saveDeviceToken(d.deviceToken);
+    else refreshDeviceToken();
   }
   function setSession(token, user) {
     S.token = token || ''; S.user = token ? user : null;
@@ -280,7 +300,7 @@
       e.preventDefault(); clear(msg);
       if (!emailOk(em.value) || !pw.value) return msg.appendChild(errBox('Enter your email and password.'));
       busy(btn, true, 'Signing in…');
-      api('login', { email: em.value.trim(), password: pw.value, deviceToken: getCookie('enesma_dt') || '' }).then(function (d) {
+      api('login', { email: em.value.trim(), password: pw.value, deviceToken: getDeviceToken() || '' }).then(function (d) {
         if (d && d.needsOtp) { S._otpCh = d; pw.value = ''; return render(); }
         pw.value = ''; finishEsignAuth(d);
       }).catch(function (err) { busy(btn, false); msg.appendChild(errBox(err.message)); });
@@ -1239,5 +1259,6 @@
   if (typeof window.ES_REC === 'function') { try { window.ES_REC(window.ESAPP); } catch (e) { console.error(e); } }
   /* ---------- boot ---------- */
   setTimeout(preloadSigFonts, 0);
+  refreshDeviceToken();
   if (!handleOAuthReturn()) { if (!location.hash) history.replaceState(null, '', '#/'); tryHubSso(render); }
 })();

@@ -56,6 +56,25 @@
   function clearCookie(n) {
     document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
   }
+  var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+  function getDeviceToken() {
+    var tok = getCookie('enesma_dt') || '';
+    if (tok) return tok;
+    try { tok = localStorage.getItem('enesma_dt') || ''; } catch (e) { tok = ''; }
+    if (tok) setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+    return tok;
+  }
+  function saveDeviceToken(tok) {
+    tok = String(tok || '').trim();
+    if (!tok) return;
+    setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+    try { localStorage.setItem('enesma_dt', tok); } catch (e) { }
+  }
+  function refreshDeviceToken() {
+    var tok = getDeviceToken();
+    if (tok) saveDeviceToken(tok);
+    return tok;
+  }
   function storeToken(tok) {
     window.OHApi.setToken(tok || '');
     try { sessionStorage.removeItem('oh_t'); } catch (e) { /* ignore */ }
@@ -132,7 +151,7 @@
       e.preventDefault();
       var b = qs('#lb'); b.disabled = true; b.textContent = 'Signing in…';
       var username = qs('#lu').value.trim().toLowerCase();
-      api('login', { email: username, username: username, password: qs('#lp').value, deviceToken: getCookie('enesma_dt') || '' }).then(function (d) {
+      api('login', { email: username, username: username, password: qs('#lp').value, deviceToken: getDeviceToken() || '' }).then(function (d) {
         if (d && d.needsOtp) return otpView(d);
         return finishLogin(d);
       }).catch(function (err) { loginView(err.message); qs('#lu').value = username; qs('#lp').focus(); });
@@ -140,7 +159,8 @@
   }
   function finishLogin(d) {
     if (!d || !d.token) throw new Error('Sign-in did not complete. Please try again.');
-    if (d.deviceToken) setCookie('enesma_dt', d.deviceToken, 30 * 24 * 60 * 60);
+    if (d.deviceToken) saveDeviceToken(d.deviceToken);
+    else refreshDeviceToken();
     storeToken(d.token);
     S.user = d.user;
     return afterSession().then(render);
@@ -484,8 +504,10 @@
     hold.addEventListener('submit', function (e) {
       e.preventDefault();
       var username = (S.user.username || S.user.email || '').trim().toLowerCase();
-      api('login', { email: username, username: username, password: qs('#kp', hold).value, deviceToken: getCookie('enesma_dt') || '' }).then(function (d) {
+      api('login', { email: username, username: username, password: qs('#kp', hold).value, deviceToken: getDeviceToken() || '' }).then(function (d) {
         if (d && d.needsOtp) { qs('#ke', hold).innerHTML = '<div class="err">A sign-in code was emailed. Finish that on the sign-in page. This iPad will stay on the sheet.</div>'; return; }
+        if (d && d.deviceToken) saveDeviceToken(d.deviceToken);
+        else refreshDeviceToken();
         if (d && d.token) storeToken(d.token);
         if (d && d.user) S.user = d.user;
         return afterSession().then(function () {
@@ -590,5 +612,6 @@
   try { bootTok = sessionStorage.getItem('oh_t') || ''; } catch (e2) { bootTok = ''; }
   if (!bootTok) bootTok = getCookie('enesma_sso') || '';
   if (bootTok) storeToken(bootTok);
+  refreshDeviceToken();
   render();
 })();

@@ -16,6 +16,25 @@
   function clearCookie(n) {
     document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
   }
+  var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+  function getDeviceToken() {
+    var tok = getCookie('enesma_dt') || '';
+    if (tok) return tok;
+    try { tok = localStorage.getItem('enesma_dt') || ''; } catch (e) { tok = ''; }
+    if (tok) setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+    return tok;
+  }
+  function saveDeviceToken(tok) {
+    tok = String(tok || '').trim();
+    if (!tok) return;
+    setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+    try { localStorage.setItem('enesma_dt', tok); } catch (e) { }
+  }
+  function refreshDeviceToken() {
+    var tok = getDeviceToken();
+    if (tok) saveDeviceToken(tok);
+    return tok;
+  }
   function storeToken(tok) {
     S.token = tok || '';
     try { sessionStorage.removeItem('hub_t'); } catch (e) { }
@@ -28,7 +47,8 @@
   }
   function finishLogin(d) {
     if (!d || !d.token) throw new Error('Sign-in did not complete. Please try again.');
-    if (d.deviceToken) setCookie('enesma_dt', d.deviceToken, 30 * 24 * 60 * 60);
+    if (d.deviceToken) saveDeviceToken(d.deviceToken);
+    else refreshDeviceToken();
     storeToken(d.token);
     S.user = d.user;
     return d;
@@ -59,6 +79,7 @@
     try { tok = sessionStorage.getItem('hub_t') || ''; } catch (e) { }
     if (!tok) tok = getCookie('enesma_sso') || '';
     if (tok) storeToken(tok);
+    refreshDeviceToken();
     return tok;
   }
 
@@ -68,6 +89,9 @@
     getCookie: getCookie,
     setCookie: setCookie,
     clearCookie: clearCookie,
+    getDeviceToken: getDeviceToken,
+    saveDeviceToken: saveDeviceToken,
+    refreshDeviceToken: refreshDeviceToken,
     storeToken: storeToken,
     finishLogin: finishLogin,
     signOut: signOut,
