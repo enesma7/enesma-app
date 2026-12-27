@@ -7,7 +7,7 @@
   function qs(s, r) { return A().qs(s, r); }
   function qsa(s, r) { return A().qsa(s, r); }
 
-  var state = { boot: null, view: 'list', listings: [], map: null, edit: null, clientId: '', tab: 'active', agentId: '', q: '', status: '', channel: '' };
+  var state = { boot: null, view: 'list', listings: [], map: null, edit: null, clientId: '', tab: 'active', agentId: '', q: '', status: '', channel: '', hot: '' };
 
   function leafletReady() {
     if (window.L) return Promise.resolve(window.L);
@@ -234,7 +234,8 @@
       '<div class="la-kpi heart"><span>Hearted Homes</span><b>' + h(stats.heartedHomes || 0) + '</b></div>' +
       '</div>';
   }
-  function filtersOn() { return !!(String(state.q || '').trim() || state.status || state.channel); }
+  function filtersOn() { return !!(String(state.q || '').trim() || state.status || state.channel || state.hot); }
+  function hotMark(a) { return a && a.hot ? ' <span class="la-hot" title="' + h(a.hotTip || 'Hot Buyer') + '" aria-label="' + h(a.hotTip || 'Hot Buyer') + '">🔥</span>' : ''; }
   function hayMatch(parts) {
     var q = String(state.q || '').trim().toLowerCase();
     if (!q) return true;
@@ -268,6 +269,7 @@
       '<div class="f la-search"><label for="laQ">Search</label><input type="search" id="laQ" value="' + h(state.q) + '" autocomplete="off"></div>' +
       '<div class="f"><label for="laSt">Status</label><select id="laSt">' + opt('', 'All Statuses', state.status) + opt('active', 'Active', state.status) + opt('paused', 'Paused', state.status) + '</select></div>' +
       '<div class="f"><label for="laCh">Channel</label><select id="laCh">' + opt('', 'All Channels', state.channel) + opt('email', 'Email', state.channel) + opt('text', 'Text', state.channel) + opt('both', 'Email & Text', state.channel) + '</select></div>' +
+      '<div class="f"><label for="laHot">Hot Buyers</label><select id="laHot">' + opt('', 'All', state.hot) + opt('hot', 'Hot Buyers', state.hot) + '</select></div>' +
       (filtersOn() ? '<button type="button" class="ub" id="laClear">Clear</button>' : '') +
       '</div>';
   }
@@ -322,8 +324,8 @@
   }
   function paintList(d, clientId) {
     var rows = (d.alerts || []).filter(function (a) {
-      return statusOk(a.active) && channelOk(a.emailOn, a.smsOn) && hayMatch(alertHay(a, d));
-    });
+      return statusOk(a.active) && channelOk(a.emailOn, a.smsOn) && hayMatch(alertHay(a, d)) && (state.hot !== 'hot' || a.hot);
+    }).sort(function (a, b) { if (!!b.hot !== !!a.hot) return a.hot ? -1 : 1; return String(a.clientName || '').localeCompare(String(b.clientName || '')); });
     var sends = (d.sends || []).filter(function (s) {
       var alert = alertById(d.alerts, s.alertId) || {};
       return statusOk(alert.id ? alert.active : true) && channelOk(alert.emailOn, alert.smsOn, s.channel) && hayMatch([s.buyerName, (s.listingIds || []).join(' '), L().normFilters(alert.filters).area]);
@@ -340,7 +342,7 @@
     var activeHtml = '<div class="card gb" id="laActive"><h2>Active Alerts</h2>' + (rows.length ? '<div class="la-table">' + rows.map(function (a) {
         var pills = (a.emailOn ? '<span class="pill p-pend">Email</span>' : '') + (a.smsOn ? '<span class="pill p-pend">Text</span>' : '');
         var hearts = favsFor(d, a).length;
-        return '<div class="la-alert"><a class="la-buyer" href="#/crm/listing-alerts/a/' + h(a.id) + '">' + h(a.clientName || 'Buyer') + '</a>' +
+        return '<div class="la-alert"><a class="la-buyer" href="#/crm/listing-alerts/a/' + h(a.id) + '">' + h(a.clientName || 'Buyer') + hotMark(a) + '</a>' +
           '<div class="la-chans">' + pills + '</div>' +
           '<button type="button" class="la-ico" data-hist="' + h(a.id) + '" aria-label="Send History" title="Send History">' + histIcon() + '</button>' +
           '<button type="button" class="la-ico la-heartbtn' + (hearts ? ' on' : '') + '" data-heart="' + h(a.id) + '" aria-label="Hearted Properties" title="Hearted Properties">' + heartIcon(!!hearts) + '<span>' + h(hearts) + '</span></button>' +
@@ -375,7 +377,8 @@
       };
       var st = qs('#laSt'); if (st) st.onchange = function () { state.status = this.value; paintList(d, clientId); };
       var ch = qs('#laCh'); if (ch) ch.onchange = function () { state.channel = this.value; paintList(d, clientId); };
-      var clr = qs('#laClear'); if (clr) clr.onclick = function () { state.q = ''; state.status = ''; state.channel = ''; paintList(d, clientId); };
+      var hot = qs('#laHot'); if (hot) hot.onchange = function () { state.hot = this.value; paintList(d, clientId); };
+      var clr = qs('#laClear'); if (clr) clr.onclick = function () { state.q = ''; state.status = ''; state.channel = ''; state.hot = ''; paintList(d, clientId); };
       qsa('[data-hist]').forEach(function (b) {
         b.onclick = function () { openHistoryModal(d, b.getAttribute('data-hist')); };
       });

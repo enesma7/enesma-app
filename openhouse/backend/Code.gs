@@ -307,7 +307,7 @@ function crmPlan_(guest, house, boot) {
   if (match) {
     var merged = tagList_(match.tags);
     tags.forEach(function (t) { if (!merged.some(function (x) { return String(x).toLowerCase() === t.toLowerCase(); })) merged.push(t); });
-    return { matchId: match.id, note: note, client: { firstName: match.firstName || guest.firstName, lastName: match.lastName || guest.lastName, phone: match.phone || guest.phone, email: match.email || guest.email || '', address: match.address || addressLine_(house), type: match.type, status: match.status || 'New Lead', source: match.source || 'Open House', tags: merged.join(', '), groups: match.groups || [], txnIds: match.txnIds || [] } };
+    return { matchId: match.id, note: note, client: { firstName: match.firstName || guest.firstName, lastName: match.lastName || guest.lastName, phone: match.phone || guest.phone, email: match.email || guest.email || '', address: match.address || addressLine_(house), type: match.type, status: match.status || 'New Lead', source: 'Open House', tags: merged.join(', '), groups: match.groups || [], txnIds: match.txnIds || [] } };
   }
   return { matchId: '', note: note, client: { firstName: guest.firstName, lastName: guest.lastName, phone: guest.phone, email: guest.email || '', address: addressLine_(house), type: pickType_(boot && boot.types, guest.intent), status: 'New Lead', source: 'Open House', tags: tags.join(', '), groups: [], txnIds: [], note: note } };
 }

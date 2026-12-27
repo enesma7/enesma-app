@@ -149,7 +149,13 @@
       var notes = notices().filter(function (n) { return n.agentId === ownerId; });
       var history = sends().filter(function (s) { return s.ownerId === ownerId && (!b || !b.clientId || s.clientId === b.clientId); }).slice().sort(function (a, c) { return String(c.sentAt).localeCompare(String(a.sentAt)); });
       var agents = (deps.users ? deps.users() : []).filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; });
-      return { alerts: list.map(pub), buyers: buyers(u), connectors: connectors(u), agent: agentOf(u), favorites: favs, notices: notes, unread: notes.filter(function (n) { return !n.read; }).length, sends: history, stats: dashStats(ownerId), agents: agents, me: u.id, admin: deps.isAdmin(u), agentId: ownerId };
+      var pubs = list.map(function (row) {
+        var out = pub(row);
+        var sig = L.hotBuyerSignal(row.clientId, favs, history, new Date());
+        out.hot = sig.hot; out.hotHearts = sig.hearts; out.hotClicks = sig.clicks; out.hotTip = sig.tip;
+        return out;
+      });
+      return { alerts: pubs, buyers: buyers(u), connectors: connectors(u), agent: agentOf(u), favorites: favs, notices: notes, unread: notes.filter(function (n) { return !n.read; }).length, sends: history, stats: dashStats(ownerId), agents: agents, me: u.id, admin: deps.isAdmin(u), agentId: ownerId };
     }
     function saveListingAlert(b, u) {
       var src = (b && b.alert) || b || {};

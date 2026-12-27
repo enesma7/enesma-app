@@ -50,6 +50,7 @@
 .la-send{display:grid;grid-template-columns:minmax(0,1.2fr) auto minmax(0,1.1fr) minmax(0,1.3fr);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .la-alert{display:grid;grid-template-columns:minmax(0,1fr) 130px 42px 62px 84px 84px 64px 74px;gap:8px;align-items:center;min-height:48px;padding:10px 0;border-bottom:1px solid var(--line)}
 .la-buyer{font-weight:700;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;justify-self:stretch;text-align:left}
+.la-hot,.crm-hot{display:inline-block;margin-left:4px;font-size:14px;line-height:1;vertical-align:middle}
 .la-chans{display:flex;gap:6px;align-items:center;justify-content:flex-start;min-width:0}
 .la-ico{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:100%;min-width:0;min-height:42px;padding:0;border:2px solid transparent;border-radius:8px;background:linear-gradient(#FBFBFB,#FBFBFB) padding-box,linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%) border-box;color:#000007;cursor:pointer;box-sizing:border-box}
 .la-heartbtn{color:#000007}

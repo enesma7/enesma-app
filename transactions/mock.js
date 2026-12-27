@@ -1470,7 +1470,13 @@ A.crmBoot = function (b, u) {
   crmGate(u); crmWsBegin(b, u);
   if (CRM_WS_NOW !== 'personal') b.agentId = u.id;
   var clients = DB.crmClients.filter(function (c) { return crmSee(u, c); }).map(crmClientOut);
-  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [], workspace: CRM_WS_NOW, brokerage: CRM_WS_NOW !== 'personal' };
+  var la = window.TCListingAlertApi ? window.TCListingAlertApi.getListingAlerts({}, u) : { favorites: [], sends: [] };
+  clients.forEach(function (c) {
+    var sig = window.TCListingAlerts ? window.TCListingAlerts.hotBuyerSignal(c.id, la.favorites, la.sends, new Date()) : { hot: false, hearts: 0, clicks: 0, tip: '' };
+    c.hot = sig.hot; c.hotHearts = sig.hearts; c.hotClicks = sig.clicks; c.hotTip = sig.tip;
+  });
+  var sources = window.TCListingAlerts ? window.TCListingAlerts.leadSourceList(clients.map(function (c) { return c.source; })) : ['Website', 'Open House', 'SOLD.com', 'Referral', 'Sphere', 'Social Media', 'Other'];
+  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: sources, agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [], workspace: CRM_WS_NOW, brokerage: CRM_WS_NOW !== 'personal' };
   if (window.TCCampHooks) window.TCCampHooks.decorateBoot(b, u, res);
   return res;
 };
@@ -1479,7 +1485,11 @@ A.crmGetClient = function (b, u) {
   var c = DB.crmClients.filter(function (x) { return x.id === b.id; })[0];
   if (!crmSee(u, c)) Fail('Client not found.', 'NOT_FOUND');
   var notes = DB.crmNotes.filter(function (n) { return n.clientId === c.id && !n.deleted; }).sort(function (a, d) { return String(d.createdAt).localeCompare(String(a.createdAt)); }).map(function (n) { return crmNoteOut(n, u); });
-  return { client: crmClientOut(c), notes: notes, txns: [], reminders: [], lender: null };
+  var out = crmClientOut(c);
+  var la = window.TCListingAlertApi ? window.TCListingAlertApi.getListingAlerts({ clientId: c.id }, u) : { favorites: [], sends: [] };
+  var sig = window.TCListingAlerts ? window.TCListingAlerts.hotBuyerSignal(c.id, la.favorites, la.sends, new Date()) : { hot: false, hearts: 0, clicks: 0, tip: '' };
+  out.hot = sig.hot; out.hotHearts = sig.hearts; out.hotClicks = sig.clicks; out.hotTip = sig.tip;
+  return { client: out, notes: notes, txns: [], reminders: [], lender: null };
 };
 function crmLang(v) {
   if (window.TCCampLogic) return window.TCCampLogic.normLang(v);
@@ -1770,6 +1780,29 @@ if (window.TCListingAlertsServer) {
   A.trackListingAlertClick = function (b) { return window.TCListingAlertApi.trackListingAlertClick(b); };
   A.listingAlertTwilioStatus = function (b) { return window.TCListingAlertApi.listingAlertTwilioStatus(b); };
 }
+function crmCaptureLead(b, u, source) {
+  crmGate(u); crmWsBegin(b, u);
+  var ownerId = (u.role === 'admin' && b.agentId) ? b.agentId : u.id;
+  var email = crmEmail(b.email), phone = crmPhone(b.phone);
+  var match = DB.crmClients.filter(function (c) {
+    if (c.deleted || c.ownerId !== ownerId) return false;
+    return (email && String(c.email || '').toLowerCase() === String(email).toLowerCase()) || (phone && c.phone && crmPhone(c.phone) === phone);
+  })[0];
+  var client = {
+    firstName: String(b.firstName || (match && match.firstName) || '').trim(),
+    lastName: String(b.lastName || (match && match.lastName) || '').trim(),
+    phone: phone || (match && match.phone) || '',
+    email: email || (match && match.email) || '',
+    address: String(b.address || (match && match.address) || '').trim(),
+    type: b.type || (match && match.type) || 'buyer',
+    status: (match && match.status) || 'New Lead',
+    source: source
+  };
+  return A.crmSaveClient({ id: match ? match.id : '', ownerId: ownerId, client: client }, u);
+}
+A.captureWebsiteLead = function (b, u) { return crmCaptureLead(b, u, 'Website'); };
+A.captureSoldLead = function (b, u) { return crmCaptureLead(b, u, 'SOLD.com'); };
+A.captureOpenHouseLead = function (b, u) { return crmCaptureLead(b, u, 'Open House'); };
 var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1, recordListingFavorite: 1, removeListingFavorite: 1, trackListingAlertOpen: 1, trackListingAlertClick: 1, listingAlertTwilioStatus: 1 };
 window.TC_MOCK = {
   call: function (body) {

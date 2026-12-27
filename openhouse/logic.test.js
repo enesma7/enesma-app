@@ -103,7 +103,7 @@ test('CRM plan updates a matching client and creates a buyer when new', function
   const plan = L.crmPlan(guest, house, boot);
   assert.equal(plan.matchId, 'c1');
   assert.equal(plan.client.status, 'Active');
-  assert.equal(plan.client.source, 'Referral');
+  assert.equal(plan.client.source, 'Open House');
   assert.match(plan.client.tags, /VIP/);
   assert.match(plan.client.tags, /Open House/);
   assert.match(plan.client.tags, /Pre-approved/);

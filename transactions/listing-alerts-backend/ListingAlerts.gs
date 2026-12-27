@@ -195,7 +195,68 @@ function laGet_(ctx) {
   var ownerId = laAdmin_(ctx) && b.agentId ? String(b.agentId) : ctx.user.id;
   rows = rows.filter(function (r) { return r.ownerId === ownerId; });
   var sends = laSendRows_().filter(function (s) { return s.ownerId === ownerId && (!b.clientId || s.clientId === b.clientId); }).map(laSendPub_).sort(function (a, c) { return String(c.sentAt).localeCompare(String(a.sentAt)); });
-  return { alerts: rows.map(laPub_), buyers: laBuyers_(ctx), connectors: laConnectors_(ctx.user.id), agent: laAgent_(ctx.user), favorites: laFavsFor_(ctx, b.clientId).filter(function (f) { return f.agentId === ownerId; }), notices: notices, unread: notices.filter(function (n) { return !n.read; }).length, sends: sends, stats: laStats_(ownerId), agents: laAgents_(), me: ctx.user.id, admin: laAdmin_(ctx), agentId: ownerId };
+  var favs = laFavsFor_(ctx, b.clientId).filter(function (f) { return f.agentId === ownerId; });
+  var alerts = rows.map(function (row) {
+    var out = laPub_(row);
+    var sig = laLogic_().hotBuyerSignal(row.clientId, favs, sends, new Date());
+    out.hot = sig.hot; out.hotHearts = sig.hearts; out.hotClicks = sig.clicks; out.hotTip = sig.tip;
+    return out;
+  });
+  return { alerts: alerts, buyers: laBuyers_(ctx), connectors: laConnectors_(ctx.user.id), agent: laAgent_(ctx.user), favorites: favs, notices: notices, unread: notices.filter(function (n) { return !n.read; }).length, sends: sends, stats: laStats_(ownerId), agents: laAgents_(), me: ctx.user.id, admin: laAdmin_(ctx), agentId: ownerId };
+}
+function laNormPhone_(v) { return String(v || '').replace(/\D/g, ''); }
+function laFindClient_(ownerId, email, phone) {
+  var em = String(email || '').trim().toLowerCase();
+  var ph = laNormPhone_(phone);
+  return all_('CRM_Clients').filter(function (c) {
+    if (c.deleted === '1' || c.ownerId !== ownerId) return false;
+    var ce = String(c.email || '').trim().toLowerCase();
+    var cp = laNormPhone_(c.phone);
+    return (em && ce === em) || (ph && cp && cp === ph);
+  })[0] || null;
+}
+function laCaptureLead_(ctx, source) {
+  laReady_();
+  var b = ctx.body || {};
+  var ownerId = String(b.agentId || (ctx.user && ctx.user.id) || '');
+  if (!ownerId) fail_('Choose an agent.');
+  var first = String(b.firstName || '').trim();
+  var last = String(b.lastName || '').trim();
+  if (!first && !last) fail_('Enter a first or last name.');
+  var email = String(b.email || '').trim();
+  var phone = String(b.phone || '').trim();
+  var match = laFindClient_(ownerId, email, phone);
+  var client = {
+    firstName: first || (match && match.firstName) || '',
+    lastName: last || (match && match.lastName) || '',
+    phone: phone || (match && match.phone) || '',
+    email: email || (match && match.email) || '',
+    address: String(b.address || (match && match.address) || '').trim(),
+    type: String(b.type || (match && match.type) || 'buyer'),
+    status: (match && match.status) || 'New Lead',
+    source: source,
+    tags: match ? match.tags : '',
+    groups: match ? match.groups : [],
+    txnIds: match ? match.txnIds : []
+  };
+  if (typeof CRM_ACTIONS === 'undefined' || !CRM_ACTIONS.crmSaveClient) fail_('CRM is not ready.');
+  var saveCtx = { user: ctx.user || { id: ownerId, role: 'agent' }, body: match ? { id: match.id, client: client } : { ownerId: ownerId, client: client } };
+  if (!ctx.user) saveCtx.user = { id: ownerId, role: 'agent', active: true };
+  return CRM_ACTIONS.crmSaveClient(saveCtx);
+}
+function laDecorateBoot_(ctx, res) {
+  if (!res || !res.clients) return res;
+  var ownerId = ctx.user && ctx.user.id;
+  var favs = laFavRows_().filter(function (f) { return !ownerId || f.agentId === ownerId || laAdmin_(ctx); });
+  var sends = laSendRows_().filter(function (s) { return !ownerId || s.ownerId === ownerId || laAdmin_(ctx); }).map(laSendPub_);
+  res.clients = res.clients.map(function (c) {
+    var sig = laLogic_().hotBuyerSignal(c.id, favs, sends, new Date());
+    c.hot = sig.hot; c.hotHearts = sig.hearts; c.hotClicks = sig.clicks; c.hotTip = sig.tip;
+    return c;
+  });
+  var existing = res.clients.map(function (c) { return c.source; });
+  res.sources = laLogic_().leadSourceList((res.sources || []).concat(existing));
+  return res;
 }
 function laSendRows_() { return typeof all_ === 'function' ? all_('CRM_Listing_Alert_Sends') : []; }
 function laSendPub_(row) {
@@ -534,6 +595,28 @@ function laInstall_() {
   laInstall_.done = true;
   if (typeof CRM_ACTIONS !== 'undefined') {
     CRM_ACTIONS.getListingAlerts = function (ctx) { return laGet_(ctx); };
+    CRM_ACTIONS.captureWebsiteLead = function (ctx) { return laCaptureLead_(ctx, 'Website'); };
+    CRM_ACTIONS.captureSoldLead = function (ctx) { return laCaptureLead_(ctx, 'SOLD.com'); };
+    CRM_ACTIONS.captureOpenHouseLead = function (ctx) { return laCaptureLead_(ctx, 'Open House'); };
+    if (CRM_ACTIONS.crmBoot && !CRM_ACTIONS.crmBoot._listingAlertsHot) {
+      var boot = CRM_ACTIONS.crmBoot;
+      CRM_ACTIONS.crmBoot = function (ctx) { return laDecorateBoot_(ctx, boot(ctx)); };
+      CRM_ACTIONS.crmBoot._listingAlertsHot = 1;
+    }
+    if (CRM_ACTIONS.crmGetClient && !CRM_ACTIONS.crmGetClient._listingAlertsHot) {
+      var getc = CRM_ACTIONS.crmGetClient;
+      CRM_ACTIONS.crmGetClient = function (ctx) {
+        var res = getc(ctx);
+        if (res && res.client) {
+          var favs = laFavRows_().filter(function (f) { return f.buyerId === res.client.id; });
+          var sends = laSendRows_().filter(function (s) { return s.clientId === res.client.id; }).map(laSendPub_);
+          var sig = laLogic_().hotBuyerSignal(res.client.id, favs, sends, new Date());
+          res.client.hot = sig.hot; res.client.hotHearts = sig.hearts; res.client.hotClicks = sig.clicks; res.client.hotTip = sig.tip;
+        }
+        return res;
+      };
+      CRM_ACTIONS.crmGetClient._listingAlertsHot = 1;
+    }
     CRM_ACTIONS.saveListingAlert = function (ctx) { return laSave_(ctx); };
     CRM_ACTIONS.deleteListingAlert = function (ctx) { return laDelete_(ctx); };
     CRM_ACTIONS.toggleListingAlert = function (ctx) { return laToggle_(ctx); };
@@ -567,6 +650,9 @@ function laInstall_() {
     ACTIONS.trackListingAlertOpen = function (ctx) { return laTrackOpen_(ctx); };
     ACTIONS.trackListingAlertClick = function (ctx) { return laTrackClick_(ctx); };
     ACTIONS.listingAlertTwilioStatus = function (ctx) { return laTwilioStatus_(ctx); };
+    ACTIONS.captureWebsiteLead = function (ctx) { return laCaptureLead_(ctx, 'Website'); };
+    ACTIONS.captureSoldLead = function (ctx) { return laCaptureLead_(ctx, 'SOLD.com'); };
+    ACTIONS.captureOpenHouseLead = function (ctx) { return laCaptureLead_(ctx, 'Open House'); };
   }
   if (typeof ACTIONS !== 'undefined' && ACTIONS.ping && !ACTIONS.ping._listingAlerts) {
     var ping = ACTIONS.ping;

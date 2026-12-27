@@ -16,14 +16,17 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var ui = fs.readFileSync(__dirname + '/listing-alerts.js', 'utf8');
 var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs', 'utf8');
 
-assert.ok(html.indexOf('listing-alerts.js?v=12') >= 0);
+assert.ok(html.indexOf('listing-alerts.js?v=13') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
-assert.ok(html.indexOf('listing-alerts-logic.js?v=4') >= 0);
-assert.ok(html.indexOf('listing-alerts.css?v=10') >= 0);
+assert.ok(html.indexOf('listing-alerts-logic.js?v=5') >= 0);
+assert.ok(html.indexOf('listing-alerts.css?v=11') >= 0);
 assert.ok(ui.indexOf('la-buyer') >= 0 && ui.indexOf('Listing Sent') >= 0 && ui.indexOf('la-mls hidden') >= 0 && ui.indexOf('▾') >= 0);
 assert.ok(ui.indexOf('All Statuses') >= 0 && ui.indexOf('All Channels') >= 0 && ui.indexOf('Email & Text') >= 0 && ui.indexOf('laClear') >= 0);
 assert.ok(ui.indexOf('data-hist') >= 0 && ui.indexOf('data-heart') >= 0 && ui.indexOf('Hearted Properties') >= 0 && ui.indexOf('No Hearted Properties') >= 0);
+assert.ok(ui.indexOf('Hot Buyers') >= 0 && ui.indexOf('la-hot') >= 0);
+assert.ok(app.indexOf('Lead Source') >= 0 && app.indexOf('Hot Buyers') >= 0 && app.indexOf('crm-hot') >= 0);
+assert.ok(gs.indexOf('captureWebsiteLead') >= 0 && gs.indexOf('captureSoldLead') >= 0 && gs.indexOf('SOLD.com') >= 0);
 assert.ok(ui.indexOf('id="laHistory"') >= 0 && ui.indexOf('id="laHearted"') >= 0 && ui.indexOf('data-latab') >= 0);
 assert.ok(html.indexOf('enesma-idx.enesma.workers.dev') >= 0);
 assert.ok(html.indexOf('media.crmls.org') >= 0);
@@ -116,6 +119,13 @@ assert.strictEqual(stored.PW26256675.mlsId, 'PW26256675');
 assert.strictEqual(stored.PW26256675.status, 'Active');
 assert.strictEqual(stored.PW26256675.price, 650000);
 assert.ok(L.emailHtml({ listings: [nowActive[0]], count: 1, filters: filters, agent: agent }).indexOf('Now Active') >= 0);
+assert.strictEqual(L.LEAD_SOURCES.join('|'), 'Website|Open House|SOLD.com|Referral|Sphere|Social Media|Other');
+var hotNow = new Date('2026-12-27T20:00:00Z');
+var hot = L.hotBuyerSignal('C1', [{ buyerId: 'C1', createdAt: '2026-12-26T17:28:00.000Z' }], [{ clientId: 'C1', clickedAt: '2026-12-26T17:25:00.000Z', clickCount: 1 }, { clientId: 'C1', clickedAt: '2026-12-26T17:31:00.000Z', clickCount: 1 }], hotNow);
+assert.ok(hot.hot && hot.hearts === 1 && hot.clicks === 2);
+assert.strictEqual(hot.tip, 'Hot Buyer · 1 Heart, 2 Clicks');
+assert.ok(!L.hotBuyerSignal('C1', [{ buyerId: 'C1', createdAt: '2026-12-01T17:28:00.000Z' }], [{ clientId: 'C1', clickedAt: '2026-12-01T17:25:00.000Z', clickCount: 2 }], hotNow).hot);
+assert.ok(!L.hotBuyerSignal('M1', [], [{ clientId: 'M1', clickedAt: '2026-12-26T17:25:00.000Z', clickCount: 1 }], hotNow).hot);
 assert.strictEqual(L.sendTimeLabel('09:00'), '9:00 AM PT');
 assert.strictEqual(L.sendTimeLabel('17:00'), '5:00 PM PT');
 assert.ok(L.inSendWindow({ frequency: 'Instant' }, new Date('2026-12-27T20:00:00Z')));
@@ -132,9 +142,27 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.ok(!boot.data.connectors.twilio, 'demo admin Twilio starts disconnected');
     assert.ok(boot.data.buyers.some(function (b) { return b.id === 'C1'; }));
     assert.ok(boot.data.stats && boot.data.stats.activeAlerts >= 1);
-    assert.ok((boot.data.sends || []).some(function (s) { return s.channel === 'email' && s.openedAt; }));
-    assert.ok((boot.data.sends || []).some(function (s) { return s.channel === 'sms' && s.twilioStatus === 'Delivered' && s.clickedAt; }));
-    return call({ action: 'saveListingAlert', token: token, alert: { clientId: 'C1', filters: filters, frequency: 'Daily', sendTime: '09:00', emailOn: true, smsOn: true, active: true } });
+    assert.ok((boot.data.alerts || []).some(function (a) { return a.clientId === 'C1' && a.hot && a.hotTip.indexOf('Hot Buyer') === 0; }));
+    return call({ action: 'crmBoot', token: token }).then(function (crm) {
+      assert.ok(crm.ok, crm.error);
+      assert.ok(crm.data.sources.indexOf('SOLD.com') >= 0 && crm.data.sources.indexOf('Social Media') >= 0);
+      assert.ok(crm.data.clients.some(function (c) { return c.id === 'C1' && c.hot && c.source === 'Website'; }));
+      return call({ action: 'captureSoldLead', token: token, firstName: 'Jordan', lastName: 'Hale', email: 'jordan.hale.sample.client@example.test', phone: '951-555-0142' });
+    }).then(function (sold) {
+      assert.ok(sold.ok, sold.error);
+      assert.strictEqual(sold.data.id, 'C1');
+      return call({ action: 'crmGetClient', token: token, id: 'C1' });
+    }).then(function (got) {
+      assert.ok(got.ok, got.error);
+      assert.strictEqual(got.data.client.source, 'SOLD.com');
+      return call({ action: 'captureWebsiteLead', token: token, firstName: 'Jordan', lastName: 'Hale', email: 'jordan.hale.sample.client@example.test', phone: '951-555-0142' });
+    }).then(function (web) {
+      assert.ok(web.ok, web.error);
+      assert.strictEqual(web.data.id, 'C1');
+      assert.ok((boot.data.sends || []).some(function (s) { return s.channel === 'email' && s.openedAt; }));
+      assert.ok((boot.data.sends || []).some(function (s) { return s.channel === 'sms' && s.twilioStatus === 'Delivered' && s.clickedAt; }));
+      return call({ action: 'saveListingAlert', token: token, alert: { clientId: 'C1', filters: filters, frequency: 'Daily', sendTime: '09:00', emailOn: true, smsOn: true, active: true } });
+    });
   }).then(function (saved) {
     assert.ok(!saved.ok, 'SMS stays blocked until Twilio is connected');
     return call({ action: 'saveListingAlert', token: token, alert: { clientId: 'C1', filters: filters, frequency: 'Weekly', sendTime: '17:00', expirationDate: '2027-06-01', emailOn: true, smsOn: false, active: true } });

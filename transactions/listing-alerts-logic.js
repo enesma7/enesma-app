@@ -500,6 +500,39 @@
     return lines.filter(function (x, i, a) { return x || a[i - 1]; }).join('\n');
   }
 
+  var LEAD_SOURCES = ['Website', 'Open House', 'SOLD.com', 'Referral', 'Sphere', 'Social Media', 'Other'];
+  var HOT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+  function recentTs(iso, now) {
+    var t = new Date(iso || '').getTime();
+    var n = (now || new Date()).getTime();
+    return isFinite(t) && t <= n + 60000 && (n - t) <= HOT_WINDOW_MS;
+  }
+  function hotTip(hearts, clicks) {
+    var bits = [];
+    if (hearts) bits.push(hearts + (hearts === 1 ? ' Heart' : ' Hearts'));
+    if (clicks) bits.push(clicks + (clicks === 1 ? ' Click' : ' Clicks'));
+    return 'Hot Buyer · ' + bits.join(', ');
+  }
+  function hotBuyerSignal(clientId, favorites, sends, now) {
+    now = now || new Date();
+    var hearts = (favorites || []).filter(function (f) { return f.buyerId === clientId && recentTs(f.createdAt, now); }).length;
+    var clicks = 0;
+    (sends || []).forEach(function (s) {
+      if (s.clientId !== clientId || !recentTs(s.clickedAt, now)) return;
+      clicks += Math.max(1, Number(s.clickCount) || 0);
+    });
+    var hot = hearts >= 1 || clicks >= 2;
+    return { hot: hot, hearts: hearts, clicks: clicks, tip: hot ? hotTip(hearts, clicks) : '' };
+  }
+  function leadSourceList(existing) {
+    var out = LEAD_SOURCES.slice();
+    (existing || []).forEach(function (s) {
+      s = String(s || '').trim();
+      if (s && out.indexOf(s) < 0) out.push(s);
+    });
+    return out;
+  }
+
   function assertNoLeak(htmlOrText) {
     var s = String(htmlOrText || '');
     if (/courtesy of/i.test(s)) throw new Error('Courtesy of is not allowed.');
@@ -517,6 +550,7 @@
     listUrl: listUrl, mapUrl: mapUrl, listingUrl: listingUrl, homeUrl: homeUrl, lockedOk: lockedOk,
     sendTimeLabel: sendTimeLabel, sendTimeValue: sendTimeValue, ptParts: ptParts, inSendWindow: inSendWindow, expired: expired, dueByFrequency: dueByFrequency,
     parseSentMap: parseSentMap, newOrDrop: newOrDrop, nextSentMap: nextSentMap,
-    smsText: smsText, emailSubject: emailSubject, emailHtml: emailHtml, emailText: emailText, assertNoLeak: assertNoLeak, areaLabel: areaLabel
+    smsText: smsText, emailSubject: emailSubject, emailHtml: emailHtml, emailText: emailText, assertNoLeak: assertNoLeak, areaLabel: areaLabel,
+    LEAD_SOURCES: LEAD_SOURCES, hotBuyerSignal: hotBuyerSignal, leadSourceList: leadSourceList
   };
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

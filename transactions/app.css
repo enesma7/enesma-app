@@ -738,6 +738,7 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .crh:hover{background:rgba(213,190,135,.08)}
 .crn{display:flex;flex-direction:column;min-width:0;flex:1}
 .crn b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crm-hot{display:inline-block;margin-left:4px;font-size:14px;line-height:1;vertical-align:middle}
 .crn small{display:flex;align-items:center;gap:4px;color:var(--soft);font-size:13px;min-width:0}
 .crn small .crline{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .crc{flex:none;width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);transition:transform .15s;margin-right:4px}
