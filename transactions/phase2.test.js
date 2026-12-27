@@ -7,7 +7,7 @@ const res = fs.readFileSync(path.join(__dirname, 'resources.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, 'app.css'), 'utf8');
 assert.ok(html.includes('resources.js?v=2') && html.includes('policy.js?v=1') && html.includes('resources.css?v=2'));
-assert.ok(html.includes('app.js?v=112') && html.includes('app.css?v=91'));
+assert.ok(html.includes('app.js?v=112') && html.includes('app.css?v=92'));
 assert.ok(app.includes('>Office Documents</a>'));
 assert.ok(!app.includes('>CRM</a>') && !app.includes('>E-Books</a>'), 'CRM and E-Books leave the header');
 assert.ok(!app.includes('>Checklists</a>') && !app.includes('>C.A.R. Legal Hotline</a>'), 'Checklists and Legal leave the header');

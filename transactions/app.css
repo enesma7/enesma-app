@@ -734,10 +734,10 @@ nav.main a.ebtab .ebico{flex:none;display:block}
 .crl{list-style:none;margin:0;padding:0}
 .crow{border-bottom:1px solid var(--line)}
 .crow:last-child{border-bottom:0}
-.crhead,.crow{display:grid;grid-template-columns:36px minmax(200px,1.4fr) 108px 108px 28px;align-items:center}
+.crhead,.crow{display:grid;grid-template-columns:36px minmax(200px,1.4fr) 108px 108px 28px;align-items:center;column-gap:16px}
 .crhead{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);color:var(--soft);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .crhead span:nth-child(3),.crhead span:nth-child(4){width:108px;text-align:center}
-.crh{grid-column:2/-1;display:grid;grid-template-columns:minmax(200px,1.4fr) 108px 108px 28px;align-items:center;gap:0;width:100%;border:0;background:none;text-align:left;padding:12px 12px 12px 0;cursor:pointer;min-height:64px}
+.crh{grid-column:2/-1;display:grid;grid-template-columns:minmax(200px,1.4fr) 108px 108px 28px;align-items:center;column-gap:16px;width:100%;border:0;background:none;text-align:left;padding:12px 12px 12px 0;cursor:pointer;min-height:64px}
 .crh:hover{background:rgba(213,190,135,.08)}
 .crn{display:flex;flex-direction:column;justify-content:center;min-width:0;overflow:hidden;padding-right:12px}
 .crn b{display:inline-flex;align-items:center;gap:6px;font-size:15px;color:#000007;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -809,7 +809,7 @@ h1.crmh{font-size:56px;line-height:1;letter-spacing:-.02em;margin:0;padding-bott
   .crhead{grid-template-columns:36px minmax(0,1fr);padding-right:12px}
   .crhead span:nth-child(3),.crhead span:nth-child(4),.crhead span:nth-child(5){display:none}
   .crow{grid-template-columns:36px minmax(0,1fr)}
-  .crh{grid-template-columns:108px 108px minmax(0,1fr) 28px;grid-template-rows:auto auto;row-gap:8px;padding:12px 8px 12px 0;min-height:0}
+  .crh{grid-template-columns:108px 108px minmax(0,1fr) 28px;grid-template-rows:auto auto;column-gap:16px;row-gap:8px;padding:12px 8px 12px 0;min-height:0}
   .crn{grid-column:1/4;grid-row:1;padding-right:8px}
   .crst{grid-column:1;grid-row:2;justify-content:flex-start}
   .crsrc{grid-column:2;grid-row:2;justify-content:flex-start}
