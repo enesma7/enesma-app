@@ -47,7 +47,7 @@
   function isReq(f) { return f.required === undefined || f.required === null ? !!REQ_DEF[f.type] : !!f.required; }
   /** Required fields the signer acts on. Date, name and email fill themselves, so they are not counted. */
   function isToDo(f) { return isReq(f) && f.type !== 'date' && f.type !== 'name' && f.type !== 'email'; }
-  var STATUS = { sent: 'Out for signature', viewed: 'Viewed', finalizing: 'Finishing up', completed: 'Completed', declined: 'Declined', voided: 'Voided', created: 'Waiting turn', waiting: 'Waiting turn', signed: 'Signed' };
+  var STATUS = { sent: 'Out For Signature', viewed: 'Viewed', finalizing: 'Finishing Up', completed: 'Completed', declined: 'Declined', voided: 'Voided', created: 'Waiting Turn', waiting: 'Waiting Turn', signed: 'Signed' };
   function badge(st) { return h('span', { class: 'badge ' + st }, STATUS[st] || st); }
   function toast(msg) { $toast.textContent = msg; $toast.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(function () { $toast.classList.add('hidden'); }, 3800); }
   function errBox(msg) { return h('div', { class: 'err', role: 'alert' }, msg); }
@@ -287,7 +287,7 @@
     } }, h('div', { class: 'f' }, h('label', { for: 'em' }, 'Email'), em), h('div', { class: 'f' }, h('label', { for: 'pw' }, 'Password'), pw), msg, btn);
     $app.appendChild(h('div', { class: 'auth' }, h('div', { class: 'card' }, h('img', { class: 'logo', src: 'assets/esign-logo-light.svg', alt: 'ENESMA E-Sign' }),
       form,
-      h('p', { class: 'hint', style: { textAlign: 'center', marginTop: '16px' } }, 'Forgot Your Password?')));
+      h('p', { class: 'hint', style: { textAlign: 'center', marginTop: '16px' } }, h('a', { href: 'https://app.enesmarealty.com/transactions/#/account' }, 'Forgot Your Password?')))));
     setTimeout(function () { em.focus(); }, 30);
   };
 
@@ -341,8 +341,8 @@
       clear(listEl).appendChild(h('div', { class: 'loading' }, 'Loading envelopes…'));
       api('listEnvelopes', { scope: st.scope === 'all' ? 'all' : '' }).then(function (d) { data = d.envelopes || []; if (!S.envTab && !data.some(TABS[0][2])) st.tab = 'all'; draw(); }).catch(function (e) { clear(listEl).appendChild(errBox(e.message)); });
     }
-    var TABS = [['active', 'Out for signature', function (e) { return e.status === 'sent' || e.status === 'finalizing'; }], ['completed', 'Completed', function (e) { return e.status === 'completed'; }],
-      ['declined', 'Declined / voided', function (e) { return e.status === 'declined' || e.status === 'voided'; }], ['all', 'All', function () { return true; }]];
+    var TABS = [['active', 'Out For Signature', function (e) { return e.status === 'sent' || e.status === 'finalizing'; }], ['completed', 'Completed', function (e) { return e.status === 'completed'; }],
+      ['declined', 'Declined / Voided', function (e) { return e.status === 'declined' || e.status === 'voided'; }], ['all', 'All', function () { return true; }]];
     var tabsEl = h('div', { class: 'tabs', role: 'tablist' });
     function draw() {
       clear(tabsEl); TABS.forEach(function (t) {
@@ -365,7 +365,7 @@
       return h('button', { type: 'button', class: st.scope === s[0] ? 'on' : '', onclick: function () { st.scope = S.envScope = s[0]; Array.prototype.forEach.call(scope.children, function (b, i) { b.className = (i === 0) === (s[0] === 'mine') ? 'on' : ''; }); load(); } }, s[1]);
     })) : null;
     add(body, [testBar(), h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'Envelopes')),
-      h('div', { class: 'toolbar', style: { margin: 0 } }, h('a', { class: 'btn ghost', href: '#/templates' }, 'Use a Template'), h('a', { class: 'btn red', href: '#/new' }, 'New Envelope'))),
+      h('div', { class: 'toolbar', style: { margin: 0 } }, h('a', { class: 'btn ghost', href: '#/templates' }, 'Use A Template'), h('a', { class: 'btn red', href: '#/new' }, 'New Envelope'))),
       h('div', { class: 'toolbar' }, search, scope), tabsEl, listEl]);
     $app.appendChild(body); draw(); load(); refreshMe().then(function () { var tb = testBar(); if (tb && !body.querySelector('.testbar')) body.insertBefore(tb, body.firstChild); }).catch(function () { });
   };
