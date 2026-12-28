@@ -50,7 +50,7 @@
  *         downloads through signDownload) for at most 30 days. completedLink_ deletes the token it replaces.
  *         signSubmit, signConsent, signDecline, and signDownload stay here.
  */
-ES.VERSION = '1.7.31';   // sequential Broker countersign links publish once it is their turn; a signing email is stored before it is sent (no dead link); a 15-minute sweep republishes a missing current signer with no email. 1.7.30: one user-record card per person on top of 1.7.24 (deployment version 41). invite-link Submit arms the server send through E-Sign (obIntakeArm, sent with keepalive at the Submit tap; the save itself goes straight to the TC) and one capped every-minute worker (obTick) turns it into the queued send; finalize of a fully signed packet runs only in a trigger (re-armed at the last signature), never inside a web request. 1.7.23: packet send queued on the server at intake Submit (a closed tab no longer loses it; 1 s + 2 min triggers, 15-min safety); obSignAfter finalizes a fully signed onboarding packet at once (the one-off trigger stays as fallback). 1.7.22: certificate Sender row / signer-page sender / void email say ENESMA Realty for onboarding packets; every required signature/initials field must carry its own tap time (not only a value). 1.7.21: packet emails: recognize the packet before OB_ENV_ is written; completion heading set before the email body is built;   // ICA ¶16F initials required; completion email heading "Completed"; signatures/initials only where the signer tapped (server checks every required one; per-field apply times audited); completion emails sent as ENESMA Realty. 1.7.19: Signer-page ERSD simplified to four sentences (ERSD-1.1; no phone/email, no paper-copy/withdrawal/hardware sections). Code.gs is not edited: this file reassigns disclosureText_ and ES.DISCLOSURE_VERSION.
+ES.VERSION = '1.7.32';   // 1.7.32: agent headshot uploads are PNG only. 1.7.31: sequential Broker countersign links publish once it is their turn; a signing email is stored before it is sent (no dead link); a 15-minute sweep republishes a missing current signer with no email. 1.7.30: one user-record card per person on top of 1.7.24 (deployment version 41). invite-link Submit arms the server send through E-Sign (obIntakeArm, sent with keepalive at the Submit tap; the save itself goes straight to the TC) and one capped every-minute worker (obTick) turns it into the queued send; finalize of a fully signed packet runs only in a trigger (re-armed at the last signature), never inside a web request. 1.7.23: packet send queued on the server at intake Submit (a closed tab no longer loses it; 1 s + 2 min triggers, 15-min safety); obSignAfter finalizes a fully signed onboarding packet at once (the one-off trigger stays as fallback). 1.7.22: certificate Sender row / signer-page sender / void email say ENESMA Realty for onboarding packets; every required signature/initials field must carry its own tap time (not only a value). 1.7.21: packet emails: recognize the packet before OB_ENV_ is written; completion heading set before the email body is built;   // ICA ¶16F initials required; completion email heading "Completed"; signatures/initials only where the signer tapped (server checks every required one; per-field apply times audited); completion emails sent as ENESMA Realty. 1.7.19: Signer-page ERSD simplified to four sentences (ERSD-1.1; no phone/email, no paper-copy/withdrawal/hardware sections). Code.gs is not edited: this file reassigns disclosureText_ and ES.DISCLOSURE_VERSION.
 // 1.7.18: W-9 SSN = three fields on the printed box groups; Exhibit B Sign here/date end 1 pt above the signature line. 1.7.17: Referral Addendum stamps anchored to the clean PDF; W-9 EIN fields fit the printed boxes. 1.7.16: agent signUrl is the order-1 recipient token, stored in the Worker before it is returned
 // 1.7.13 · Warm race fix: an edit made while an older warm build is running starts its own build (it used to get
 //          'building' and nothing ever built the final intake, so Submit rebuilt everything: ~58 s on t5).
@@ -123,6 +123,7 @@ ACTIONS.ob = function (ctx) {
   if (!OB_PROXY_ALLOWED[op]) fail_('Unknown onboarding action.', 'BAD_REQUEST');
   var payload = {}; Object.keys(b.data || {}).forEach(function (k) { if (k !== 'action' && k !== 'token' && k !== 'asRole') payload[k] = b.data[k]; });
   payload.action = op; payload.token = CTX.tcToken;
+  if (op === 'obUploadHeadshot') obRequirePngHeadshot_(payload);
   if (ctx.user.role === 'admin' || (ctx.user.roles && String(ctx.user.roles).indexOf('admin') >= 0)) payload.asRole = 'admin';
   // The signed-in admin's own email links to that same login. isTest is honored only when the caller sends it.
   if (op === 'obStart' && !payload.isTest && obStartNeedsLicensee_(payload) && !obIcaTemplate_()) fail_('Add the C.A.R. Independent Contractor Agreement as an Onboarding template first (E-Sign → Templates → New Onboarding Template, name it “ICA …”, roles “Broker” and “Associate-Licensee”). Test onboardings work without it.', 'NO_ICA');
@@ -300,7 +301,24 @@ function obIntakeTc_(action, body) {
 ACTIONS.obIntakeGet = function (ctx) { return obIntakeTc_('obIntakeGet', { intakeToken: ctx.body.intakeToken }); };
 ACTIONS.obIntakeSave = function (ctx) { return obIntakeTc_('obIntakeSave', { intakeToken: ctx.body.intakeToken, values: ctx.body.values, submit: ctx.body.submit }); };
 ACTIONS.obIntakeUpload = function (ctx) { return obIntakeTc_('obIntakeUpload', { intakeToken: ctx.body.intakeToken, mime: ctx.body.mime, base64: ctx.body.base64 }); };
-ACTIONS.obIntakeHeadshot = function (ctx) { return obIntakeTc_('obIntakeHeadshot', { intakeToken: ctx.body.intakeToken, mime: ctx.body.mime, base64: ctx.body.base64 }); };
+function obPngHeadshotBytes_(bytes) {
+  if (!bytes || bytes.length < 8) return false;
+  return (bytes[0] & 255) === 0x89 && (bytes[1] & 255) === 0x50 && (bytes[2] & 255) === 0x4E && (bytes[3] & 255) === 0x47
+    && (bytes[4] & 255) === 0x0D && (bytes[5] & 255) === 0x0A && (bytes[6] & 255) === 0x1A && (bytes[7] & 255) === 0x0A;
+}
+function obRequirePngHeadshot_(b) {
+  var mime = String((b && b.mime) || '').toLowerCase();
+  if (mime !== 'image/png') fail_('Please upload a PNG image.');
+  var bytes;
+  try { bytes = Utilities.base64Decode(String((b && b.base64) || '').replace(/\s/g, '')); } catch (ePng) { fail_('Please upload a PNG image.'); }
+  if (!obPngHeadshotBytes_(bytes)) fail_('Please upload a PNG image.');
+  if (bytes.length > 4 * 1024 * 1024) fail_('Choose a photo under 4 MB.');
+  return bytes;
+}
+ACTIONS.obIntakeHeadshot = function (ctx) {
+  obRequirePngHeadshot_(ctx.body);
+  return obIntakeTc_('obIntakeHeadshot', { intakeToken: ctx.body.intakeToken, mime: ctx.body.mime, base64: ctx.body.base64 });
+};
 ACTIONS.obIntakePrepare = function (ctx) {
   var src = obIntakeTc_('obIntakePacketSource', { intakeToken: ctx.body.intakeToken });
   var f = src.file || {}, fid = f.id;

@@ -1,5 +1,5 @@
-/* Proves which events create E-Books rows. Agent commission uses the actual escrow
-   closing date. Brokerage income uses only a confirmed deposit date. Synthetic data only. */
+/* Proves which events create E-Books rows. Agent commission, gross Commission Income,
+   and the admin fee use the actual escrow closing date. Synthetic data only. */
 'use strict';
 var assert = require('assert');
 var fs = require('fs');
@@ -86,20 +86,25 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
           return call({ action: 'ebCdaPending', token: token });
         }).then(function (ready) {
           var incomeIds = ready.pending.filter(function (p) { return p.txnId === open.id && p.type === 'income'; }).map(function (p) { return p.id; });
+          var broPending = ready.pending.filter(function (p) { return p.importKey === 'cda:' + open.id + ':brokerage'; })[0];
+          var agentPending = ready.pending.filter(function (p) { return p.txnId === open.id && p.payeeType === 'agent'; })[0];
           assert.ok(incomeIds.length >= 2);
+          assert.ok(broPending && agentPending);
+          open.brokerLine = broPending.amount;
+          open.agentLine = agentPending.amount;
           assert.ok(ready.pending.some(function (p) { return p.txnId === open.id && p.kind === 'admin_fee'; }));
           assert.ok(!ready.pending.some(function (p) { return p.txnId === open.id && /tc_fee|referral_outside|other|credit/.test(String(p.kind || '') + String(p.kinds || '')); }));
           return call({ action: 'ebCdaDecide', token: token, ids: incomeIds, decision: 'approve' });
         }).then(function (early) {
-          assert.strictEqual(early.approved, 0);
-          assert.ok(early.awaitingDeposit >= 2);
+          assert.ok(early.approved >= 2);
+          assert.strictEqual(early.awaitingDeposit, 0);
           return call({ action: 'ebLoad', token: token });
-        }).then(function (stillOpen) {
-          assert.strictEqual(cdaKeys(stillOpen.entries || [], open.id).length, 0);
-        }).then(function () {
-          return call({ action: 'ebLoad', token: token });
-        }).then(function (afterClose) {
-          assert.strictEqual(cdaKeys(afterClose.entries || [], open.id).length, 0);
+        }).then(function (incomePosted) {
+          var incomeRows = cdaKeys(incomePosted.entries || [], open.id);
+          var postedBro = incomeRows.filter(function (e) { return e.importKey === 'cda:' + open.id + ':brokerage'; })[0];
+          assert.strictEqual(incomeRows.length, 2);
+          assert.ok(incomeRows.every(function (e) { return e.type === 'income' && e.date === '2026-12-31'; }));
+          assert.strictEqual(postedBro.amount, M.round2(open.brokerLine + open.agentLine));
           return call({ action: 'ebCdaPending', token: token });
         }).then(function (queued) {
           var agentIds = queued.pending.filter(function (p) { return p.txnId === open.id && p.payeeType === 'agent'; }).map(function (p) { return p.id; });
@@ -111,14 +116,13 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
           assert.strictEqual(res.missingCloseDate, 0);
           return call({ action: 'ebLoad', token: token });
         }).then(function (agentPosted) {
-          var agentRows = cdaKeys(agentPosted.entries || [], open.id);
+          var agentRows = cdaKeys(agentPosted.entries || [], open.id).filter(function (e) { return e.importKey === 'cda:' + open.id + ':agent:U1'; });
           assert.strictEqual(agentRows.length, 1);
-          assert.strictEqual(agentRows[0].importKey, 'cda:' + open.id + ':agent:U1');
           assert.strictEqual(agentRows[0].payeeId, 'U1');
           assert.strictEqual(agentRows[0].date, '2026-12-31');
           var agentAmt = agentRows[0].amount, agentEntryId = agentRows[0].id;
           return call({ action: 'cdaGet', token: token, txnId: open.id }).then(function (again) {
-            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, checkNumber: '4400', amount: again.header.totalGross }).then(function () {
+            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, checkNumber: '4400', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) }).then(function () {
               throw new Error('deposit date should be required');
             }, function (err) { assert.ok(/deposited/.test(err.message)); });
           }).then(function () {
@@ -128,10 +132,10 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
             assert.strictEqual(bad.incomePosted, false);
             return call({ action: 'ebLoad', token: token });
           }).then(function (noIncome) {
-            assert.strictEqual(cdaKeys(noIncome.entries || [], open.id).length, 1);
+            assert.strictEqual(cdaKeys(noIncome.entries || [], open.id).length, 3);
             return call({ action: 'cdaGet', token: token, txnId: open.id });
           }).then(function (again) {
-            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, depositDate: '2027-01-02', checkNumber: '4400', amount: again.header.totalGross });
+            return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: open.id, depositDate: '2027-01-02', checkNumber: '4400', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) });
           }).then(function (chk) {
             assert.strictEqual(chk.escrowCheck.match, true);
             assert.strictEqual(chk.incomePosted, true);
@@ -150,8 +154,8 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
             var expense = rows.filter(function (e) { return e.importKey === 'cda:' + open.id + ':agent:U1'; })[0];
             assert.strictEqual(income.payeeId, '');
             assert.strictEqual(income.date, '2027-01-03');
-            assert.notStrictEqual(income.amount, expense.amount);
-            assert.notStrictEqual(income.amount, M.round2(income.amount + expense.amount));
+            assert.strictEqual(fee.date, '2027-01-03');
+            assert.strictEqual(income.amount, M.round2(open.brokerLine + expense.amount));
             assert.strictEqual(expense.id, agentEntryId);
             assert.strictEqual(expense.date, '2026-12-31');
             assert.strictEqual(expense.amount, agentAmt);
@@ -199,7 +203,8 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
             var expense = rows.filter(function (e) { return e.type === 'expense'; })[0];
             assert.strictEqual(expense.date, '2026-12-31');
             assert.strictEqual(expense.amount, M.round2(agentAmt - 100));
-            assert.strictEqual(income.date, '2027-01-03');
+            assert.strictEqual(income.date, '2026-12-31');
+            assert.strictEqual(income.amount, M.round2(open.brokerLine + agentAmt));
             assert.strictEqual(income.payeeId, '');
             assert.strictEqual(expense.id, agentEntryId);
             return call({ action: 'ebImport', token: token, items: [{ txnId: open.id, gross: 9999, payout: 9999 }] });

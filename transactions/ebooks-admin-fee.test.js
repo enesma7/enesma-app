@@ -10,6 +10,12 @@ vm.runInContext(fs.readFileSync(__dirname + '/cda-math.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/mock.js', 'utf8'), context);
 var M = context.window.TCCda;
 var mock = context.window.TC_MOCK;
+var books = fs.readFileSync(__dirname + '/ebooks-backend/EBooks.gs', 'utf8');
+assert.ok(books.indexOf("income: ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income']") >= 0);
+assert.ok(books.indexOf("c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees'") >= 0);
+assert.ok(books.indexOf('ebAdminFeeCat_(cats)') >= 0);
+assert.ok(books.indexOf("name === 'Compliance Fee' && rows.some(ebIsAdminFeeCat_)") >= 0);
+assert.ok(books.indexOf("c.name === 'Transaction/Admin Fees'; })[0] || inc") < 0);
 
 function call(body) {
   return mock.call(body).then(function (r) {
@@ -69,13 +75,13 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
       return call({ action: 'ebCdaDecide', token: token, ids: [id, bro.id], decision: 'approve' });
     });
   }).then(function (res) {
-    assert.strictEqual(res.approved, 0);
-    assert.ok(res.awaitingDeposit >= 2);
+    assert.strictEqual(res.approved, 2);
+    assert.strictEqual(res.awaitingDeposit, 0);
     return call({ action: 'ebLoad', token: token });
   }).then(function (book) {
-    assert.strictEqual(rows(book.entries, txnId).length, 0);
-    return call({ action: 'setStatus', token: token, id: txnId, status: 'Closed', closeDate: '2026-12-31', finalPrice: '615000' });
-  }).then(function () {
+    var posted = rows(book.entries, txnId);
+    assert.strictEqual(posted.length, 2);
+    assert.ok(posted.every(function (e) { return e.type === 'income' && e.date === '2026-12-31'; }));
     return call({ action: 'eb1099', token: token, year: '2026' });
   }).then(function (before) {
     var prior = (before.payees || []).filter(function (p) { return p.id === 'U2'; })[0];
@@ -88,11 +94,11 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(res.approved, 1);
     return call({ action: 'cdaGet', token: token, txnId: txnId });
   }).then(function (again) {
-    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: again.header.totalGross });
+    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) });
   }).then(function () {
     return call({ action: 'cdaGet', token: token, txnId: txnId });
   }).then(function (again) {
-    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: again.header.totalGross });
+    return call({ action: 'ebConfirmEscrowCheck', token: token, txnId: txnId, depositDate: '2027-01-04', checkNumber: '77', amount: M.enesmaPayable((again.executed && again.executed.lines) || []) });
   }).then(function () {
     return call({ action: 'ebLoad', token: token });
   }).then(function (book) {
@@ -104,9 +110,11 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
     assert.strictEqual(bro.length, 1);
     assert.strictEqual(ag.length, 1);
     assert.strictEqual(fee[0].amount, 175);
-    assert.strictEqual(bro[0].amount, brokerAmt);
+    assert.strictEqual(bro[0].amount, M.round2(brokerAmt + agentAmt));
     assert.strictEqual(ag[0].amount, agentAmt);
-    assert.strictEqual(book.categories.filter(function (c) { return c.id === fee[0].categoryId; })[0].name, 'Transaction/Admin Fees');
+    assert.strictEqual(fee[0].date, '2027-01-04');
+    assert.strictEqual(bro[0].date, '2027-01-04');
+    assert.strictEqual(book.categories.filter(function (c) { return c.id === fee[0].categoryId; })[0].name, 'Compliance Fee');
     return call({ action: 'eb1099', token: token, year: '2026' });
   }).then(function (y) {
     assert.strictEqual(M.round2((y.payees || []).filter(function (p) { return p.id === 'U2'; })[0].total - agentPrior), agentAmt);

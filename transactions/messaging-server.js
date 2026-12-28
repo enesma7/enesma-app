@@ -51,6 +51,10 @@
     function campaignOwned(u, id) {
       var c = (store.campaigns || []).filter(function (x) { return x.id === id; })[0];
       if (!c || c.userId !== u.id) fail('Campaign not found.', 'NOT_FOUND');
+      if (deps.currentWs) {
+        var ws = c.workspace === 'office' || c.workspace === 'recruiting' ? c.workspace : 'personal';
+        if (ws !== deps.currentWs()) fail('Campaign not found.', 'NOT_FOUND');
+      }
       return c;
     }
     function recipients(id) { return (store.recipients || []).filter(function (r) { return r.campaignId === id; }); }
@@ -112,7 +116,7 @@
         templates: (store.templates || []).filter(function (t) { return (t.userId === u.id || t.scope === 'company') && !t.deleted; }),
         blueprints: (store.blueprints || []).filter(function (p) { return !p.deleted; }),
         canCompany: isCo(u), agent: agentOf(u), signature: sigOf(u), badEmails: badEmails(u),
-        campaigns: (store.campaigns || []).filter(function (c) { return c.userId === u.id; }).map(summary)
+        campaigns: (store.campaigns || []).filter(function (c) { return c.userId === u.id && (!deps.currentWs || (c.workspace || 'personal') === deps.currentWs() || (!c.workspace && deps.currentWs() === 'personal')); }).map(summary)
       };
     }
     function summary(c) {
@@ -141,6 +145,7 @@
           if (x[opt]) suppress(u, ch, addr, 'manual_opt_out'); else clearSuppress(u, ch, addr);
         }
       });
+      if (typeof window !== 'undefined' && window.TCCampHooks && (x.emailOptOut || String(x.emailConsent || '').toLowerCase() === 'no')) window.TCCampHooks.onEmailOptOut(c.id);
       return { extra: x };
     }
     function directSend(b, u, channel) {
@@ -174,12 +179,14 @@
       var d = directSend(b, u, 'email');
       var conn = connOf(u, 'email');
       if (!conn || !conn.enabled) fail('Connect your mailbox first.');
-      var text = withSig(u, d.body.text) + L.footer(unsubUrl(u, d.address), agentName(u));
+      var imageUrl = String(b.imageUrl || '').trim();
+      if (imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl)) fail('Use an https image address.');
+      var text = withSig(u, d.body.text + (imageUrl ? '\n\n' + imageUrl : '')) + L.footer(unsubUrl(u, d.address), agentName(u));
       var to = L.soloEmail(d.address);
       if (!to) fail('Add one valid email address first.');
       var res;
       try {
-        res = deps.sendEmail(conn, secret(conn.id), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text });
+        res = deps.sendEmail(conn, secret(conn.id), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: d.subject.text, text: text, imageUrl: imageUrl, imageAlt: String(b.imageAlt || '') });
       } catch (sendErr) {
         markBounced(d.c.id, to, sendErr && sendErr.message);
         throw sendErr;
@@ -258,7 +265,7 @@
       phase('bulk');
       var c = b.id ? campaignOwned(u, b.id) : null;
       if (c && (c.status === 'running' || c.status === 'paused' || c.status === 'completed')) fail('This campaign is already sending.');
-      if (!c) { c = { id: deps.nid('MC'), userId: u.id, status: 'draft', createdAt: deps.now() }; store.campaigns = store.campaigns || []; store.campaigns.push(c); }
+      if (!c) { c = { id: deps.nid('MC'), userId: u.id, status: 'draft', createdAt: deps.now(), workspace: deps.currentWs && deps.currentWs() !== 'personal' ? deps.currentWs() : '' }; store.campaigns = store.campaigns || []; store.campaigns.push(c); }
       if (c.status === 'approved') { c.status = 'draft'; c.approvedAt = ''; store.recipients = (store.recipients || []).filter(function (r) { return r.campaignId !== c.id; }); }
       c.name = String(b.name || 'Campaign').trim().slice(0, 80) || 'Campaign';
       c.channel = b.channel === 'email' ? 'email' : 'sms';
@@ -394,6 +401,10 @@
             if (/^(stop|unsubscribe|cancel|end|quit)$/i.test(String(m.body || '').trim())) {
               suppress(u, 'sms', m.from, 'twilio_stop');
               own(u).forEach(function (cl) { if (L.e164(cl.phone) === L.e164(m.from)) extra(cl.id).smsOptOut = true; });
+            } else {
+              own(u).forEach(function (cl) {
+                if (L.e164(cl.phone) === L.e164(m.from) && typeof window !== 'undefined' && window.TCCampHooks) window.TCCampHooks.onReply(cl.id);
+              });
             }
           });
         } catch (e2) { /* polling is best-effort */ }
@@ -444,7 +455,10 @@
       var u = { id: data.u };
       suppress(u, 'email', data.e, 'email_unsubscribe');
       own({ id: data.u }).concat(deps.allClients ? deps.allClients() : []).forEach(function (c) {
-        if (c.ownerId === data.u && L.normEmail(c.email) === data.e) extra(c.id).emailOptOut = true;
+        if (c.ownerId === data.u && L.normEmail(c.email) === data.e) {
+          extra(c.id).emailOptOut = true;
+          if (typeof window !== 'undefined' && window.TCCampHooks) window.TCCampHooks.onEmailOptOut(c.id);
+        }
       });
       return { ok: true };
     }

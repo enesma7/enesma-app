@@ -24,7 +24,7 @@ function splitNm(u) { if (u.firstName || u.lastName) return { f: u.firstName || 
 var NAME_MAX = 50;
 function nameErr(f, l) { if (!f) return 'First name is required.'; if (!l) return 'Last name is required.'; if (f.length > NAME_MAX || l.length > NAME_MAX) return 'Names must be ' + NAME_MAX + ' characters or fewer.'; return ''; }
 /* Activity labels. 'converted' from a listing (older backends) and 'accepted_contract' both read as Accepted Contract. */
-function actLabel(a, t) { var x = String(a.action || ''); if (x === 'accepted_contract' || (x === 'converted' && t && t.convertedFrom === 'listing')) return 'Accepted Contract'; return x.replace(/_/g, ' '); }
+function actLabel(a, t) { var x = String(a.action || ''); if (x === 'accepted_contract' || (x === 'converted' && t && t.convertedFrom === 'listing')) return 'Accepted Contract'; var s = x.replace(/_/g, ' '); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function isAdmin() { return !!(S.user && (S.user.role === 'admin' || S.user.owner || holdsRole('admin'))); }
 /* 1.4.4: the backend can switch off transaction creation for TCs (user.canCreate false). Older backends don't send it. */
 function canCreate() { return !S.user || S.user.canCreate !== false; }
@@ -45,15 +45,43 @@ function setRole(r) { S.asRole = r; sessionStorage.setItem('tc_role', r); S.scop
 var SEARCH_ICON = '<svg viewBox="0 0 24 24"><defs><linearGradient id="sgr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EAD59E"/><stop offset="1" stop-color="#D5BE87"/></linearGradient></defs><g fill="none" stroke="url(#sgr)" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></g></svg>';
 
 /* ---------------- API ---------------- */
+function crmWsAction(action) { return /^(crm|msg)/.test(action) && action !== 'msgUnsubscribe'; }
+function crmScope() {
+  if (!isAdmin() || !S.crmWsApi) return 'personal';
+  if (S.crmSide !== 'brokerage' && S.crmSide !== 'personal') {
+    try { S.crmSide = localStorage.getItem('tc_crm_side') === 'brokerage' ? 'brokerage' : 'personal'; } catch (e) { S.crmSide = 'personal'; }
+  }
+  if (S.crmSide !== 'brokerage') return 'personal';
+  if (S.crmBucket !== 'recruiting' && S.crmBucket !== 'office') {
+    try { S.crmBucket = localStorage.getItem('tc_crm_bucket') === 'recruiting' ? 'recruiting' : 'office'; } catch (e2) { S.crmBucket = 'office'; }
+  }
+  return S.crmBucket;
+}
+function crmSide() { return crmScope() === 'personal' ? 'personal' : 'brokerage'; }
+function setCrmSide(side, bucket) {
+  S.crmSide = side === 'brokerage' ? 'brokerage' : 'personal';
+  if (bucket === 'recruiting' || bucket === 'office') S.crmBucket = bucket;
+  else if (S.crmBucket !== 'recruiting') S.crmBucket = 'office';
+  try { localStorage.setItem('tc_crm_side', S.crmSide); localStorage.setItem('tc_crm_bucket', S.crmBucket || 'office'); } catch (e) { }
+  S.crm = null; CRM_UI.sel = {}; CRM_UI.group = ''; CRM_UI.campaign = ''; CRM_UI.q = ''; CRM_UI.status = ''; CRM_UI.type = ''; CRM_UI.tag = '';
+  CRM_PICK.cache = {};
+  if (S.crmSide === 'brokerage' && S.user) CRM_UI.agentId = S.user.id;
+}
+function crmWsParams(params) {
+  var p = Object.assign({}, params || {});
+  if (!p.workspace) p.workspace = crmScope();
+  return p;
+}
 function api(action, params) {
   var body = Object.assign({ action: action, token: S.token }, params || {});
+  if (crmWsAction(action) && !body.workspace) body.workspace = (params && params.workspace) || crmScope();
   if (isDual() && action !== 'ping' && action !== 'login') body.asRole = activeRole();   // the server checks every call against this role
   if (DEMO || !CFG.API_URL) {
     if (!DEMO) return Promise.reject(Object.assign(new Error('The Transaction Center backend is not connected yet.'), { code: 'SETUP' }));
     return afterCall(action, loadMock().then(function (m) { return m.call(body); }).then(unwrap));
   }
   return afterCall(action, fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', credentials: 'omit', cache: 'no-store' })
-    .then(function (r) { if (!r.ok) throw new Error('Server error ' + r.status); return r.json(); }, function () { throw new Error('Could not reach the server. Check your connection and try again.'); })
+    .then(function (r) { if (!r.ok) throw new Error('Server error ' + r.status); return r.json().catch(function () { throw new Error('The server could not finish that request. Try again.'); }); }, function () { throw new Error('Could not reach the server. Check your connection and try again.'); })
     .then(unwrap));
 }
 /* Demo data (mock.js) is only downloaded in demo mode. */
@@ -61,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=38';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=50';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -70,7 +98,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -202,9 +230,9 @@ var TYPES = [
   { k: 'referral', l: 'Referral', d: 'Client referred out' }
 ];
 var TYPE_LABEL = { listing: 'Listing', purchase: 'Purchase', lease_listing: 'Lease Listing', lease: 'Lease', referral: 'Referral' };
-var PROP_TYPES = ['Single Family', 'Condo', 'Townhome', '2-4 Units', '5+ Units', 'Manufactured / Mobile', 'Land', 'Commercial'];
+var PROP_TYPES = ['Single Family', 'Condo', 'Townhome', '2-4 Units', '5+ Units', 'Manufactured Home (on land)', 'Manufactured Home (in a park)', 'Land', 'Commercial'];
 var PROPERTY = [
-  { k: 'address', l: 'Street address', r: 1, w: 2 }, { k: 'unit', l: 'Apt / Unit # (optional)' }, { k: 'city', l: 'City', r: 1 }, { k: 'state', l: 'State', ph: 'CA' }, { k: 'zip', l: 'ZIP', r: 1 },
+  { k: 'address', l: 'Street address', r: 1, w: 2 }, { k: 'unit', l: 'Apt / Unit # (Optional)' }, { k: 'city', l: 'City', r: 1 }, { k: 'state', l: 'State', ph: 'CA' }, { k: 'zip', l: 'ZIP', r: 1 },
   { k: 'apn', l: 'APN' }, { k: 'propertyType', l: 'Property type', opts: PROP_TYPES }, { k: 'yearBuilt', l: 'Year built', t: 'number' }, { k: 'mlsNumber', l: 'MLS #' }
 ];
 var F = {
@@ -227,8 +255,8 @@ var F = {
     { h: 'Buyers' }, { k: 'buyers', l: 'Buyers', people: 1, r: 1 },
     { h: 'Sellers' }, { k: 'sellers', l: 'Sellers', people: 1, r: 1 },
     { h: 'Other Agent' },
-    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (optional)' },
-    { k: 'otherAgentPhone', l: 'Phone (optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (optional)', t: 'email' },
+    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (Optional)' },
+    { k: 'otherAgentPhone', l: 'Phone (Optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (Optional)', t: 'email' },
     { h: 'Escrow' },
     { k: 'escrowCompany', l: 'Escrow company', r: 1 }, { k: 'escrowNumber', l: 'Escrow #' },
     { k: 'escrowOfficerName', l: 'Escrow officer name' }, { k: 'escrowPhone', l: 'Escrow phone', t: 'tel' }, { k: 'escrowEmail', l: 'Escrow email', t: 'email' },
@@ -255,13 +283,13 @@ var F = {
     { h: 'Landlords' }, { k: 'landlords', l: 'Landlords', people: 1, r: 1 },
     { h: 'Tenants' }, { k: 'tenants', l: 'Tenants', people: 1, r: 1 },
     { h: 'Other Agent' },
-    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (optional)' },
-    { k: 'otherAgentPhone', l: 'Phone (optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (optional)', t: 'email' },
+    { k: 'otherAgentName', l: 'Agent name', r: 1, oa: 1 }, { k: 'otherAgentBrokerage', l: 'Company', r: 1, oa: 1 }, { k: 'otherAgentDre', l: 'DRE # (Optional)' },
+    { k: 'otherAgentPhone', l: 'Phone (Optional)', t: 'tel' }, { k: 'otherAgentEmail', l: 'Email (Optional)', t: 'email' },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]),
   referral: [
     { h: 'Referral' },
     { k: 'clientName', l: 'Client name', r: 1 }, { k: 'clientPhone', l: 'Client phone', t: 'tel' }, { k: 'clientEmail', l: 'Client email', t: 'email' },
-    { k: 'referredTo', l: 'Referred to (agent · brokerage)', r: 1, w: 2 }, { k: 'referralFee', l: 'Referral fee', r: 1, comm: 1 },
+    { k: 'referredTo', l: 'Referred to (Agent · Brokerage)', r: 1, w: 2 }, { k: 'referralFee', l: 'Referral fee', r: 1, comm: 1 },
     { k: 'location', l: 'Area / location', r: 1 }, { k: 'expectedClose', l: 'Expected close', t: 'date' }, { k: 'referralSide', l: 'Client is', opts: ['Buyer', 'Seller', 'Tenant', 'Landlord'] },
     { h: 'Notes' }, { k: 'notes', l: 'Notes for the office', ta: 1, w: 3 }]
 };
@@ -342,7 +370,7 @@ function fieldHtml(f, v, pre, all) {
   }
   if (f.people) {
     var arr = (v && v.length) ? v : [{}];
-    return '<div class="f w3 people" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"><label>' + h(f.l) + req + ' · name, phone, email</label><div class="plist">' +
+    return '<div class="f w3 people" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"><label>' + h(f.l) + req + ' · Name, phone, email</label><div class="plist">' +
       arr.map(personRow).join('') + '</div><div><button type="button" class="link addp">+ Add Another</button></div></div>';
   }
   if (f.radio) {
@@ -447,7 +475,7 @@ function readForm(root) {
     else { var inp = qs('input,select,textarea', el); v = inp ? inp.value.trim() : ''; }
     out[k] = v;
     var bad = el.getAttribute('data-r') && (Array.isArray(v) ? !v.length : !v);
-    el.classList.toggle('bad', !!bad); if (bad) missing.push(qs('label', el).textContent.replace(/\s*\*.*$/, '').replace(/ · name.*$/, ''));
+    el.classList.toggle('bad', !!bad); if (bad) missing.push(qs('label', el).textContent.replace(/\s*\*.*$/, '').replace(/ · name.*$/i, ''));
   });
   if (out.listingDate && out.expirationDate && out.expirationDate <= out.listingDate) missing.push('Expiration must be after the listing contract date');
   mirrorSideCommission(out, formSide(root));
@@ -469,7 +497,7 @@ function crmPickOwner(form) {
 function crmPickLoad(owner) {
   if (!owner) return Promise.resolve([]);
   if (!CRM_PICK.cache[owner]) {
-    CRM_PICK.cache[owner] = api('crmBoot', isAdmin() ? { agentId: owner } : {}).then(function (d) {
+    CRM_PICK.cache[owner] = api('crmBoot', isAdmin() ? { agentId: owner, workspace: 'personal' } : { workspace: 'personal' }).then(function (d) {
       return ((d && d.clients) || []).filter(function (c) { return !c.ownerId || c.ownerId === owner; });
     }, function () { delete CRM_PICK.cache[owner]; return []; });
   }
@@ -570,7 +598,7 @@ function shell(active, inner) {
   if (canCrm()) nav += '<a href="#/crm" class="crmtab' + (active === 'crm' ? ' on' : '') + '"' + (active === 'crm' ? ' aria-current="page"' : '') + '>CRM</a>';
   if (canEbooks() || canMyEbooks()) nav += '<a href="#/ebooks" class="crmtab ebtab' + (active === 'ebooks' || active === 'mybooks' ? ' on' : '') + '"' + (active === 'ebooks' || active === 'mybooks' ? ' aria-current="page"' : '') + '>E-Books</a>';
   var tog = isDual() ? '<div class="rtog seg" role="group" aria-label="View as">' + [['agent', 'My Files'], ['tc', 'TC View']].map(function (x) { return '<button type="button" data-role="' + x[0] + '" class="' + (activeRole() === x[0] ? 'on' : '') + '" aria-pressed="' + (activeRole() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' : '';
-  return (DEMO ? '<div class="demo"><b>DEMO PREVIEW</b> · sample data only, nothing is saved · <a href="#" id="exitDemo" style="color:#FBFBFB">exit demo</a></div>' : '') +
+  return (DEMO ? '<div class="demo"><b>DEMO PREVIEW</b> · Sample data only, nothing is saved · <a href="#" id="exitDemo" style="color:#FBFBFB">Exit demo</a></div>' : '') +
     '<header id="hdr"><button class="nbtn" id="nbtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><span></span><span></span><span></span></button>' +
     '<a class="brand" href="#/" aria-label="Transaction Center home">' + titleMark('tc-sm tc-dark') + '</a>' +
     '<nav class="main" id="mnav" aria-label="Main">' + nav + '</nav><div class="hspace"></div>' + tog +
@@ -644,9 +672,38 @@ function mebYears(d) {
   d.commission.forEach(function (c) { if (c.year) y[c.year] = 1; }); d.expenses.forEach(function (e) { y[String(e.date).slice(0, 4)] = 1; });
   return Object.keys(y).sort().reverse();
 }
+function mebHasAmount(c) {
+  return !!(c && c.amount !== null && c.amount !== undefined && c.amount !== '' && isFinite(Number(c.amount)));
+}
+function mebLoadTxns(d) {
+  var ids = [];
+  ((d && d.commission) || []).forEach(function (c) { if (c.txnId && ids.indexOf(c.txnId) < 0) ids.push(c.txnId); });
+  if (!ids.length) { MEB.txns = {}; return Promise.resolve(MEB.txns); }
+  return Promise.all(ids.map(function (id) {
+    return api('getTransaction', { id: id }).then(function (pack) { return { id: id, txn: pack && pack.txn }; }, function (e) {
+      if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+      return { id: id, txn: null };
+    });
+  })).then(function (rows) {
+    var map = {};
+    rows.forEach(function (r) { if (r.txn) map[r.id] = r.txn; });
+    MEB.txns = map;
+    return map;
+  });
+}
+function mebAddrHtml(c) {
+  var t = (MEB.txns && MEB.txns[c.txnId]) || { title: c.title };
+  return '<a class="ebgrp-addr" href="#/t/' + h(c.txnId) + '">' + ebPendAddrHtml(t) + '</a>';
+}
+function mebComCard(c) {
+  return '<article class="ebent ebgrp mebcom" data-txn="' + h(c.txnId) + '"><div class="ebgrp-top"><div class="ebgrp-head">' +
+    mebAddrHtml(c) + (c.closedAt ? '<div class="ebgrp-date">' + h(ebDay(c.closedAt)) + '</div>' : '') +
+    '</div></div><div class="ebgrp-rows"><div class="ebgrp-row mebcom-row"><div class="ebent-cat"><span class="ebtype income">In</span><span class="ebent-cname">Agent Commission</span></div>' +
+    '<b class="ebent-amt income">+' + ebM(c.amount) + '</b></div></div></article>';
+}
 function mebView() {
   loading('ebooks');
-  api('mebLoad', {}).then(function (d) { MEB.data = d; if (!MEB.year) MEB.year = String(new Date().getFullYear()); mebRender(); }, function (e) {
+  api('mebLoad', {}).then(function (d) { MEB.data = d; if (!MEB.year) MEB.year = String(new Date().getFullYear()); return mebLoadTxns(d); }).then(function () { mebRender(); }, function (e) {
     if (!(S.user && S.user.owner)) return failView('ebooks', e);
     var ready = EB.data ? Promise.resolve(EB.data) : api('ebLoad').then(function (d) { EB.data = d; return d; });
     ready.then(function (d) {
@@ -656,40 +713,38 @@ function mebView() {
         return { txnId: t.id, title: t.title, closedAt: t.closedAt, year: String(t.closedAt || '').slice(0, 4), amount: row ? row.amount : null, basis: row ? 'paid' : 'pending' };
       }) };
       if (!MEB.year) MEB.year = String(new Date().getFullYear());
-      mebRender();
-    }).catch(function (err) { failView('ebooks', err); });
+      return mebLoadTxns(MEB.data);
+    }).then(function () { mebRender(); }).catch(function (err) { failView('ebooks', err); });
   });
 }
-function mebAfter(msg) { return api('mebLoad', {}).then(function (d) { MEB.data = d; if (msg) toast(msg); page.keepScroll = true; mebRender(); }); }
+function mebAfter(msg) { return api('mebLoad', {}).then(function (d) { MEB.data = d; return mebLoadTxns(d); }).then(function () { if (msg) toast(msg); page.keepScroll = true; mebRender(); }); }
 function mebRender() {
   var d = MEB.data, Y = MEB.year;
-  var com = d.commission.filter(function (c) { return c.year === Y; }), ex = d.expenses.filter(function (e) { return String(e.date).slice(0, 4) === Y; });
-  var tin = com.reduce(function (s, c) { return s + (c.amount || 0); }, 0), tout = ex.reduce(function (s, e) { return s + e.amount; }, 0), pend = com.filter(function (c) { return c.amount === null; }).length;
+  var com = d.commission.filter(function (c) { return c.year === Y && mebHasAmount(c); }), ex = d.expenses.filter(function (e) { return String(e.date).slice(0, 4) === Y; });
+  var tin = com.reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0), tout = ex.reduce(function (s, e) { return s + e.amount; }, 0);
   var byCat = d.categories.map(function (c) { return { label: c, a: ex.filter(function (e) { return e.category === c; }).reduce(function (s, e) { return s + e.amount; }, 0), neg: true }; }).filter(function (r) { return r.a; });
-  var basis = { paid: 'Paid by brokerage', split: 'Estimated from your split', pending: 'Not set yet', cda: 'Signed CDA', cda_pending: 'Signed CDA · waiting for owner approval' };
+  var basis = { paid: 'Paid by brokerage', split: 'Estimated from your split', pending: 'Not set yet', cda: 'Signed CDA', cda_pending: 'Signed CDA · Waiting for owner approval' };
   var html = '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('agent') + '</div>' +
-    '<div class="ebbar"><label class="ebyr">Year <select id="mY">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></label>' +
-    '<button class="btn red" id="mAdd">+ Expense</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
-    '<div class="ebsum"><div><small>Commission income</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed files</small><b>' + com.length + '</b></div></div>' +
-    '<h2 class="ebh2">Commission Earned</h2><p class="sub">From your closed transactions in ' + h(Y) + '. Read-only; the brokerage keeps these numbers.' + (pend ? ' ' + pend + ' file(s) have no amount yet.' : '') + '</p>' +
-    (com.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Closed</th><th>Transaction</th><th class="hm">Basis</th><th class="r">Amount</th></tr></thead><tbody>' + com.map(function (c) {
-      return '<tr><td data-l="Closed">' + h(fmtDate(c.closedAt)) + '</td><td data-l="Transaction"><a href="#/t/' + h(c.txnId) + '">' + h(c.title) + '</a></td><td data-l="Basis" class="hm"><small class="muted">' + basis[c.basis] + '</small></td><td data-l="Amount" class="r"><b>' + (c.amount === null ? '<span class="muted">—</span>' : ebM(c.amount)) + '</b></td></tr>';
-    }).join('') + '</tbody></table></div>' : '<div class="empty">No closed transactions in ' + h(Y) + '.</div>') +
+    '<div class="ebbar mebbar"><select id="mY" aria-label="Year">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
+    '<button class="btn red" id="mAdd">+ Expense</button><button class="ub" id="mYearSum">Year Summary</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
+    '<div class="ebsum"><div><small>Agent Commission</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed Files</small><b>' + com.length + '</b></div></div>' +
+    '<h2 class="ebh2">Commission Earned</h2>' +
+    (com.length ? '<div class="eblist">' + com.map(mebComCard).join('') + '</div>' : '<div class="empty">No closed transactions in ' + h(Y) + '.</div>') +
     '<h2 class="ebh2">My Expenses</h2>' +
     (ex.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th class="hm">Memo</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + ex.map(function (e) {
       return '<tr data-id="' + h(e.id) + '"><td data-l="Date">' + h(fmtDate(e.date)) + '</td><td data-l="Category">' + h(e.category) + '</td><td data-l="Memo" class="hm">' + h(e.memo || '') + '</td><td data-l="Amount" class="r">' + ebM(-e.amount) + '</td>' +
         '<td class="acts">' + (e.receipt ? '<button class="ub sm mRc">Receipt</button>' : '') + '<button class="ub sm mEd">Edit</button><button class="ub sm mDl" aria-label="Delete">×</button></td></tr>';
-    }).join('') + '</tbody></table></div>' : '<div class="empty">No expenses in ' + h(Y) + ' yet. Add one with + Expense.</div>') +
-    '<h2 class="ebh2">Tax Summary ' + h(Y) + '</h2>' + mebSummaryTable(tin, tout, byCat) + (byCat.length ? '<div class="ebchart">' + ebBars(byCat) + '</div>' : '') + '</div>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">No expenses in ' + h(Y) + ' yet. Add one with + Expense.</div>') + '</div>';
   page('ebooks', html, function () {
     wireBooksSwitch();
     qs('#mY').onchange = function () { MEB.year = this.value; mebRender(); };
     qs('#mAdd').onclick = function () { mebModal(null); };
+    qs('#mYearSum').onclick = function () { mebYearSummary(Y, tin, tout, com.length); };
     qs('#mCsv').onclick = function () {
       var r = [['My E-Books tax summary', Y], [], ['Section', 'Date', 'Item', 'Category', 'Amount']];
-      com.forEach(function (c) { r.push(['Commission income', c.closedAt, c.title, basis[c.basis], c.amount === null ? '' : c.amount.toFixed(2)]); });
+      com.forEach(function (c) { r.push(['Agent Commission', c.closedAt, c.title, basis[c.basis], Number(c.amount).toFixed(2)]); });
       ex.forEach(function (e) { r.push(['Expense', e.date, e.memo || '', e.category, (-e.amount).toFixed(2)]); });
-      r.push([]); r.push(['Total commission income', '', '', '', tin.toFixed(2)]); byCat.forEach(function (c) { r.push(['Expenses: ' + c.label, '', '', '', (-c.a).toFixed(2)]); }); r.push(['Total expenses', '', '', '', (-tout).toFixed(2)]); r.push(['Net', '', '', '', (tin - tout).toFixed(2)]);
+      r.push([]); r.push(['Total Agent Commission', '', '', '', tin.toFixed(2)]); byCat.forEach(function (c) { r.push(['Expenses: ' + c.label, '', '', '', (-c.a).toFixed(2)]); }); r.push(['Total Expenses', '', '', '', (-tout).toFixed(2)]); r.push(['Net', '', '', '', (tin - tout).toFixed(2)]);
       ebCsv('my-ebooks-' + Y + '.csv', r);
     };
     qs('#mPrint').onclick = function () { ebPrint('My E-Books · Tax Summary ' + Y + ' · ' + (S.user.name || ''), mebSummaryTable(tin, tout, byCat) + (ex.length ? '<h2>Expenses</h2><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Memo</th><th class="r">Amount</th></tr></thead><tbody>' + ex.map(function (e) { return '<tr><td>' + h(fmtDate(e.date)) + '</td><td>' + h(e.category) + '</td><td>' + h(e.memo || '') + '</td><td class="r">' + ebM(-e.amount) + '</td></tr>'; }).join('') + '</tbody></table>' : '')); };
@@ -701,10 +756,20 @@ function mebRender() {
     });
   });
 }
+function mebYearSummary(Y, tin, tout, closed) {
+  var net = tin - tout;
+  var m = modal('<h2>Year Summary ' + h(Y) + '</h2><div class="mebyear">' +
+    '<div><span>Agent Commission</span><b>' + ebM(tin) + '</b></div>' +
+    '<div><span>Total Expenses</span><b>' + ebM(tout) + '</b></div>' +
+    '<div class="' + (net < 0 ? 'neg' : '') + '"><span>Net</span><b>' + ebM(net) + '</b></div>' +
+    '<div><span>Closed Files</span><b>' + closed + '</b></div></div>' +
+    '<div class="actions"><button type="button" class="ub" id="mYsClose">Close</button></div>');
+  qs('#mYsClose', m).onclick = m.close;
+}
 function mebSummaryTable(tin, tout, byCat) {
-  return '<div class="ebtable"><table class="ebt mebsum"><tbody><tr><td data-l="">Commission income</td><td class="r"><b>' + ebM(tin) + '</b></td></tr>' +
-    byCat.map(function (c) { return '<tr><td data-l="">Expenses · ' + h(c.label) + '</td><td class="r">' + ebM(-c.a) + '</td></tr>'; }).join('') +
-    '<tr><td data-l="">Total expenses</td><td class="r"><b>' + ebM(-tout) + '</b></td></tr><tr><td data-l=""><b>Net</b></td><td class="r"><b' + (tin - tout < 0 ? ' class="neg"' : '') + '>' + ebM(tin - tout) + '</b></td></tr></tbody></table></div>';
+  return '<div class="ebtable"><table class="ebt mebsum"><tbody><tr><td>Agent Commission</td><td class="r"><b>' + ebM(tin) + '</b></td></tr>' +
+    byCat.map(function (c) { return '<tr><td>Expenses · ' + h(c.label) + '</td><td class="r">' + ebM(-c.a) + '</td></tr>'; }).join('') +
+    '<tr><td>Total Expenses</td><td class="r"><b>' + ebM(-tout) + '</b></td></tr><tr><td><b>Net</b></td><td class="r"><b' + (tin - tout < 0 ? ' class="neg"' : '') + '>' + ebM(tin - tout) + '</b></td></tr></tbody></table></div>';
 }
 function mebModal(e) {
   e = e || { date: new Date().toISOString().slice(0, 10), amount: '', category: '', memo: '' };
@@ -713,7 +778,7 @@ function mebModal(e) {
     '<label>Amount ($)<input type="text" inputmode="decimal" id="mAmt" value="' + h(e.amount ? Number(e.amount).toFixed(2) : '') + '" placeholder="0.00" autocomplete="off"></label>' +
     '<label class="full">Category<select id="mCat"><option value="">Pick a category</option>' + MEB.data.categories.map(function (c) { return '<option' + (c === e.category ? ' selected' : '') + '>' + h(c) + '</option>'; }).join('') + '</select></label>' +
     '<label class="full">Memo<textarea id="mMemo" maxlength="300" rows="2">' + h(e.memo || '') + '</textarea></label>' +
-    '<label class="full">Receipt (optional · PDF, JPG or PNG)' + (e.receipt ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · choosing a file replaces it</span>' : '') + '<input type="file" id="mRc" accept="' + UP_ACCEPT + '"></label></div>' +
+    '<label class="full">Receipt (Optional · PDF, JPG or PNG)' + (e.receipt ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · Choosing a file replaces it</span>' : '') + '<input type="file" id="mRc" accept="' + UP_ACCEPT + '"></label></div>' +
     '<div class="actions"><button class="ub" id="mCn">Cancel</button><button class="btn" id="mSv">Save</button></div>', true);
   qs('#mCn', m).onclick = m.close;
   qs('#mSv', m).onclick = function () {
@@ -747,12 +812,12 @@ function mebReceipt(e) {
 
 /* ---------------- E-Books (1.6.0): owner-only bookkeeping. The server refuses every eb* call from anyone but the owner. ---------------- */
 function canEbooks() { return !!S.user && !!S.user.owner && isAdmin() && (S.ebooks || DEMO); }
-var EB = { data: null, tab: 'ledger', mode: '', f: { from: '', to: '', type: '', cat: '', q: '' }, rep: 'pl', rf: '', rt: '', year: '' };
-var EB_TABS = [['ledger', 'Ledger'], ['payees', 'Payees'], ['categories', 'Categories'], ['1099', '1099-NEC'], ['reports', 'Reports']];
+var EB = { data: null, tab: 'ledger', mode: '', f: { from: '', to: '', type: '', cat: '', q: '' }, rep: 'pl', rf: '', rt: '', year: '', txns: {} };
+var EB_TABS = [['ledger', 'Ledger'], ['deposits', 'Deposits'], ['payees', 'Payees'], ['categories', 'Categories'], ['1099', '1099-NEC'], ['reports', 'Reports']];
 function booksMode() { return (S.user && S.user.owner && EB.mode !== 'agent') ? 'owner' : 'agent'; }
 function ebSwitch(mode) {
-  var ownerOk = !!(S.user && S.user.owner);
-  return '<div class="ebsw" role="group" aria-label="Whose books"><button type="button" id="ebOwn"' + (ownerOk ? '' : ' disabled') + ' class="' + (mode === 'owner' ? 'on' : '') + '" aria-pressed="' + (mode === 'owner') + '">Owner</button><button type="button" id="ebAgt" class="' + (mode === 'agent' ? 'on' : '') + '" aria-pressed="' + (mode === 'agent') + '">Agent</button></div>';
+  if (!(S.user && S.user.owner)) return '';
+  return '<div class="ebsw" role="group" aria-label="Whose books"><button type="button" id="ebOwn" class="' + (mode === 'owner' ? 'on' : '') + '" aria-pressed="' + (mode === 'owner') + '">Owner</button><button type="button" id="ebAgt" class="' + (mode === 'agent' ? 'on' : '') + '" aria-pressed="' + (mode === 'agent') + '">Agent</button></div>';
 }
 function wireBooksSwitch() {
   var o = qs('#ebOwn'), a = qs('#ebAgt');
@@ -806,17 +871,66 @@ function ebView(tab) {
   if (!EB.data) { loading('ebooks'); return ebReload().then(function () { ebRender(); }).catch(function (e) { failView('ebooks', e); }); }
   ebRender();
 }
+function ebFullAddr(t, fallback) {
+  if (t) {
+    var a = addrLines(t), full = [a[0], a[1]].filter(Boolean).join(', ');
+    if (full) return full;
+  }
+  return arguments.length > 1 ? fallback : 'Transaction';
+}
+function ebPendTxn(batch) {
+  var loaded = batch && EB.txns && EB.txns[batch.txnId];
+  if (loaded) return loaded;
+  var books = batch ? ebTxn(batch.txnId) : null;
+  if (books && (books.intake || books.address)) return books;
+  var title = (batch && batch.title) || (books && books.title) || '';
+  return title ? { title: title } : {};
+}
+function ebPendTitle(batch) {
+  return ebFullAddr(ebPendTxn(batch), '') || 'Transaction';
+}
+/* Street + unit on line 1. City, state, and ZIP on line 2. Same source as the pending card title. */
+function ebPendAddrHtml(t) {
+  var a = addrLines(t || {});
+  var street = a[0] || 'Transaction';
+  return '<span class="ebaddr1">' + h(street) + '</span>' + (a[1] ? '<span class="ebaddr2">' + h(a[1]) + '</span>' : '');
+}
+function ebLoadPendTxns() {
+  var ids = [];
+  function add(id) { if (id && ids.indexOf(id) < 0) ids.push(id); }
+  (EB.cdaPending || []).forEach(function (r) { add(r.txnId); });
+  ((EB.data && EB.data.entries) || []).forEach(function (e) { add(e.txnId); });
+  if (!ids.length) { EB.txns = {}; return Promise.resolve(EB.txns); }
+  return Promise.all(ids.map(function (id) {
+    return api('getTransaction', { id: id }).then(function (pack) { return { id: id, txn: pack && pack.txn }; }, function (e) {
+      if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+      return { id: id, txn: null };
+    });
+  })).then(function (rows) {
+    var map = {};
+    rows.forEach(function (r) { if (r.txn) map[r.id] = r.txn; });
+    EB.txns = map;
+    return map;
+  });
+}
 function ebReload() {
   return api('ebLoad').then(function (d) {
     EB.data = d;
-    return api('ebCdaPending').then(function (p) { EB.cdaPending = (p && p.pending) || []; }, function () { EB.cdaPending = []; });
+    return api('ebCdaPending').then(function (p) { EB.cdaPending = (p && p.pending) || []; }, function () { EB.cdaPending = []; }).then(function () {
+      return api('ebDeposits').then(function (d) { EB.deposits = d || { pending: [], registered: [] }; }, function () { EB.deposits = { pending: [], registered: [] }; });
+    }).then(ebLoadPendTxns);
   });
 }
 function ebAfter(msg) { return ebReload().then(function () { if (msg) toast(msg); page.keepScroll = true; ebRender(); }); }
 function ebRender() {
   var pendN = ebPendingBatches().length;
-  var tabs = '<div class="ebtabs" role="tablist">' + EB_TABS.map(function (t) { return '<a role="tab" href="#/ebooks/' + t[0] + '" class="' + (EB.tab === t[0] ? 'on' : '') + '" aria-selected="' + (EB.tab === t[0]) + '">' + t[1] + (t[0] === 'ledger' && pendN ? ' <span class="ebflag" aria-label="' + pendN + ' waiting for approval">' + pendN + '</span>' : '') + '</a>'; }).join('') + '</div>';
-  var body = ({ ledger: ebLedger, payees: ebPayees, categories: ebCats, '1099': eb1099View, reports: ebReports })[EB.tab]();
+  var depN = ((EB.deposits && EB.deposits.pending) || []).length;
+  var tabs = '<div class="ebtabs" role="tablist">' + EB_TABS.map(function (t) {
+    var n = t[0] === 'ledger' ? pendN : (t[0] === 'deposits' ? depN : 0);
+    var label = t[0] === 'ledger' ? ' waiting for approval' : ' waiting for deposit';
+    return '<a role="tab" href="#/ebooks/' + t[0] + '" class="' + (EB.tab === t[0] ? 'on' : '') + '" aria-selected="' + (EB.tab === t[0]) + '">' + t[1] + (n ? ' <span class="ebflag" aria-label="' + n + label + '">' + n + '</span>' : '') + '</a>';
+  }).join('') + '</div>';
+  var body = ({ ledger: ebLedger, deposits: ebDepositsView, payees: ebPayees, categories: ebCats, '1099': eb1099View, reports: ebReports })[EB.tab]();
   page('ebooks', '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('owner') + '</div>' + tabs + '<div id="ebbody">' + body.html + '</div></div>', function () { wireBooksSwitch(); if (body.wire) body.wire(); });
 }
 
@@ -831,12 +945,12 @@ function ebFiltered() {
 }
 function ebCatOptions(type, sel, withArchived) {
   return EB.data.categories.filter(function (c) { return (!type || c.type === type) && (withArchived || !c.archived || c.id === sel); })
-    .map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + h(c.name + (type ? '' : ' (' + c.type + ')') + (c.archived ? ' · archived' : '')) + '</option>'; }).join('');
+    .map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + h(c.name + (type ? '' : ' (' + c.type + ')') + (c.archived ? ' · Archived' : '')) + '</option>'; }).join('');
 }
 function ebPendingCat(r) {
   var mark = String((r && (r.kind || r.kinds)) || '') + ' ' + String((r && r.importKey) || '');
-  if (r && r.type === 'expense') return 'Agent Commission Payouts';
-  if (mark.indexOf('admin_fee') >= 0) return 'Admin Fee';
+  if (r && r.type === 'expense') return 'Agent Commission';
+  if (mark.indexOf('admin_fee') >= 0) return 'Compliance Fee';
   return 'Commission Income';
 }
 function ebPendingVisible() {
@@ -862,6 +976,122 @@ function ebPendingBatches() {
   });
   return order.map(function (id) { return by[id]; });
 }
+function ebDay(s) {
+  var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return s || '';
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+function ebSplitAddr(s) {
+  var bits = String(s || '').trim().split(/\s*,\s*/).filter(Boolean);
+  if (!bits.length) return ['', ''];
+  return [bits[0], bits.slice(1).join(', ')];
+}
+function ebMemoAddr(memo) {
+  var s = String(memo || '').trim(), tail, cand = '', m;
+  if (!s) return null;
+  tail = s.split(/\s*[·•|]\s*/).pop();
+  if (/^\d{1,6}\s+\S/.test(tail)) cand = tail;
+  else if (/^\d{1,6}\s+\S/.test(s)) cand = s;
+  else {
+    m = s.match(/\b(\d{1,6}\s+[A-Za-z0-9.'#\-]+(?:\s+[A-Za-z0-9.'#\-]+){0,6}(?:,\s*[A-Za-z .'\-]+)?(?:,\s*[A-Z]{2})?(?:\s+\d{5}(?:-\d{4})?)?)/);
+    if (m) cand = m[1];
+  }
+  return cand ? ebSplitAddr(cand) : null;
+}
+function ebEntryAddrLines(e, t) {
+  var a, parsed, memo = ebMemoAddr(e.memo);
+  if (t) {
+    a = addrLines(t);
+    if (a[0]) {
+      if (memo && memo[0] && memo[1] && memo[1].length > String(a[1] || '').length) return memo;
+      return a;
+    }
+    if (t.title && t.title !== 'Transaction') {
+      parsed = ebSplitAddr(t.title);
+      if (parsed[0]) {
+        if (memo && memo[0] && memo[1] && memo[1].length > String(parsed[1] || '').length) return memo;
+        return parsed;
+      }
+    }
+  }
+  return memo;
+}
+function ebAddrHtml(lines, txnId) {
+  var inner;
+  if (!lines || !lines[0]) return '';
+  inner = '<span class="ebent-st">' + h(lines[0]) + '</span>' + (lines[1] ? '<span class="ebent-city">' + h(lines[1]) + '</span>' : '');
+  return txnId ? '<a class="ebent-addr" href="#/t/' + h(txnId) + '">' + inner + '</a>' : '<div class="ebent-addr">' + inner + '</div>';
+}
+function ebIco(kind) {
+  if (kind === 'edit') return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12.5 6.5l5 5M4 20l.9-4.1L16.2 4.6a1.8 1.8 0 0 1 2.5 0l.7.7a1.8 1.8 0 0 1 0 2.5L8.1 19.1 4 20z"/></svg>';
+  if (kind === 'del') return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M9 7V5h6v2M8 7l.8 13h6.4L16 7"/></svg>';
+  return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 4h6l4 4v12H8zM14 4v4h4"/></svg>';
+}
+function ebPayeeKind(e) {
+  return e && e.payeeType === 'agent' ? 'Agent' : (e && e.payeeType === 'vendor' ? 'Vendor' : '');
+}
+function ebSignedAmt(amount, expense) {
+  return '<b class="ebent-amt ' + (expense ? 'expense' : 'income') + '">' + (expense ? '−' : '+') + ebM(Math.abs(Number(amount) || 0)) + '</b>';
+}
+function ebEntryActs(e) {
+  return '<div class="ebent-acts">' + (e.receiptId ? '<button type="button" class="ebico-btn ebRc" title="View Receipt" aria-label="View Receipt">' + ebIco('rc') + '</button>' : '') +
+    '<button type="button" class="ebico-btn ebEd" title="Edit Entry" aria-label="Edit Entry">' + ebIco('edit') + '</button>' +
+    '<button type="button" class="ebico-btn ebDel" title="Delete Entry" aria-label="Delete Entry">' + ebIco('del') + '</button></div>';
+}
+function ebEntryCard(e) {
+  var t = ebTxn(e.txnId), c = ebCat(e.categoryId), kind = ebPayeeKind(e);
+  var meta = [kind, ebDay(e.date)].filter(Boolean).join(' · ');
+  var addr = ebEntryAddrLines(e, t);
+  return '<article class="ebent" data-id="' + h(e.id) + '"><div class="ebent-top"><b class="ebent-payee">' + h(e.payeeName || '—') + '</b>' + ebSignedAmt(e.amount, e.type === 'expense') + '</div>' +
+    '<div class="ebent-cat"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span><span class="ebent-cname">' + h(c.name) + '</span>' + (e.source === 'import' ? '<small class="ebimp">Imported</small>' : '') + '</div>' +
+    (meta ? '<div class="ebent-meta">' + h(meta) + '</div>' : '') + ebAddrHtml(addr, t && t.id) +
+    ebEntryActs(e) + '</article>';
+}
+function ebGroupNet(rows) {
+  var n = 0;
+  (rows || []).forEach(function (e) { n += e.type === 'expense' ? -(Number(e.amount) || 0) : (Number(e.amount) || 0); });
+  return Math.round(n * 100) / 100;
+}
+function ebGroupDate(rows) {
+  var best = '';
+  (rows || []).forEach(function (e) { if (e && e.date && String(e.date) > best) best = String(e.date); });
+  return best;
+}
+function ebLedgerItems(rows) {
+  var out = [], seen = {}, i, e, id, pack;
+  rows = rows || [];
+  for (i = 0; i < rows.length; i++) {
+    e = rows[i];
+    id = String(e.txnId || '');
+    if (!id) { out.push({ single: e }); continue; }
+    if (seen[id]) { seen[id].rows.push(e); continue; }
+    pack = { txnId: id, rows: [e] };
+    seen[id] = pack;
+    out.push(pack);
+  }
+  return out;
+}
+function ebGroupAddrHtml(txnId) {
+  var t = ebPendTxn({ txnId: txnId }), inner = ebPendAddrHtml(t);
+  return txnId ? '<a class="ebgrp-addr" href="#/t/' + h(txnId) + '">' + inner + '</a>' : '<div class="ebgrp-addr">' + inner + '</div>';
+}
+function ebGroupRow(e) {
+  var c = ebCat(e.categoryId), kind = ebPayeeKind(e);
+  return '<div class="ebgrp-row" data-id="' + h(e.id) + '"><div class="ebgrp-who"><b class="ebgrp-payee">' + h(e.payeeName || '—') + '</b>' +
+    (kind ? '<small class="ebgrp-kind">' + h(kind) + '</small>' : '') + '</div>' +
+    ebSignedAmt(e.amount, e.type === 'expense') +
+    '<div class="ebent-cat"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span><span class="ebent-cname">' + h(c.name) + '</span>' + (e.source === 'import' ? '<small class="ebimp">Imported</small>' : '') + '</div>' +
+    ebEntryActs(e) + '</div>';
+}
+function ebTxnCard(group) {
+  var rows = group.rows || [], net = ebGroupNet(rows), date = ebDay(ebGroupDate(rows));
+  return '<article class="ebent ebgrp" data-txn="' + h(group.txnId) + '"><div class="ebgrp-top"><div class="ebgrp-head">' +
+    ebGroupAddrHtml(group.txnId) + (date ? '<div class="ebgrp-date">' + h(date) + '</div>' : '') + '</div>' +
+    ebSignedAmt(net, net < 0) + '</div><div class="ebgrp-rows">' + rows.map(ebGroupRow).join('') + '</div></article>';
+}
+function ebLedgerCard(item) {
+  return item.single ? ebEntryCard(item.single) : ebTxnCard(item);
+}
 function ebLedger() {
   var f = EB.f, rows = ebFiltered(), tin = 0, tout = 0, waiting = ebPendingVisible();
   rows.forEach(function (e) { if (e.type === 'income') tin += e.amount; else tout += e.amount; });
@@ -872,18 +1102,12 @@ function ebLedger() {
     '<label>Category<select id="fCat"><option value="">All</option>' + ebCatOptions(f.type, f.cat, true) + '</select></label>' +
     '<label class="grow">Search<input type="search" id="fQ" value="' + h(f.q) + '" placeholder="Payee, memo, address…"></label></div>' +
     '<div class="ebsum"><div><small>Income</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Entries</small><b>' + rows.length + '</b></div></div>';
-  if (batches.length) html += '<p class="sub">Each closed, archived file is one batch. Open it to review the agent commission going out and the broker commission and admin fee coming in. These amounts are not included in the totals, reports, or 1099. Checklist compliance review is separate.</p><div class="ebtable"><table class="ebt"><thead><tr><th>Status</th><th>Category</th><th>Transaction</th><th>Source</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + batches.map(function (b) {
+  if (batches.length) html += '<div class="ebpends">' + batches.map(function (b) {
     var inn = 0, out = 0; b.rows.forEach(function (r) { if (r.type === 'income') inn += Number(r.amount) || 0; else out += Number(r.amount) || 0; });
-    var t = ebTxn(b.txnId), title = b.title || (t && t.title) || 'Transaction';
-    return '<tr class="ebpendrow" data-cda="' + h(b.txnId) + '"><td data-l="Status"><span class="ebflag">Pending</span></td><td data-l="Category">Signed CDA</td><td data-l="Transaction">' + h(title) + '</td><td data-l="Source" class="src">Version ' + h(b.version || '') + ' · ' + b.rows.length + ' lines</td><td data-l="Amount" class="r">In ' + ebM(inn) + '<br>Out ' + ebM(out) + '</td><td class="acts"><button type="button" class="ebred" aria-label="Review Pending CDA Amount for ' + h(title) + '"><span aria-hidden="true">!</span> Review</button></td></tr>';
-  }).join('') + '</tbody></table></div>';
-  html += rows.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th class="hm">Method</th><th class="hm">Memo / Transaction</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + rows.map(function (e) {
-    var t = ebTxn(e.txnId), c = ebCat(e.categoryId);
-    return '<tr data-id="' + h(e.id) + '"><td data-l="Date">' + h(fmtDate(e.date)) + '</td><td data-l="Category"><span class="ebtype ' + e.type + '">' + (e.type === 'income' ? 'In' : 'Out') + '</span>' + h(c.name) + '</td><td data-l="Payee">' + h(e.payeeName || '—') + (e.payeeType === 'agent' ? ' <small class="muted">agent</small>' : '') + '</td>' +
-      '<td data-l="Method" class="hm">' + h(e.method || '') + '</td><td data-l="Memo" class="hm">' + h(e.memo || '') + (t ? '<br><a href="#/t/' + h(t.id) + '" class="muted">' + h(t.title) + '</a>' : '') + (e.source === 'import' ? ' <small class="ebimp">imported</small>' : '') + '</td>' +
-      '<td data-l="Amount" class="r amt ' + e.type + '">' + (e.type === 'expense' ? '−' : '') + ebM(e.amount) + '</td>' +
-      '<td class="acts">' + (e.receiptId ? '<button class="ub sm ebRc" title="View receipt" aria-label="View receipt">📎</button>' : '') + '<button class="ub sm ebEd">Edit</button><button class="ub sm ebDel" aria-label="Delete entry">×</button></td></tr>';
-  }).join('') + '</tbody></table></div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
+    var title = ebPendTitle(b);
+    return '<article class="ebpend" data-cda="' + h(b.txnId) + '"><div class="ebpend-top"><span class="ebflag">Pending</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(ebPendTxn(b)) + '</h2><p class="ebpend-meta">CDA</p><div class="ebpend-amts"><div><small>In</small><b>' + ebM(inn) + '</b></div><div><small>Out</small><b>' + ebM(out) + '</b></div></div><button type="button" class="ebrev" aria-label="Review Pending CDA Amount for ' + h(title) + '">Review</button></article>';
+  }).join('') + '</div>';
+  html += rows.length ? '<div class="eblist">' + ebLedgerItems(rows).map(ebLedgerCard).join('') + '</div>' : '<div class="empty">' + (EB.data.entries.length ? 'No entries match these filters.' : 'No entries yet. Add income or an expense. Signed CDA amounts appear here after the file is closed and archived.') + '</div>';
   return { html: html, wire: function () {
     var set = function (k, v) { EB.f[k] = v; if (k === 'type') EB.f.cat = ''; page.keepScroll = true; ebRender(); };
     qs('#fFrom').onchange = function () { set('from', this.value); }; qs('#fTo').onchange = function () { set('to', this.value); };
@@ -892,16 +1116,16 @@ function ebLedger() {
     qs('#ebAddIn').onclick = function () { ebEntryModal(null, 'income'); }; qs('#ebAddEx').onclick = function () { ebEntryModal(null, 'expense'); };
     qs('#ebCsvL').onclick = function () { ebCsv('e-books-ledger.csv', [['Date', 'Type', 'Category', 'Payee', 'Payee type', 'Method', 'Memo', 'Transaction', 'Amount', 'Receipt']].concat(rows.map(function (e) { var t = ebTxn(e.txnId); return [e.date, e.type, ebCat(e.categoryId).name, e.payeeName, e.payeeType, e.method, e.memo, t ? t.title : '', (e.type === 'expense' ? -e.amount : e.amount).toFixed(2), e.receiptName || '']; }))); };
     qs('#ebPrintL').onclick = function () { ebPrint('Ledger' + ebRangeLabel(f.from, f.to), '<table class="ebt"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th>Memo</th><th class="r">Amount</th></tr></thead><tbody>' + rows.map(function (e) { return '<tr><td>' + h(fmtDate(e.date)) + '</td><td>' + h(ebCat(e.categoryId).name) + '</td><td>' + h(e.payeeName) + '</td><td>' + h(e.memo) + '</td><td class="r">' + (e.type === 'expense' ? '−' : '') + ebM(e.amount) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td colspan="4">Income ' + ebM(tin) + ' · Expenses ' + ebM(tout) + '</td><td class="r"><b>' + ebM(tin - tout) + '</b></td></tr></tfoot></table>'); };
-    qsa('.ebt tr[data-id]').forEach(function (tr) {
-      var id = tr.getAttribute('data-id'), e = EB.data.entries.filter(function (x) { return x.id === id; })[0];
-      var ed = qs('.ebEd', tr), dl = qs('.ebDel', tr), rc = qs('.ebRc', tr);
-      ed.onclick = function () { ebEntryModal(e); };
-      dl.onclick = function () { ebDeleteEntry(e); };
+    qsa('.eblist [data-id]').forEach(function (card) {
+      var id = card.getAttribute('data-id'), e = EB.data.entries.filter(function (x) { return x.id === id; })[0];
+      var ed = qs('.ebEd', card), dl = qs('.ebDel', card), rc = qs('.ebRc', card);
+      if (ed) ed.onclick = function () { ebEntryModal(e); };
+      if (dl) dl.onclick = function () { ebDeleteEntry(e); };
       if (rc) rc.onclick = function () { ebOpenReceipt(e); };
     });
-    qsa('tr[data-cda] .ebred').forEach(function (b) {
+    qsa('.ebpend[data-cda] .ebrev').forEach(function (b) {
       b.onclick = function () {
-        var id = b.closest('tr').getAttribute('data-cda');
+        var id = b.closest('[data-cda]').getAttribute('data-cda');
         var batch = ebPendingBatches().filter(function (x) { return x.txnId === id; })[0];
         if (batch) ebCdaBatch(batch, this);
       };
@@ -910,17 +1134,16 @@ function ebLedger() {
 }
 function ebCdaBatch(batch, opener) {
   var t = ebTxn(batch.txnId);
-  var close = t && /^\d{4}-\d{2}-\d{2}$/.test(String(t.closedAt || '').slice(0, 10)) ? String(t.closedAt).slice(0, 10) : '';
+  var addr = ebPendAddrHtml(ebPendTxn(batch));
   var lines = batch.rows.map(function (r) {
     var income = r.type === 'income';
-    return '<div><dt>' + (income ? 'Income · ' + ebPendingCat(r) : 'Expense · Agent commission') + '</dt><dd>' + h(r.payeeName || '—') + ' · <b>' + ebM(r.amount) + '</b></dd></div>';
+    return '<div><dt>' + (income ? 'Income · ' + ebPendingCat(r) : 'Expense · Agent Commission') + '</dt><dd>' + h(r.payeeName || '—') + ' · <b>' + ebM(r.amount) + '</b></dd></div>';
   }).join('');
-  var gate = 'Approving this amount does not add it to income. Broker commission and the admin fee are recorded only after the commission check deposit date is confirmed and the check matches the signed CDA total gross. Agent commission is recorded on the actual escrow closing date' + (close ? ' ' + fmtDate(close) : '') + '. The agent is not asked for a deposit date.';
   opener = opener || document.activeElement;
-  var m = modal('<h2>Review CDA Batch</h2><p class="sub">One closed file. This is owner amount approval. It does not approve the checklist item. Compliance review stays separate.</p><div id="cdaRv"></div><dl class="ebkv">' +
-    '<div><dt>Transaction</dt><dd>' + (t ? '<a href="#/t/' + h(t.id) + '">' + h(t.title) + '</a>' : h(batch.title || '—')) + '</dd></div>' +
+  var m = modal('<h2>Review CDA Batch</h2><div id="cdaRv"></div><dl class="ebkv">' +
+    '<div><dt>Transaction</dt><dd>' + (t ? '<a href="#/t/' + h(t.id) + '">' + addr + '</a>' : addr) + '</dd></div>' +
     '<div><dt>Signed CDA</dt><dd>' + (batch.version ? 'Version ' + h(batch.version) : 'Latest signed version') + '</dd></div>' +
-    lines + '</dl><p>' + h(gate) + '</p><div class="actions"><button type="button" class="ub" id="cdaNo">Not Now</button><button type="button" class="ub" id="cdaRj">Reject</button><button type="button" class="ebred" id="cdaYes">Approve This Batch</button></div>', true);
+    lines + '</dl><div class="actions"><button type="button" class="ub" id="cdaNo">Not Now</button><button type="button" class="ub" id="cdaRj">Reject</button><button type="button" class="ebred" id="cdaYes">Approve This Batch</button></div>', true);
   function restore() { if (opener && opener.focus) setTimeout(function () { opener.focus(); }, 0); }
   function dismiss() { m.close(); restore(); }
   qs('.close', m).onclick = dismiss;
@@ -936,7 +1159,6 @@ function ebCdaBatch(batch, opener) {
       if (decision === 'reject') parts.push('Rejected. Nothing was posted.');
       else {
         if (res.approved) parts.push('Recorded ' + res.approved + ' amount' + (res.approved === 1 ? '' : 's') + '.');
-        if (res.awaitingDeposit) parts.push('Brokerage income was not added. It waits for the deposit date.');
         if (res.missingCloseDate) parts.push('Agent commission was not recorded. The actual escrow closing date is missing.');
         if (!parts.length) parts.push('Nothing new was posted.');
       }
@@ -946,7 +1168,56 @@ function ebCdaBatch(batch, opener) {
   qs('#cdaRj', m).onclick = function () { decide('reject'); };
   qs('#cdaYes', m).onclick = function () { decide('approve'); };
 }
-function ebRangeLabel(from, to) { return from || to ? ' · ' + (from ? fmtDate(from) : 'start') + ' – ' + (to ? fmtDate(to) : 'today') : ''; }
+function ebDepositCard(row, registered) {
+  var title = ebFullAddr(row, '') || 'Transaction';
+  var meta = registered
+    ? '<p class="ebpend-meta">Registered · ' + h(fmtDate(row.depositDate)) + (row.checkNumber ? ' · Check ' + h(row.checkNumber) : '') + '</p>'
+    : '';
+  var amtLabel = registered ? 'Amount' : 'Expected Check';
+  var amt = registered && row.amount !== '' && row.amount != null ? row.amount : row.expected;
+  return '<article class="ebpend ebdep" data-dep="' + h(row.txnId) + '"><div class="ebpend-top"><span class="ebflag">' + (registered ? 'Registered' : 'Pending') + '</span></div><h2 class="ebpend-title">' + ebPendAddrHtml(row) + '</h2>' + meta +
+    '<div class="ebpend-amts"><div><small>Closing Date</small><b>' + h(fmtDate(row.closedAt) || '—') + '</b></div><div><small>' + amtLabel + '</small><b>' + ebM(amt) + '</b></div></div>' +
+    (registered ? '' : '<button type="button" class="ebrev ebdepGo" aria-label="Register Deposit for ' + h(title) + '">Register Deposit</button>') + '</article>';
+}
+function ebDepositsView() {
+  var pack = EB.deposits || { pending: [], registered: [] };
+  var pending = pack.pending || [], registered = pack.registered || [];
+  var html = pending.length ? '<div class="ebpends">' + pending.map(function (row) { return ebDepositCard(row, false); }).join('') + '</div>' : '<div class="empty">No deposits are waiting.</div>';
+  if (registered.length) html += '<h2 class="ebh2">Registered</h2><div class="ebpends">' + registered.map(function (row) { return ebDepositCard(row, true); }).join('') + '</div>';
+  return { html: html, wire: function () {
+    qsa('.ebdepGo').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('[data-dep]').getAttribute('data-dep');
+        var row = pending.filter(function (x) { return x.txnId === id; })[0];
+        if (row) ebDepositModal(row, this);
+      };
+    });
+  } };
+}
+function ebDepositModal(row, opener) {
+  opener = opener || document.activeElement;
+  var m = modal('<h2>Register Deposit</h2><div id="depRv"></div><dl class="ebkv"><div><dt>Transaction</dt><dd>' + ebPendAddrHtml(row) + '</dd></div><div><dt>Closing Date</dt><dd>' + h(fmtDate(row.closedAt) || '—') + '</dd></div><div><dt>Expected Check</dt><dd>' + ebM(row.expected) + '</dd></div></dl>' +
+    '<div class="ebform"><label>Date Deposited<input type="date" id="depDate"></label><label>Check #<input id="depNum" maxlength="40" autocomplete="off"></label><label>Amount<input id="depAmt" inputmode="decimal" placeholder="0.00" autocomplete="off"></label></div>' +
+    '<div class="actions"><button type="button" class="ub" id="depNo">Not Now</button><button type="button" class="btn" id="depYes">Register Deposit</button></div>', true);
+  function restore() { if (opener && opener.focus) setTimeout(function () { opener.focus(); }, 0); }
+  function dismiss() { m.close(); restore(); }
+  qs('.close', m).onclick = dismiss;
+  m.addEventListener('click', function (e) { if (e.target === m) restore(); });
+  m.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
+  qs('#depNo', m).onclick = dismiss;
+  qs('#depDate', m).focus();
+  qs('#depYes', m).onclick = function () {
+    var date = qs('#depDate', m).value, num = qs('#depNum', m).value.trim(), amt = qs('#depAmt', m).value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !num || !(Number(String(amt).replace(/[$,\s]/g, '')) > 0)) { qs('#depRv', m).innerHTML = '<div class="err">Enter the date deposited, the check number, and the amount.</div>'; return; }
+    var b = this; b.disabled = true;
+    api('ebConfirmEscrowCheck', { txnId: row.txnId, depositDate: date, checkNumber: num, amount: amt }).then(function (d) {
+      var c = (d && d.escrowCheck) || {};
+      m.close();
+      return ebAfter(c.match ? 'Deposit registered.' : 'Recorded. The check does not match the CDA.');
+    }, function (e) { b.disabled = false; qs('#depRv', m).innerHTML = '<div class="err">' + h(e.message) + '</div>'; });
+  };
+}
+function ebRangeLabel(from, to) { return from || to ? ' · ' + (from ? fmtDate(from) : 'Start') + ' – ' + (to ? fmtDate(to) : 'Today') : ''; }
 function ebDeleteEntry(e) {
   confirmModal('Delete this entry?', h(ebCat(e.categoryId).name) + ' · ' + h(e.payeeName || '') + ' · <b>' + ebM(e.amount) + '</b> on ' + h(fmtDate(e.date)) + '.' + (e.source === 'import' ? '<br>It was imported from a transaction; you can import it again later.' : ''), 'Delete', function () {
     return api('ebDeleteEntry', { id: e.id }).then(function () { qsa('.modal').forEach(function (m) { if (m.close) m.close(); }); return ebAfter('Entry deleted.'); });
@@ -961,18 +1232,18 @@ function ebPayeeOptions(sel) {
 function ebEntryModal(e, type) {
   e = e || { type: type, date: new Date().toISOString().slice(0, 10), amount: '', categoryId: '', payeeType: '', payeeId: '', payeeName: '', method: '', memo: '', txnId: '' };
   var st = { type: e.type };
-  var txOpts = '<option value="">None</option>' + EB.data.txns.map(function (t) { return '<option value="' + h(t.id) + '"' + (t.id === e.txnId ? ' selected' : '') + '>' + h(t.title + (t.closedAt ? ' · closed ' + fmtDate(t.closedAt) : '')) + '</option>'; }).join('');
+  var txOpts = '<option value="">None</option>' + EB.data.txns.map(function (t) { return '<option value="' + h(t.id) + '"' + (t.id === e.txnId ? ' selected' : '') + '>' + h(t.title + (t.closedAt ? ' · Closed ' + fmtDate(t.closedAt) : '')) + '</option>'; }).join('');
   var m = modal('<h2>' + (e.id ? 'Edit Entry' : 'New Entry') + '</h2><div id="ee"></div>' +
     '<div class="seg ebseg" role="group" aria-label="Type"><button type="button" data-t="income">Income</button><button type="button" data-t="expense">Expense</button></div>' +
     '<div class="ebform"><label>Date<input type="date" id="eDate" value="' + h(e.date) + '" required></label>' +
     '<label>Amount ($)<input type="text" inputmode="decimal" id="eAmt" value="' + h(e.amount ? Number(e.amount).toFixed(2) : '') + '" placeholder="0.00" autocomplete="off"></label>' +
     '<label>Category<select id="eCat"></select></label>' +
     '<label>Payee<select id="ePay">' + ebPayeeOptions(e.payeeType ? e.payeeType + ':' + e.payeeId : '') + '</select></label>' +
-    '<label id="ePnL">Payee / payer name (optional)<input type="text" id="ePn" maxlength="120" value="' + h(e.payeeType ? '' : e.payeeName) + '"></label>' +
+    '<label id="ePnL">Payee / payer name (Optional)<input type="text" id="ePn" maxlength="120" value="' + h(e.payeeType ? '' : e.payeeName) + '"></label>' +
     '<label>Payment method<select id="eMeth"><option value="">—</option>' + (EB.data.methods || []).map(function (x) { return '<option' + (x === e.method ? ' selected' : '') + '>' + h(x) + '</option>'; }).join('') + '</select></label>' +
-    '<label class="full">Linked transaction (optional)<select id="eTx">' + txOpts + '</select></label>' +
+    '<label class="full">Linked transaction (Optional)<select id="eTx">' + txOpts + '</select></label>' +
     '<label class="full">Memo<textarea id="eMemo" maxlength="500" rows="2">' + h(e.memo) + '</textarea></label>' +
-    '<label class="full">Receipt (optional · PDF, JPG or PNG)' + (e.receiptId ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · choosing a file replaces it</span>' : '') + '<input type="file" id="eRc" accept="' + UP_ACCEPT + '"></label></div>' +
+    '<label class="full">Receipt (Optional · PDF, JPG or PNG)' + (e.receiptId ? '<span class="sub"> On file: ' + h(e.receiptName) + ' · Choosing a file replaces it</span>' : '') + '<input type="file" id="eRc" accept="' + UP_ACCEPT + '"></label></div>' +
     '<div class="actions">' + (e.id ? '<button class="ub" id="eDel">Delete</button><span class="hspace"></span>' : '') + '<button class="ub" id="eCn">Cancel</button><button class="btn" id="eSv">Save</button></div>', true);
   function paintType() {
     qsa('.ebseg button', m).forEach(function (b) { var on = b.getAttribute('data-t') === st.type; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -1009,14 +1280,14 @@ function ebOpenReceipt(e) {
 /* ---- Payees ---- */
 function ebTinCell(p) { return p.hasTin ? '•••-••-' + h(p.tinLast4) : '<span class="ebwarn">Missing</span>'; }
 function ebPayees() {
-  var html = '<h2 class="ebh2">Agents <small class="muted">from Transaction Center users</small></h2><div class="ebtable"><table class="ebt"><thead><tr><th>Agent</th><th class="hm">Email</th><th>Default Split</th><th>TIN</th><th class="hm">Address</th><th></th></tr></thead><tbody>' +
+  var html = '<h2 class="ebh2">Agents <small class="muted">From Transaction Center users</small></h2><div class="ebtable"><table class="ebt"><thead><tr><th>Agent</th><th class="hm">Email</th><th>Default Split</th><th>TIN</th><th class="hm">Address</th><th></th></tr></thead><tbody>' +
     EB.data.agents.map(function (a) {
     var owed = ebPendingVisible().filter(function (p) { return p.type === 'expense' && p.payeeType === 'agent' && p.payeeId === a.id; });
-    return '<tr data-a="' + h(a.id) + '"><td data-l="Agent">' + h(a.name) + (a.active ? '' : ' <small class="muted">inactive</small>') + (owed.length ? ' <span class="ebflag">Pending</span>' : '') + '</td><td data-l="Email" class="hm">' + h(a.email) + '</td><td data-l="Split">' + (a.splitPct === '' ? '—' : h(a.splitPct) + '%') + (a.capAmount === '' || a.capAmount == null ? '' : '<br><small class="muted">cap ' + ebM(a.capAmount) + '</small>') + '</td><td data-l="TIN">' + ebTinCell(a) + '</td><td data-l="Address" class="hm">' + h(a.address || '—') + '</td><td class="acts">' + (owed.length ? '<button type="button" class="ebred ebAgPend" data-txn="' + h(owed[0].txnId) + '" aria-label="Review Pending CDA Amount for ' + h(a.name) + '"><span aria-hidden="true">!</span> Review</button>' : '') + '<button class="ub sm ebAg">Edit</button></td></tr>';
+    return '<tr data-a="' + h(a.id) + '"><td data-l="Agent">' + h(a.name) + (a.active ? '' : ' <small class="muted">Inactive</small>') + (owed.length ? ' <span class="ebflag">Pending</span>' : '') + '</td><td data-l="Email" class="hm">' + h(a.email) + '</td><td data-l="Split">' + (a.splitPct === '' ? '—' : h(a.splitPct) + '%') + (a.capAmount === '' || a.capAmount == null ? '' : '<br><small class="muted">Cap ' + ebM(a.capAmount) + '</small>') + '</td><td data-l="TIN">' + ebTinCell(a) + '</td><td data-l="Address" class="hm">' + h(a.address || '—') + '</td><td class="acts">' + (owed.length ? '<button type="button" class="ebred ebAgPend" data-txn="' + h(owed[0].txnId) + '" aria-label="Review Pending CDA Amount for ' + h(a.name) + '"><span aria-hidden="true">!</span> Review</button>' : '') + '<button class="ub sm ebAg">Edit</button></td></tr>';
   }).join('') + '</tbody></table></div>' +
     '<h2 class="ebh2">Vendors <button class="btn sm" id="vAdd">+ Vendor</button></h2>' +
     (EB.data.vendors.length ? '<div class="ebtable"><table class="ebt"><thead><tr><th>Vendor</th><th class="hm">Email / phone</th><th>1099</th><th>TIN</th><th class="hm">Address</th><th></th></tr></thead><tbody>' + EB.data.vendors.map(function (v) {
-      return '<tr data-v="' + h(v.id) + '" class="' + (v.archived ? 'arch' : '') + '"><td data-l="Vendor">' + h(v.name) + (v.archived ? ' <small class="muted">archived</small>' : '') + '</td><td data-l="Contact" class="hm">' + h([v.email, v.phone].filter(Boolean).join(' · ') || '—') + '</td><td data-l="1099">' + (v.is1099 ? '<span class="ebyes">Yes</span>' : 'No') + '</td><td data-l="TIN">' + (v.is1099 ? ebTinCell(v) : (v.hasTin ? '•••-••-' + h(v.tinLast4) : '—')) + '</td><td data-l="Address" class="hm">' + h(v.address || '—') + '</td><td class="acts"><button class="ub sm ebVe">Edit</button></td></tr>';
+      return '<tr data-v="' + h(v.id) + '" class="' + (v.archived ? 'arch' : '') + '"><td data-l="Vendor">' + h(v.name) + (v.archived ? ' <small class="muted">Archived</small>' : '') + '</td><td data-l="Contact" class="hm">' + h([v.email, v.phone].filter(Boolean).join(' · ') || '—') + '</td><td data-l="1099">' + (v.is1099 ? '<span class="ebyes">Yes</span>' : 'No') + '</td><td data-l="TIN">' + (v.is1099 ? ebTinCell(v) : (v.hasTin ? '•••-••-' + h(v.tinLast4) : '—')) + '</td><td data-l="Address" class="hm">' + h(v.address || '—') + '</td><td class="acts"><button class="ub sm ebVe">Edit</button></td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">No vendors yet.</div>');
   return { html: html, wire: function () {
     qs('#vAdd').onclick = function () { ebPayeeModal('vendor', null); };
@@ -1029,7 +1300,7 @@ function ebPayeeModal(kind, p) {
   var ag = kind === 'agent'; p = p || { name: '', email: '', phone: '', address: '', is1099: true };
   var tinHelp = p.hasTin ? 'On file: •••-••-' + h(p.tinLast4) + '. Type a new one to replace it.' : 'SSN or EIN, 9 digits. Stored encrypted; only the last 4 show here.';
   var m = modal('<h2>' + (ag ? h(p.name) : (p.id ? 'Edit Vendor' : 'New Vendor')) + '</h2><div id="pe"></div><div class="ebform">' +
-    (ag ? '<p class="sub full">Name, email and phone come from the Users page. Example split: Enrique Esparza, 90% agent / 10% brokerage.</p><label>Default payout split (% of gross)<input id="pSp" inputmode="decimal" value="' + h(p.splitPct === '' || p.splitPct === undefined ? '' : p.splitPct) + '" placeholder="e.g. 90"></label><label>Annual cap ($)<input id="pCap" inputmode="decimal" value="' + h(p.capAmount === '' || p.capAmount == null ? '' : p.capAmount) + '" placeholder="Optional"></label><label class="full">Cap note<textarea id="pCapN" rows="2" maxlength="240">' + h(p.capNote || '') + '</textarea></label>' :
+    (ag ? '<p class="sub full">Name, email and phone come from the Users page. Example split: Enrique Esparza, 90% agent / 10% brokerage.</p><label>Default payout split (% of gross)<input id="pSp" inputmode="decimal" value="' + h(p.splitPct === '' || p.splitPct === undefined ? '' : p.splitPct) + '" placeholder="E.g. 90"></label><label>Annual cap ($)<input id="pCap" inputmode="decimal" value="' + h(p.capAmount === '' || p.capAmount == null ? '' : p.capAmount) + '" placeholder="Optional"></label><label class="full">Cap note<textarea id="pCapN" rows="2" maxlength="240">' + h(p.capNote || '') + '</textarea></label>' :
       '<label class="full">Name<input id="pN" maxlength="120" value="' + h(p.name) + '"></label><label>Email<input id="pE" type="email" maxlength="120" value="' + h(p.email) + '"></label><label>Phone<input id="pPh" type="tel" maxlength="40" value="' + h(p.phone) + '"></label>') +
     '<label class="full">Address (for 1099)<textarea id="pA" rows="2" maxlength="250">' + h(p.address) + '</textarea></label>' +
     '<label>Taxpayer ID (TIN)<input id="pT" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="' + (p.hasTin ? '•••-••-' + h(p.tinLast4) : '123-45-6789') + '"><span class="sub">' + tinHelp + '</span></label>' +
@@ -1058,7 +1329,7 @@ function ebCats() {
     var cs = EB.data.categories.filter(function (c) { return c.type === type; });
     return '<div class="ebcol"><h2 class="ebh2">' + label + ' <button class="btn sm ebCadd" data-t="' + type + '">+ Add</button></h2><ul class="ebcats">' + cs.map(function (c) {
       var used = EB.data.entries.filter(function (e) { return e.categoryId === c.id; }).length;
-      return '<li data-c="' + h(c.id) + '" class="' + (c.archived ? 'arch' : '') + '"><span>' + h(c.name) + (c.archived ? ' <small class="muted">archived</small>' : '') + (used ? ' <small class="muted">' + used + '</small>' : '') + '</span><button class="ub sm cRen">Rename</button><button class="ub sm cArc">' + (c.archived ? 'Restore' : 'Archive') + '</button></li>';
+      return '<li data-c="' + h(c.id) + '" class="' + (c.archived ? 'arch' : '') + '"><span>' + h(c.name) + (c.archived ? ' <small class="muted">Archived</small>' : '') + (used ? ' <small class="muted">' + used + '</small>' : '') + '</span><button class="ub sm cRen">Rename</button><button class="ub sm cArc">' + (c.archived ? 'Restore' : 'Archive') + '</button></li>';
     }).join('') + '</ul></div>';
   };
   return { html: '<p class="sub">Archived categories stay on past entries and in reports but can\'t be picked for new ones.</p><div class="ebcols">' + col('income', 'Income') + col('expense', 'Expenses') + '</div>', wire: function () {
@@ -1134,7 +1405,7 @@ function ebReports() {
     E.forEach(function (e) { if (e.type !== 'expense') return; var k = e.payeeName || '(no payee)'; pp[k] = pp[k] || { a: 0, n: 0, t: e.payeeType }; pp[k].a += e.amount; pp[k].n++; tt += e.amount; });
     var ks = Object.keys(pp).sort(function (a, b) { return pp[b].a - pp[a].a; });
     csv.push(['Payee', 'Payee type', 'Payments', 'Total', 'Share']);
-    var tb3 = '<table class="ebt ebrep"><thead><tr><th>Payee</th><th class="r">Payments</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>' + ks.map(function (k) { var sh = tt ? Math.round(pp[k].a / tt * 1000) / 10 : 0; csv.push([k, pp[k].t || 'other', pp[k].n, pp[k].a.toFixed(2), sh + '%']); return '<tr><td>' + h(k) + (pp[k].t === 'agent' ? ' <small class="muted">agent</small>' : '') + '</td><td class="r">' + pp[k].n + '</td><td class="r">' + ebM(pp[k].a) + '</td><td class="r">' + sh + '%</td></tr>'; }).join('') + '<tr class="tot"><td>Total expenses</td><td></td><td class="r">' + ebM(tt) + '</td><td></td></tr></tbody></table>';
+    var tb3 = '<table class="ebt ebrep"><thead><tr><th>Payee</th><th class="r">Payments</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>' + ks.map(function (k) { var sh = tt ? Math.round(pp[k].a / tt * 1000) / 10 : 0; csv.push([k, pp[k].t || 'other', pp[k].n, pp[k].a.toFixed(2), sh + '%']); return '<tr><td>' + h(k) + (pp[k].t === 'agent' ? ' <small class="muted">Agent</small>' : '') + '</td><td class="r">' + pp[k].n + '</td><td class="r">' + ebM(pp[k].a) + '</td><td class="r">' + sh + '%</td></tr>'; }).join('') + '<tr class="tot"><td>Total expenses</td><td></td><td class="r">' + ebM(tt) + '</td><td></td></tr></tbody></table>';
     out = '<div class="ebrepg"><div class="ebtable">' + tb3 + '</div><div><h3>Top Payees</h3>' + ebBars(ks.slice(0, 12).map(function (k) { return { label: k, a: pp[k].a, neg: true }; }), { label: 'Expenses by Payee' }) + '</div></div>';
     ptitle = 'Expenses by Payee'; EB._print = tb3;
   }
@@ -1159,7 +1430,7 @@ function loginView(msg) {
     (DEMO ? '<div class="ok">Demo preview. Sign in as <b>admin@demo.test</b> or <b>agent@demo.test</b> with password <b>demo</b>.</div>' : '') +
     '<div class="f"><label for="lu">Email</label><input id="lu" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required></div>' +
     '<div class="f"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>' +
-    '<button class="btn" id="lb"' + (noApi ? ' disabled' : '') + '>Sign in</button><div class="fine"><a href="#" id="lc">First Time or Forgot Password?</a><br>Private system · access is logged.</div></form></div>';
+    '<button class="btn" id="lb"' + (noApi ? ' disabled' : '') + '>Sign in</button><div class="fine"><a href="#" id="lc">First Time or Forgot Password?</a><br>Private system · Access is logged.</div></form></div>';
   qs('#lc').onclick = function (e) { e.preventDefault(); codeView(qs('#lu').value.trim()); };
   qs('#lf').onsubmit = function (e) {
     e.preventDefault(); var b = qs('#lb'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Signing in…';
@@ -1279,13 +1550,13 @@ function dashView() {
     var statDefs = [['type:listing', c.listings, 'Listings'], ['type:purchase', c.purchases, 'Purchases'], ['Active', c.Active, 'Active'], ['In Escrow', c['In Escrow'], 'In Escrow'], ['Closed', c.Closed, 'Closed'], ['Expired Contract', c['Expired Contract'], 'Expired']];
     var extra = [];
     if (c.leaseListings) extra.push(c.leaseListings + ' lease listings'); if (c.leases) extra.push(c.leases + ' leases'); if (c.referrals) extra.push(c.referrals + ' referrals'); if (c.Cancelled) extra.push(c.Cancelled + ' cancelled');
-    var inner = '<div class="top"><div><h1>' + (S.scope === 'company' ? 'Company Transactions' : S.scope === 'team' ? 'My Team' : isTC() ? 'My TC Files' : 'My Transactions') + '</h1><p class="sub">' + h(S.scope === 'company' ? (d.team ? d.team.name : 'All agents') : S.scope === 'team' ? (d.team ? d.team.name : 'Team') + ' · ' + (d.team ? d.team.agents.length : 0) + ' agents' : isTC() ? uName(S.user) + ' · files you created or coordinate' : uName(S.user)) + ' · ' + d.transactions.length + ' files' + (extra.length ? ' · ' + extra.join(' · ') : '') + '</p></div>' +
+    var inner = '<div class="top"><div><h1>' + (S.scope === 'company' ? 'Company Transactions' : S.scope === 'team' ? 'My Team' : isTC() ? 'My TC Files' : 'My Transactions') + '</h1><p class="sub">' + h(S.scope === 'company' ? (d.team ? d.team.name : 'All agents') : S.scope === 'team' ? (d.team ? d.team.name : 'Team') + ' · ' + (d.team ? d.team.agents.length : 0) + ' agents' : isTC() ? uName(S.user) + ' · Files you created or coordinate' : uName(S.user)) + ' · ' + d.transactions.length + ' files' + (extra.length ? ' · ' + extra.join(' · ') : '') + '</p></div>' +
       '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + (isAdmin() ? '<div class="seg"><button data-s="personal" class="' + (S.scope === 'personal' ? 'on' : '') + '">Personal</button><button data-s="company" class="' + (S.scope === 'company' ? 'on' : '') + '">Company</button></div>' : '') +
       (isAdmin() && S.scope === 'company' && d.teams && d.teams.length ? '<select id="teamF" class="teamf" aria-label="Filter by team"><option value="">All teams</option>' + d.teams.map(function (x) { return '<option value="' + h(x.id) + '"' + (x.id === S.teamId ? ' selected' : '') + '>' + h(x.name) + '</option>'; }).join('') + '</select>' : '') +
       (isLeader() && !isTC() ? '<div class="seg"><button data-s="personal" class="' + (S.scope === 'personal' ? 'on' : '') + '">My Transactions</button><button data-s="team" class="' + (S.scope === 'team' ? 'on' : '') + '">My Team</button></div>' : '') + (canCreate() ? '<a class="btn" href="#/new">+ New Transaction</a>' : '') + '</div></div>' +
       (isAdmin() && S.badges.review ? '<a class="ok" href="#/review" style="display:block;text-decoration:none"><b>' + d.pendingReview + '</b> checklist item(s) waiting for review' + (d.cancelRequests ? ' · <b>' + d.cancelRequests + '</b> cancellation request(s)' : '') + ' → Open Review</a>' : '') +
       '<div class="stats">' + statDefs.map(function (s) { return '<button class="stat gb' + (S.filter === s[0] ? ' on' : '') + '" data-f="' + h(s[0]) + '"><b>' + (s[1] || 0) + '</b><span>' + s[2] + '</span></button>'; }).join('') + '</div>' +
-      '<div class="vol gb"><div class="ttl">Closed in the last 12 months' + (S.scope === 'company' ? ' · company' : '') + '</div><div><span>Closed deals</span><b>' + st.closedCount + '</b></div><div><span>Seller volume (' + st.sellerSides + ')</span><b>' + moneyShort(st.sellerVolume) + '</b></div><div><span>Buyer volume (' + st.buyerSides + ')</span><b>' + moneyShort(st.buyerVolume) + '</b></div><div><span>Combined volume</span><b class="gt">' + moneyShort(st.combinedVolume) + '</b></div></div>' +
+      '<div class="vol gb"><div class="ttl">Closed in the last 12 months' + (S.scope === 'company' ? ' · Company' : '') + '</div><div><span>Closed deals</span><b>' + st.closedCount + '</b></div><div><span>Seller volume (' + st.sellerSides + ')</span><b>' + moneyShort(st.sellerVolume) + '</b></div><div><span>Buyer volume (' + st.buyerSides + ')</span><b>' + moneyShort(st.buyerVolume) + '</b></div><div><span>Combined volume</span><b class="gt">' + moneyShort(st.combinedVolume) + '</b></div></div>' +
       (d.goals && S.scope === 'personal' && !isTC() ? goalBars(d.goals) : '') + (d.team ? teamTable(d.team) : '') +
       '<div class="chips">' + [['', 'All'], ['open', 'Open'], ['type:listing', 'Listings'], ['type:purchase', 'Purchases'], ['type:lease_listing', 'Lease Listings'], ['type:lease', 'Leases'], ['type:referral', 'Referrals'], ['Active', 'Active'], ['In Escrow', 'In Escrow'], ['Closed', 'Closed'], ['Expired Contract', 'Expired'], ['Cancelled', 'Cancelled']].map(function (x) { return '<button class="chip' + (S.filter === x[0] ? ' on' : '') + '" data-f="' + h(x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<div class="grid" id="tiles"></div>';
@@ -1522,7 +1793,7 @@ function printChecklistHtml(items) {
 function txnPrintHtml() {
   var d = S.txn, t = d.txn, a = addrLines(t);
   var badges = [t.status, t.typeLabel].filter(Boolean);
-  if (t.convertedFrom) badges.push(t.convertedFrom === 'listing' ? 'Accepted Contract · from Listing' : 'Converted from ' + (TYPE_LABEL[t.convertedFrom] || t.convertedFrom));
+  if (t.convertedFrom) badges.push(t.convertedFrom === 'listing' ? 'Accepted Contract · From Listing' : 'Converted from ' + (TYPE_LABEL[t.convertedFrom] || t.convertedFrom));
   return '<section class="tcp-sheet"><div class="tcp-brand">ENESMA Realty Transaction Center</div><h1>' + h(a[0]) + '</h1>' +
     (a[1] ? '<p class="tcp-city">' + h(a[1]) + '</p>' : '') +
     (badges.length ? '<p class="tcp-badges">' + badges.map(function (x) { return h(x); }).join(' · ') + '</p>' : '') +
@@ -1563,15 +1834,15 @@ function drawTxn() {
   acts += '<button type="button" class="ub" id="aPrint">Print</button>';
   var banner = '';
   var closeAsk = t.closeRequest && t.closeRequest.state === 'pending';
-  if (closeAsk) banner += '<div class="err"><b>Close Requested</b> by ' + h(t.closeRequest.requestedByName || 'the file') + ' for ' + h(fmtDate(t.closeRequest.closeDate)) + (t.closeRequest.finalPrice ? ' · final price ' + h(money(t.closeRequest.finalPrice)) : '') + '. The file stays open until an admin approves it and archives it as closed. E-Books does not see these amounts yet.' + (isAdmin() ? ' <button type="button" class="btn sm" id="aCloseOk">Approve and Archive</button> <button type="button" class="ub" id="aCloseNo">Decline Close</button>' : '') + '</div>';
+  if (closeAsk) banner += '<div class="err closeask"><b>Closing Requested</b>' + (isAdmin() ? '<div class="closeask-acts"><button type="button" class="btn" id="aCloseOk">Approve</button><button type="button" class="ub" id="aCloseNo">Decline</button></div>' : '') + '</div>';
   else if (t.closeRequest && t.closeRequest.state === 'declined') banner += '<div class="err"><b>Close Declined</b>' + (t.closeRequest.declinedByName ? ' by ' + h(t.closeRequest.declinedByName) : '') + (t.closeRequest.declinedAt ? ' on ' + h(fmtTs(t.closeRequest.declinedAt)) : '') + (t.closeRequest.note ? '. ' + h(t.closeRequest.note) : '') + ' Set the status to Closed again after this note is addressed.</div>';
   if (crPending) banner += '<div class="err"><b>Cancellation requested</b> by ' + h(cr.requestedByName) + ' on ' + h(fmtTs(cr.requestedAt)) + (cr.reason ? ' · “' + h(cr.reason) + '”' : '') + (cr.relist === true ? ' · Going back on the market (a new listing is created on approval)' : cr.relist === false ? ' · Not going back on the market' : '') + '. Waiting for admin approval.' + (isAdmin() ? ' <a href="#/review">Decide in Review</a>' : '') + '</div>';
   else if (cr && cr.state === 'denied') banner += '<div class="ok">Cancellation request was denied' + (cr.note ? ': “' + h(cr.note) + '”' : '') + '.</div>';
   if (t.readOnly) banner += '<div class="ok">Team view · ' + h(t.agentName) + '’s file. You can read the checklist, notes and documents; only ' + h(t.agentName) + ', their TC or an admin can change it.</div>';
-  if (t.childId) banner += '<div class="ok">Relisted as a new file: <a href="#/t/' + h(t.childId) + '">open the new listing</a>.</div>';
-  if (t.parentId) banner += '<div class="ok">Relisted from a cancelled file: <a href="#/t/' + h(t.parentId) + '">open the previous file</a>.</div>';
+  if (t.childId) banner += '<div class="ok">Relisted as a new file: <a href="#/t/' + h(t.childId) + '">Open the new listing</a>.</div>';
+  if (t.parentId) banner += '<div class="ok">Relisted from a cancelled file: <a href="#/t/' + h(t.parentId) + '">Open the previous file</a>.</div>';
   var docCount = d.documents.filter(function (x) { return !x.removed; }).length;
-  var inner = '<div class="top"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + statusPill(t.status) + '<span class="pill p-pend">' + h(t.typeLabel) + '</span>' + (t.convertedFrom ? '<span class="pill p-miss">' + (t.convertedFrom === 'listing' ? 'Accepted Contract · from Listing' : 'Converted from ' + h(TYPE_LABEL[t.convertedFrom] || t.convertedFrom)) + '</span>' : '') + '</div>' + addrHtml(t, 'h1', 'taddr') + '' +
+  var inner = '<div class="top"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + statusPill(t.status) + '<span class="pill p-pend">' + h(t.typeLabel) + '</span>' + (t.convertedFrom ? '<span class="pill p-miss">' + (t.convertedFrom === 'listing' ? 'Accepted Contract · From Listing' : 'Converted from ' + h(TYPE_LABEL[t.convertedFrom] || t.convertedFrom)) + '</span>' : '') + '</div>' + addrHtml(t, 'h1', 'taddr') + '' +
     (who.length ? '<dl class="tmeta gb">' + who.map(function (x) { return '<div><dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">' + acts + '</div></div>' + banner +
     '<div class="tabs"><div class="tabbtns">' + [['checklist', 'Checklist'], ['storage', 'Document Storage (' + docCount + ')'], ['details', 'Details'], ['activity', 'Notes & Activity']].map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + missingOnlySwitch() + '</div><div id="tabc"></div>' +
     '<div class="pbar"><div class="in"><b>' + p.approved + ' of ' + p.required + ' required approved</b><div class="bar"><i style="width:' + pct + '%"></i></div><b class="gt">' + pct + '%</b></div></div>';
@@ -1599,35 +1870,38 @@ function drawTab() {
     act = act.filter(function (it) { return !it.cancel; }).concat(act.filter(function (it) { return it.cancel; }));   // Cancellation always sits at the very end
     var missingOnly = checklistMissingOnly();
     if (missingOnly) act = act.filter(checklistItemMissing);   // view only: headings below are emitted from the items that remain
-    var escrow = (window.TCCdaUi && TCCdaUi.escrowHtml) ? TCCdaUi.escrowHtml() : '';
     if (!act.length && missingOnly) html = '<div class="ok miss-empty" role="status">All Required Files Approved</div>';
-    act.forEach(function (it) {
+    var cats = v15 ? checklistCats(act) : [];
+    act.forEach(function (it, idx) {
       var ph = it.cancel && lastPhase ? lastPhase : phaseLabel(it.phase);
       if (ph !== lastPhase) { if (groups++) html += '</div><div class="phsep" role="separator" aria-hidden="true"></div>'; html += '<div class="gb" style="padding:4px 0;margin-bottom:16px"><div class="phase">' + h(ph) + ' Checklist</div>'; lastPhase = ph; lastCat = null; }
-      var cat = v15 ? itemCat(it) : '', rest = v15 ? formsRest(it) : it.forms;
+      var cat = v15 ? cats[idx] : '', rest = v15 ? formsRest(it) : it.forms;
       if (v15 && cat && cat !== lastCat) { html += '<div class="cat">' + h(cat) + '</div>'; lastCat = cat; }
-      var docs = docsOf(it.id), allNotes = d.notes.filter(function (n) { return n.itemId === it.id; }), notes = allNotes.filter(function (n) { return n.kind !== 'rejection'; }).slice(-3);
+      var docs = docsOf(it.id), allNotes = itemNoteList(d, it), notes = allNotes.filter(function (n) { return n.kind !== 'rejection'; }).slice(-3);
       var untitled = needsMiscTitle(it);
-      html += '<div class="row" id="it_' + h(it.id) + '"><div class="n"><b>' + (docs.length ? '<button class="ttl-att" data-item="' + h(it.id) + '" title="View attachments" aria-haspopup="dialog" aria-label="' + h(it.title) + ', ' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '">' + h(it.title) + '<span class="acnt" aria-hidden="true">' + docs.length + '</span></button>' : h(it.title)) + (it.req ? '<span class="req-dot" title="Required"></span>' : '') + (it.misc && canEdit() ? '<button class="ren tpen" data-item="' + h(it.id) + '" data-t="' + h(it.customTitle || '') + '" title="Rename this item" aria-label="Rename ' + h(it.title) + '">&#9998;</button>' : '') + '</b>' + (rest ? '<small>' + h(rest) + '</small>' : '') +
-        (it.status === 'Rejected' && it.reviewNote ? '<div class="note rt">Admin note: ' + h(it.reviewNote) + '</div>' : '') +
+      var rqHtml = (v15 && isAdmin() && !it.cancel)
+        ? '<button class="rq' + (it.req ? ' on' : '') + '" data-item="' + h(it.id) + '" data-r="' + (it.req ? '1' : '') + '" aria-pressed="' + (it.req ? 'true' : 'false') + '" title="Switch between Required and Not Required for this file">' + (it.req ? 'Required' : 'Optional') + '</button>'
+        : '<span class="rqbadge' + (it.req ? ' on' : '') + '">' + (it.req ? 'Required' : 'Optional') + '</span>';
+      var upHtml = cdaActs(it) +
+        (canEdit() && !(window.TCCda && TCCda.isCdaItem(it)) ? '<label class="ub">' + (it.status === 'Rejected' ? 'Re-upload' : 'Upload') + '<input type="file" class="hidden up" data-item="' + h(it.id) + '" accept="' + UP_ACCEPT + '"></label>' : '');
+      var noteHtml = v15
+        ? '<button class="nind' + (allNotes.length ? ' has' : '') + '" data-item="' + h(it.id) + '" title="' + (allNotes.length ? 'Read Notes' : 'Add a Note') + '" aria-label="Notes (' + allNotes.length + ')"><span class="ico" aria-hidden="true"></span>' + (allNotes.length ? allNotes.length : '+') + '</button>'
+        : (t.readOnly ? '' : '<button class="link addn" data-item="' + h(it.id) + '">Note</button>');
+      html += '<div class="row clrow' + (it.status === 'Approved' ? ' is-ok' : it.status === 'Rejected' ? ' is-rej' : '') + '" id="it_' + h(it.id) + '"><div class="n"><b>' + (docs.length ? '<button class="ttl-att" data-item="' + h(it.id) + '" title="View attachments" aria-haspopup="dialog" aria-label="' + h(it.title) + ', ' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '"><span class="ttl-txt">' + h(it.title) + '</span><span class="acnt" aria-hidden="true">' + docs.length + '</span></button>' : '<span class="ttl-txt">' + h(it.title) + '</span>') + (it.req ? '<span class="req-dot" title="Required"></span>' : '') + (it.misc && canEdit() ? '<button class="ren tpen" data-item="' + h(it.id) + '" data-t="' + h(it.customTitle || '') + '" title="Rename this item" aria-label="Rename ' + h(it.title) + '">&#9998;</button>' : '') + '</b>' + (rest ? '<small>' + h(rest) + '</small>' : '') +
         (v15 ? '' : notes.map(function (n) { return '<div class="note">' + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('')) +
         '</div>' +
-        itemPill(it.status, it.req) + '<div class="acts">' + cdaActs(it) +
-        (v15 && isAdmin() && !it.cancel ? '<button class="rq' + (it.req ? ' on' : '') + '" data-item="' + h(it.id) + '" data-r="' + (it.req ? '1' : '') + '" aria-pressed="' + (it.req ? 'true' : 'false') + '" title="Switch between Required and Not Required for this file">' + (it.req ? 'Required' : 'Not Required') + '</button>' : '') +
-        (canEdit() && !(window.TCCda && TCCda.isCdaItem(it)) ? '<label class="ub">' + (it.status === 'Rejected' ? 'Re-upload' : 'Upload') + '<input type="file" class="hidden up" data-item="' + h(it.id) + '" accept="' + UP_ACCEPT + '"></label>' : '') +
-        (it.status === 'Rejected' && canEdit() ? '<button class="ub red resub" data-item="' + h(it.id) + '">Add Note &amp; Resubmit</button>' : '') +
-        (v15 ? '<button class="nind' + (allNotes.length ? ' has' : '') + '" data-item="' + h(it.id) + '" title="' + (allNotes.length ? 'Read Notes' : 'Add a Note') + '" aria-label="Notes (' + allNotes.length + ')"><span class="ico" aria-hidden="true"></span>' + (allNotes.length ? allNotes.length : '+') + '</button>'
-          : (t.readOnly ? '' : '<button class="link addn" data-item="' + h(it.id) + '">Note</button>')) + '</div></div>';
+        '<div class="cl-st">' + itemPill(it.status, it.req) + '</div>' +
+        '<div class="cl-rq">' + rqHtml + '</div>' +
+        '<div class="cl-up">' + upHtml + '</div>' +
+        '<div class="cl-nt">' + noteHtml + '</div></div>';
     });
     if (groups) html += '</div>';
-    var foot = (!act.length && missingOnly) ? '' : '<p class="sub"><span class="req-dot"></span> Required for compliance. Agents can upload but cannot delete; only an admin can remove a document, and it stays in the archive.' + (v15 ? ' The note bubble on each item shows how many notes it has; tap it to read or add notes.' : '') + '</p>';
-    c.innerHTML = escrow + html + foot;
-    if (window.TCCdaUi && TCCdaUi.wireEscrow) TCCdaUi.wireEscrow(c);
+    var foot = (!act.length && missingOnly) ? '' : '<p class="sub clfoot"><span class="req-dot"></span> Required for compliance · Only admins can remove uploaded documents.</p>';
+    c.innerHTML = html + foot;
     qsa('.cdaBtn', c).forEach(function (b) { b.onclick = function () { if (window.TCCdaUi) TCCdaUi.open(b.getAttribute('data-item')); }; });
     qsa('.up', c).forEach(function (inp) { inp.onchange = function () { var f = inp.files[0], id = inp.getAttribute('data-item'); inp.value = ''; if (!f) return; var it = d.items.filter(function (x) { return x.id === id; })[0];
       if (S.v150 && needsMiscTitle(it)) return titleModal(it, function (mt) { return uploadFile(f, id, false, mt); });
       uploadFile(f, id); }; });
-    qsa('.resub', c).forEach(function (b) { b.onclick = function () { promptModal('Resubmit for Review', 'Explain what you fixed. Re-upload first if a corrected document is needed.', 'Resubmit', function (txt) { return api('resubmit', { itemId: b.getAttribute('data-item'), note: txt }); }); }; });
     qsa('.ren', c).forEach(function (b) { b.onclick = function () { promptModal('Title this Misc item', 'Name it after the document it holds.', 'Save', function (txt) { return api('renameMisc', { itemId: b.getAttribute('data-item'), title: txt }); }, true, b.getAttribute('data-t')); }; });
     qsa('.addn', c).forEach(function (b) { b.onclick = function () { promptModal('Add a Note', 'Visible to the office and the agent on this file.', 'Add Note', function (txt) { return api('addNote', { txnId: t.id, itemId: b.getAttribute('data-item'), text: txt }); }); }; });
     qsa('.nind', c).forEach(function (b) { b.onclick = function () { itemNotesModal(b.getAttribute('data-item')); }; });
@@ -1643,7 +1917,7 @@ function drawTab() {
       (docs.length ? docs.map(function (x) {
         var it = items.filter(function (y) { return y.id === x.itemId; })[0];
         var canAssign = canEdit() && !x.removed && !(it && window.TCCda && TCCda.isCdaItem(it)) && (isAdmin() || !x.itemId || x.status === 'Pending');
-        return '<tr' + (x.removed ? ' style="opacity:.55"' : '') + '><td><button class="link dl" data-doc="' + h(x.id) + '">' + h(x.name) + '</button><br><small>' + h({ packet: 'Packet', split: 'Split' + (x.pageRange ? ' · pages ' + x.pageRange : ''), file: 'File' }[x.kind] || '') + (x.pages ? ' · ' + h(x.pages) + ' pages' : '') + ' · ' + Math.max(1, Math.round((x.size || 0) / 1024)) + ' KB</small>' + (x.removed ? '<div class="note rt">Removed by admin · kept in archive' + (x.removeReason ? ': ' + h(x.removeReason) : '') + '</div>' : '') + '</td>' +
+        return '<tr' + (x.removed ? ' style="opacity:.55"' : '') + '><td><button class="link dl" data-doc="' + h(x.id) + '">' + h(x.name) + '</button><br><small>' + h({ packet: 'Packet', split: 'Split' + (x.pageRange ? ' · Pages ' + x.pageRange : ''), file: 'File' }[x.kind] || '') + (x.pages ? ' · ' + h(x.pages) + ' pages' : '') + ' · ' + Math.max(1, Math.round((x.size || 0) / 1024)) + ' KB</small>' + (x.removed ? '<div class="note rt">Removed by admin · Kept in archive' + (x.removeReason ? ': ' + h(x.removeReason) : '') + '</div>' : '') + '</td>' +
           '<td>' + (canAssign ? '<select class="asg" data-doc="' + h(x.id) + '" aria-label="Checklist item">' + opts(x.itemId) + '</select>' : h(it ? it.title : 'Document Storage')) + '</td>' +
           '<td>' + (x.status === 'Stored' || !x.itemId ? '<span class="pill p-miss">Stored</span>' : itemPill(x.status)) + '</td><td><small>' + h(fmtTs(x.uploadedAt)) + '<br>' + h(x.uploadedByName || '') + '</small></td>' +
           '<td style="white-space:nowrap">' + (x.mime === 'application/pdf' && !x.removed && canEdit() ? '<button class="link spl" data-doc="' + h(x.id) + '">Split</button> ' : '') + (isAdmin() ? (x.removed ? '<button class="link rst" data-doc="' + h(x.id) + '">Restore</button>' : '<button class="link rm" data-doc="' + h(x.id) + '">Remove</button>') : '') + '</td></tr>';
@@ -1660,7 +1934,7 @@ function drawTab() {
       var v = ii[f.k];
       if (f.k === 'state' && !v && ii.address) v = 'CA';
       var fl = f.k === 'otherAgentName' ? oaLabel(t.type, t.side).replace(/ \/ .*/, '') + ' name' : f.l;
-      if (f.oa && !v) return '<div><span>' + h(fl) + '</span><b class="miss">Missing · required</b></div>';
+      if (f.oa && !v) return '<div><span>' + h(fl) + '</span><b class="miss">Missing · Required</b></div>';
       if (f.people) v = (v || []).map(function (pp) { return [pp.name, pp.phone, pp.email].filter(Boolean).join(' · '); }).join('\n');
       else if (f.radio) v = (f.radio.filter(function (o) { return o[0] === (f.k === 'side' ? t.side : v); })[0] || [])[1];
       else if (f.t === 'date') v = fmtDate(v); else if (f.t === 'money' && v) v = money(v); else if (f.comm) v = fmtComm(v, ii[f.k + 'Type'], ii);
@@ -1678,7 +1952,7 @@ function drawTab() {
     };
   } else {
     c.innerHTML = '<div class="split" style="grid-template-columns:1fr 1fr"><div class="card gb"><h3>Notes</h3><textarea id="nt" placeholder="Add a note for this file"></textarea><div class="actions" style="margin-top:8px"><button class="btn sm" id="ntb">Add Note</button></div><div class="feed">' +
-      d.notes.slice().reverse().map(function (n) { var it = d.items.filter(function (x) { return x.id === n.itemId; })[0]; return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review_update' ? '<span class="gt">review update</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (it ? '· ' + h(it.title) : '') + (canDelNotes() ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>'; }).join('') + '</div></div>' +
+      txnNoteList(d).slice().reverse().map(function (n) { var it = d.items.filter(function (x) { return x.id === n.itemId; })[0]; return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">Rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">Resubmitted</span> ' : n.kind === 'review_update' ? '<span class="gt">Review update</span> ' : n.kind === 'review' ? '<span class="gt">Approved</span> ' : '') + (it ? '· ' + h(it.title) : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>'; }).join('') + '</div></div>' +
       '<div class="card gb"><h3>Activity</h3><div class="feed">' + d.activity.map(function (a) { return '<div class="ev">' + h(actLabel(a, d.txn)) + '<small>' + h(a.by) + ' · ' + h(fmtTs(a.ts)) + '</small></div>'; }).join('') + '</div></div></div>';
     qsa('.nx', c).forEach(function (b) { b.onclick = function () { delNoteModal(b.getAttribute('data-note')); }; });
     qs('#ntb').onclick = function () { var v = qs('#nt').value.trim(); if (!v) return; api('addNote', { txnId: t.id, text: v }).then(function () { toast('Note added.'); refresh(); }).catch(function (e) { toast(e.message, 1); }); };
@@ -1732,15 +2006,69 @@ function tcModal() {
 
 /* ---------------- files ---------------- */
 var MAX = 20 * 1024 * 1024;
+var UP_LARGE_MAX = 150 * 1024 * 1024;
+var UP_CHUNK = 2560 * 1024;
+function upMax() { return S.largeUpload ? UP_LARGE_MAX : MAX; }
 function bytesToB64(bytes) { var s = '', ch = 0x8000; for (var i = 0; i < bytes.length; i += ch) s += String.fromCharCode.apply(null, bytes.subarray(i, i + ch)); return btoa(s); }
+function upProgress(name, sent, total) {
+  var el = document.getElementById('uprog');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'uprog'; el.className = 'uprog';
+    el.innerHTML = '<div class="uprog-n"></div><div class="uprog-b"><i></i></div><div class="uprog-p"></div>';
+    document.body.appendChild(el);
+  }
+  var pct = total ? Math.min(100, Math.round((sent / total) * 100)) : 0;
+  el.querySelector('.uprog-n').textContent = name || '';
+  el.querySelector('.uprog-p').textContent = pct + '% · ' + (sent ? fmtSize(sent) : '0 KB') + ' / ' + fmtSize(total || 0);
+  el.querySelector('i').style.width = pct + '%';
+}
+function upProgressDone() { var el = document.getElementById('uprog'); if (el) el.remove(); }
+function upRetry(fn, left) {
+  return fn().catch(function (e) {
+    if (left <= 1 || (e && (e.code === 'AUTH' || e.code === 'UPLOAD_EXPIRED' || e.code === 'FILE_TOO_LARGE'))) throw e;
+    return new Promise(function (res) { setTimeout(res, 400); }).then(function () { return upRetry(fn, left - 1); });
+  });
+}
+function chunkUpload(meta, bytes, onProg) {
+  var uploadId = '', sent = 0, total = bytes.length;
+  if (onProg) onProg(0, total);
+  return api('uploadBegin', { txnId: meta.txnId, itemId: meta.itemId || '', name: meta.name, mime: 'application/pdf', size: total, kind: meta.kind || 'file', pages: meta.pages || '', sourceDocId: meta.sourceDocId || '', pageRange: meta.pageRange || '', miscTitle: meta.miscTitle || undefined }).then(function (d) {
+    uploadId = d.uploadId;
+    var chunk = Number(d.chunkSize) || UP_CHUNK;
+    function next() {
+      if (sent >= total) return Promise.resolve();
+      var end = Math.min(total, sent + chunk), part = bytes.subarray(sent, end), offset = sent;
+      return upRetry(function () { return api('uploadChunk', { uploadId: uploadId, offset: offset, base64: bytesToB64(part) }); }, 3).then(function (r) {
+        sent = Number(r.received) || end;
+        if (onProg) onProg(sent, total);
+        return next();
+      });
+    }
+    return next();
+  }).then(function () { return api('uploadFinish', { uploadId: uploadId }); }).then(function (d) {
+    if (onProg) onProg(total, total);
+    return d;
+  }).catch(function (e) {
+    if (uploadId) api('uploadAbort', { uploadId: uploadId }).catch(function () {});
+    var msg = (e && e.message) || 'Upload failed.';
+    if (sent && total && sent < total) msg = msg.replace(/\.*$/, '') + ' Stopped at ' + fmtSize(sent) + ' of ' + fmtSize(total) + '.';
+    var err = new Error(msg); err.code = e && e.code; throw err;
+  });
+}
+function sendDoc(meta, bytes, onProg) {
+  if (S.largeUpload) return chunkUpload(meta, bytes, onProg);
+  if (bytes.length > MAX) return Promise.reject(new Error((meta.name || 'file') + ' is larger than 20 MB.'));
+  if (onProg) onProg(0, bytes.length);
+  return api('upload', Object.assign({}, meta, { mime: 'application/pdf', base64: bytesToB64(bytes) })).then(function (d) { if (onProg) onProg(bytes.length, bytes.length); return d; });
+}
 function uploadFile(file, itemId, quiet, miscTitle) {
   var bad = upCheck(file); if (bad) { toast(bad, 1); return Promise.resolve(); }
-  toast('Preparing ' + file.name + '…');
+  upProgress(file.name, 0, file.size);
   return prepUpload(file).then(function (p) {
-    toast('Uploading ' + p.name + ' (' + fmtSize(p.bytes.length) + ')…');
-    return api('upload', { txnId: S.txn.txn.id, itemId: itemId || '', name: p.name, mime: 'application/pdf', base64: bytesToB64(p.bytes), kind: 'file', pages: p.pages || '', miscTitle: miscTitle || undefined })
-      .then(function () { toast('Uploaded ' + p.name + ' (' + fmtSize(p.bytes.length) + ')' + (itemId ? '. Sent for review.' : ' to Document Storage.')); if (!quiet) refresh(); });
-  }).catch(function (e) { toast(e.message, 1); });
+    upProgress(p.name, 0, p.bytes.length);
+    return sendDoc({ txnId: S.txn.txn.id, itemId: itemId || '', name: p.name, kind: 'file', pages: p.pages || '', miscTitle: miscTitle || undefined }, p.bytes, function (sent, total) { upProgress(p.name, sent, total); })
+      .then(function () { upProgressDone(); toast('Uploaded ' + p.name + ' (' + fmtSize(p.bytes.length) + ')' + (itemId ? '. Sent for review.' : ' to Document Storage.')); if (!quiet) refresh(); });
+  }).catch(function (e) { upProgressDone(); toast(e.message, 1); });
 }
 /* ---- 1.4.3 uploads: PDF, JPG or PNG only. JPG/PNG become a one-page PDF in the browser, so every stored transaction file is a PDF.
    Everything is shrunk only losslessly or visually losslessly, and the smaller of original vs optimized always wins:
@@ -1751,12 +2079,13 @@ function uploadFile(file, itemId, quiet, miscTitle) {
 var UP_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
 var UP_ERR = 'Only PDF, JPG or PNG files can be uploaded.';
 var UP_CAP = 3300, UP_JPEG_Q = 0.88, UP_IN_MAX = 60 * 1024 * 1024;
+function upInMax() { return S.largeUpload ? UP_LARGE_MAX : UP_IN_MAX; }
 function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
 function upCheck(file) {
   var ext = (String(file.name || '').split('.').pop() || '').toLowerCase(), ty = String(file.type || '').toLowerCase();
   var hasExt = /\.[a-z0-9]{1,5}$/i.test(String(file.name || ''));
   if (hasExt ? ['pdf', 'jpg', 'jpeg', 'png'].indexOf(ext) < 0 : ['application/pdf', 'image/jpeg', 'image/png'].indexOf(ty) < 0) return UP_ERR;
-  if (file.size > UP_IN_MAX) return file.name + ' is too large to upload.';
+  if (file.size > upInMax()) return file.name + ' is too large to upload.';
   return '';
 }
 function sniffKind(b) {
@@ -1885,6 +2214,7 @@ function pruneUnreachable(L, ctx) {
 }
 function optimizePdf(L, bytes, junk) {
   var info = { how: 'original' };
+  if (bytes.length > 8 * 1024 * 1024) { info.how = 'original (large file)'; return Promise.resolve({ bytes: bytes, pages: '', info: info }); }
   return L.PDFDocument.load(bytes, { updateMetadata: false }).then(function (doc) {   // encrypted PDFs throw here: kept as-is
     var cat = doc.catalog;
     if (doc.isEncrypted || cat.get(L.PDFName.of('AcroForm')) || cat.get(L.PDFName.of('Perms'))) { info.how = 'original (forms/signatures or encryption kept untouched)'; return { bytes: bytes, pages: doc.getPageCount(), info: info }; }
@@ -1907,16 +2237,42 @@ function prepUpload(file) {   // -> { name, bytes (PDF), pages, before, info }
     return loadPdfLib().then(function (L) { return kind === 'jpg' || kind === 'png' ? imageToPdf(L, bytes, kind, file.name) : optimizePdf(L, bytes, kind === 'pdf+junk'); }).then(function (r) {
       if (sniffKind(r.bytes) !== 'pdf') throw new Error('That file is not a valid PDF. ' + UP_ERR);
       var base = String(file.name || 'upload').replace(/\.(pdf|jpe?g|png)$/i, '') || 'upload';
-      if (r.bytes.length > MAX) throw new Error(base + '.pdf is larger than 20 MB.');
+      if (r.bytes.length > upMax()) throw new Error(base + '.pdf is larger than ' + (S.largeUpload ? '150 MB' : '20 MB') + '.');
       return { name: base + '.pdf', bytes: r.bytes, pages: r.pages, before: bytes.length, info: r.info };
     });
   });
 }
-window.TCUpload = { prep: prepUpload, accept: UP_ACCEPT, cap: UP_CAP };   // used by the upload tests
+window.TCUpload = { prep: prepUpload, accept: UP_ACCEPT, cap: UP_CAP, send: sendDoc, max: upMax };   // used by the upload tests
 var fileCache = {};
+function b64ToBytes(b64) { var bin = atob(b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function getFileChunked(docId) {
+  var parts = [], offset = 0, meta = { name: '', mime: 'application/pdf', size: 0 };
+  function next() {
+    return upRetry(function () { return api('getFileChunk', { docId: docId, offset: offset, length: UP_CHUNK }); }, 3).then(function (f) {
+      meta.name = f.name; meta.mime = f.mime || meta.mime; meta.size = Number(f.size) || meta.size;
+      var piece = b64ToBytes(f.base64 || '');
+      parts.push(piece); offset += piece.length;
+      if (f.done || !piece.length) {
+        var out = new Uint8Array(offset), at = 0;
+        parts.forEach(function (p) { out.set(p, at); at += p.length; });
+        fileCache[docId] = { name: meta.name, mime: meta.mime, bytes: out };
+        return fileCache[docId];
+      }
+      return next();
+    });
+  }
+  return next();
+}
 function getFileBytes(docId) {
   if (fileCache[docId]) return Promise.resolve(fileCache[docId]);
-  return api('getFile', { docId: docId }).then(function (f) { var bin = atob(f.base64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); fileCache[docId] = { name: f.name, mime: f.mime, bytes: u }; return fileCache[docId]; });
+  var known = S.txn && S.txn.documents ? S.txn.documents.filter(function (x) { return x.id === docId; })[0] : null;
+  if (S.largeUpload && known && Number(known.size) > MAX) return getFileChunked(docId);
+  return api('getFile', { docId: docId }).then(function (f) {
+    fileCache[docId] = { name: f.name, mime: f.mime, bytes: b64ToBytes(f.base64) }; return fileCache[docId];
+  }).catch(function (e) {
+    if (S.largeUpload) return getFileChunked(docId);
+    throw e;
+  });
 }
 function openDoc(docId, btn) {
   if (btn) btn.disabled = true;
@@ -2006,7 +2362,7 @@ function splitModal(existingDocId) {
     return loadPdfLib().then(function (L) { return L.PDFDocument.load(bytes, { ignoreEncryption: true }); }).then(function (doc) {
       state.bytes = bytes; state.name = name; state.pages = doc.getPageCount();
       var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      qs('#sbody', m).innerHTML = '<div class="split" style="margin-top:14px"><div><iframe src="' + url + '" title="Packet preview"></iframe><p class="sub" style="margin-top:6px">' + h(name) + ' · ' + state.pages + (state.pages === 1 ? ' page' : ' pages') + '</p></div><div><b class="gt">Assign Pages</b><p class="sub" style="margin:8px 0 12px">From page · to page · checklist item</p><div id="rngs"></div><button class="link" id="addr">+ Add Range</button>' +
+      qs('#sbody', m).innerHTML = '<div class="split" style="margin-top:14px"><div><iframe src="' + url + '" title="Packet preview"></iframe><p class="sub" style="margin-top:6px">' + h(name) + ' · ' + state.pages + (state.pages === 1 ? ' page' : ' pages') + '</p></div><div><b class="gt">Assign Pages</b><p class="sub" style="margin:8px 0 12px">From page · To page · Checklist item</p><div id="rngs"></div><button class="link" id="addr">+ Add Range</button>' +
         '<div class="actions"><button class="btn" id="sgo">Split &amp; Upload</button></div></div></div>';
       addRange(1, state.pages);
       qs('#addr', m).onclick = function () { var last = qsa('.rng', m).pop(); var s = last ? Math.min(state.pages, Number(qsa('input', last)[1].value) + 1) : 1; addRange(s, state.pages); };
@@ -2026,7 +2382,8 @@ function splitModal(existingDocId) {
       L = lib;
       if (state.srcId) return null;
       btn.innerHTML = '<span class="spin"></span>Saving packet…';
-      return api('upload', { txnId: txnId, itemId: '', name: state.name, mime: 'application/pdf', base64: bytesToB64(state.bytes), kind: 'packet', pages: state.pages }).then(function (d) { state.srcId = d.doc.id; });
+      upProgress(state.name, 0, state.bytes.length);
+      return sendDoc({ txnId: txnId, itemId: '', name: state.name, kind: 'packet', pages: state.pages }, state.bytes, function (sent, total) { upProgress(state.name, sent, total); }).then(function (d) { state.srcId = d.doc.id; });
     }).then(function () { return L.PDFDocument.load(state.bytes, { ignoreEncryption: true }); }).then(function (src) {
       return ranges.reduce(function (pr, r, idx) {
         return pr.then(function () {
@@ -2037,12 +2394,13 @@ function splitModal(existingDocId) {
           }).then(function (bytes) {
             var it = items.filter(function (x) { return x.id === r.item; })[0];
             var nm = (r.mt || (it ? it.title : base)).replace(/[\\/:*?"<>|]+/g, '-') + ' (p' + r.a + (r.b > r.a ? '-' + r.b : '') + ').pdf';
-            return api('upload', { txnId: txnId, itemId: r.item, name: nm, mime: 'application/pdf', base64: bytesToB64(bytes), kind: 'split', sourceDocId: state.srcId, pageRange: r.a + '-' + r.b, pages: r.b - r.a + 1, miscTitle: r.mt || undefined });
+            upProgress(nm, 0, bytes.length);
+            return sendDoc({ txnId: txnId, itemId: r.item, name: nm, kind: 'split', sourceDocId: state.srcId, pageRange: r.a + '-' + r.b, pages: r.b - r.a + 1, miscTitle: r.mt || undefined }, bytes, function (sent, total) { upProgress(nm, sent, total); });
           });
         });
       }, Promise.resolve());
-    }).then(function () { m.close(); toast('Packet split into ' + ranges.length + ' part(s). Assigned parts are sent for review.'); S.tab = 'checklist'; refresh(); })
-      .catch(function (e) { btn.disabled = false; btn.textContent = 'Split & Upload'; showErr(e.message); });
+    }).then(function () { upProgressDone(); m.close(); toast('Packet split into ' + ranges.length + ' part(s). Assigned parts are sent for review.'); S.tab = 'checklist'; refresh(); })
+      .catch(function (e) { upProgressDone(); btn.disabled = false; btn.textContent = 'Split & Upload'; showErr(e.message); });
   }
   if (existingDocId) {
     qs('#sbody', m).innerHTML = '<div class="loading"><span class="spin"></span>Loading packet…</div>';
@@ -2158,22 +2516,92 @@ function loadReviewTxns(ids) {
     return map;
   });
 }
+function isCloseReviewTxn(t, pendingIds) {
+  if (!t) return false;
+  if (t.closeRequest && t.closeRequest.state === 'pending') return true;
+  var st = String(t.status || '');
+  if (st === 'Close Requested' || st === 'Closing Requested') return true;
+  if (st === 'Closed' && pendingIds && pendingIds[t.id]) return true;
+  return false;
+}
+function pendingReviewIds(queue) {
+  var ids = {};
+  ((queue && queue.items) || []).forEach(function (it) { if (it && it.txnId) ids[it.txnId] = 1; });
+  ((queue && queue.groups) || []).forEach(function (g) { if (g && g.txnId) ids[g.txnId] = 1; });
+  return ids;
+}
+function closeReviewTxn(row, map) {
+  if (!row) return null;
+  if (row.intake || row.closeRequest || row.progress) return row;
+  var id = row.txnId || row.id;
+  return (map && id && map[id]) || row;
+}
+function loadCloseReviews(queue) {
+  var pendingIds = pendingReviewIds(queue);
+  if (queue && Array.isArray(queue.closeRequests) && queue.closeRequests.length) {
+    return Promise.resolve(queue.closeRequests.map(function (r) { return closeReviewTxn(r); }).filter(function (t) {
+      return isCloseReviewTxn(t, pendingIds);
+    }));
+  }
+  return api('dashboard', { scope: 'company' }).then(function (dash) {
+    var rows = (dash && dash.transactions) || [];
+    return Promise.all(rows.map(function (row) {
+      if (!row || row.status === 'Cancelled' || row.status === 'Expired Contract') return Promise.resolve(null);
+      if (row.status === 'Closed' && !pendingIds[row.id]) return Promise.resolve(null);
+      return api('getTransaction', { id: row.id }).then(function (pack) { return pack && pack.txn; }, function (e) {
+        if (e && (e.code === 'AUTH' || e.code === 'MUST_CHANGE')) throw e;
+        return null;
+      });
+    })).then(function (txns) {
+      return txns.filter(function (t) { return isCloseReviewTxn(t, pendingIds); });
+    });
+  });
+}
+function closeReviewCards(closes, map) {
+  if (!closes || !closes.length) return '';
+  return '<h2>Close Requests</h2>' + closes.map(function (row) {
+    var t = closeReviewTxn(row, map) || {};
+    var id = t.id || row.txnId || row.id;
+    var p = t.progress || row.progress || {};
+    var pending = t.closeRequest && t.closeRequest.state === 'pending';
+    var label = pending || (t.status !== 'Closed' && row.status !== 'Closed') ? 'Closing Requested' : 'Closed';
+    var src = reviewAddrSource({ txnId: id, txnTitle: t.title || row.txnTitle || row.title }, map);
+    if (t.intake || t.address) src = t;
+    return '<div class="rb card clrev"><div class="top"><div>' + reviewAddrHtml(src, 'b') +
+      '<div class="pills">' + statusPill(t.status || row.status) + '<span class="pill p-rej"><span class="rt">' + h(label) + '</span></span></div>' +
+      '<div class="note">' + h((p.approved || 0) + ' of ' + (p.required || 0) + ' required approved') + '</div></div>' +
+      '<div class="acts"><a class="btn" href="#/t/' + h(id) + '">Review Transaction</a></div></div></div>';
+  }).join('');
+}
+function sortCloseFirst(rows, closes) {
+  var pri = {};
+  (closes || []).forEach(function (t) { var id = t && (t.id || t.txnId); if (id) pri[id] = 1; });
+  return (rows || []).slice().sort(function (a, b) {
+    return (pri[b.txnId] ? 1 : 0) - (pri[a.txnId] ? 1 : 0);
+  });
+}
 function reviewView() {
   loading('review');
   var my = NAVSEQ;
   api('reviewQueue').then(function (d) {
     if (my !== NAVSEQ) return;
-    S.badges.review = d.items.length + d.cancellations.length;
+    return loadCloseReviews(d).then(function (closes) {
+    if (my !== NAVSEQ) return;
+    S.badges.review = d.items.length + d.cancellations.length + closes.length;
     var ids = (S.batchReview && d.groups) ? reviewIds(d.groups, d.cancellations) : reviewIds(d.items, d.cancellations);
+    closes.forEach(function (t) { if (t && (t.id || t.txnId) && ids.indexOf(t.id || t.txnId) < 0) ids.push(t.id || t.txnId); });
     return loadReviewTxns(ids).then(function (map) {
     if (my !== NAVSEQ) return;
-    if (S.batchReview && d.groups) return batchQueue(d, map);
+    closes.forEach(function (t) { if (t && t.id) map[t.id] = t; });
+    if (S.batchReview && d.groups) return batchQueue(d, map, closes);
+    d.items = sortCloseFirst(d.items, closes);
     var inner = '<h1>Review</h1><p class="sub">Admin only. Approve each submitted checklist item, or reject it with a note that goes back to the agent.</p>' +
+      closeReviewCards(closes, map) +
       cancelCards(d.cancellations, map) +
       '<h2>Checklist Items Waiting (' + d.items.length + ')</h2>' +
       (d.items.length ? '<div class="gb" style="padding:4px 0">' + d.items.map(function (it) {
         return '<div class="row" style="align-items:flex-start"><div class="n"><b>' + h(it.itemTitle) + '</b><small>' + h(it.forms) + '</small><a class="rvfile" href="#/t/' + h(it.txnId) + '">' + reviewAddrHtml(reviewAddrSource(it, map), 'span') + '</a><div class="note">' + h(it.typeLabel) + ' · ' + h(it.agentName) + ' · ' + h(fmtTs(it.submittedAt)) + '</div>' +
-          '<div class="docs">' + it.docs.map(function (x) { return '<button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (pages ' + h(x.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
+          '<div class="docs">' + it.docs.map(function (x) { return '<button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (Pages ' + h(x.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
           (it.notes || []).map(function (n) { return '<div class="note">' + (n.kind === 'rejection' ? '<span class="rt">Earlier rejection</span> ' : n.kind === 'resubmit' ? '<span class="gt">Agent resubmitted</span> ' : '') + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('') + '</div>' +
           '<div class="acts" style="flex-direction:column;align-items:stretch;min-width:240px"><textarea class="rn" placeholder="Note (required to reject)" style="min-height:60px;margin:0"></textarea><div style="display:flex;gap:8px"><button class="btn sm rv" data-item="' + h(it.itemId) + '" data-d="approve">Approve</button><button class="btn red sm rv" data-item="' + h(it.itemId) + '" data-d="reject">Reject</button></div></div></div>';
       }).join('') + '</div>' : '<div class="card gb">Nothing is waiting for review.</div>');
@@ -2197,6 +2625,7 @@ function reviewView() {
       });
     });
     });
+    });
   }).catch(function (e) { if (my !== NAVSEQ) return; failView('review', e); });
 }
 
@@ -2208,8 +2637,8 @@ S.reviewDraft = S.reviewDraft || {};
 function cancelCards(cs, map) {
   return cs.length ? '<h2>Cancellation Requests</h2>' + cs.map(function (c) {
     var r = c.request || {};
-    return '<div class="rb card" style="padding:18px"><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(c, map), 'b') + '<p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
-      (r.relist === true ? '<div class="note"><b class="gt">Back on market: yes</b> · approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: no</div>' : '') + '</div>' +
+    return '<div class="rb card" style="padding:18px"><div class="top"><div>' + reviewAddrHtml(reviewAddrSource(c, map), 'b') + '<p class="sub" style="margin:2px 0 0">' + h(c.typeLabel) + ' · ' + h(c.agentName) + ' · Requested ' + h(fmtTs(r.requestedAt)) + '</p>' + (r.reason ? '<div class="note">Reason: ' + h(r.reason) + '</div>' : '') +
+      (r.relist === true ? '<div class="note"><b class="gt">Back on market: Yes</b> · Approving creates a new listing with the listing documents.</div>' : r.relist === false ? '<div class="note">Back on market: No</div>' : '') + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="ub" href="#/t/' + h(c.txnId) + '">Open File</a><button class="btn sm cdec" data-id="' + h(c.txnId) + '" data-a="1">Approve</button><button class="btn red sm cdec" data-id="' + h(c.txnId) + '" data-a="">Deny</button></div></div></div>';
   }).join('') : '';
 }
@@ -2223,14 +2652,16 @@ function wireCancelCards() {
     };
   });
 }
-function batchQueue(d, map) {
+function batchQueue(d, map, closes) {
+  var groups = sortCloseFirst(d.groups, closes);
   var inner = '<h1>Review</h1><p class="sub">Admin only. New uploads are grouped by transaction. Open one to review everything waiting on it, then submit once. The agent and TC get one email with all your decisions.</p>' +
+    closeReviewCards(closes, map) +
     cancelCards(d.cancellations, map) +
-    '<h2>Transactions Waiting (' + d.groups.length + ')</h2>' +
-    (d.groups.length ? '<div class="gb" style="padding:4px 0">' + d.groups.map(function (g) {
+    '<h2>Transactions Waiting (' + groups.length + ')</h2>' +
+    (groups.length ? '<div class="gb" style="padding:4px 0">' + groups.map(function (g) {
       var dr = S.reviewDraft[g.txnId] || {}, drafted = Object.keys(dr).filter(function (k) { return dr[k] && dr[k].decision; }).length;
       return '<a class="row" href="#/review/' + h(g.txnId) + '" style="text-decoration:none;color:inherit;align-items:flex-start"><div class="n">' + reviewAddrHtml(reviewAddrSource(g, map), 'b') + '<small>' + h(g.typeLabel) + ' · ' + h(g.agentName) + (g.tcName ? ' · TC ' + h(g.tcName) : '') + '</small>' +
-        '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
+        '<div class="note">' + g.items.length + ' item' + (g.items.length === 1 ? '' : 's') + ' waiting · Latest upload ' + h(fmtTs(g.newest)) + (drafted ? ' · <b>' + drafted + ' decision' + (drafted === 1 ? '' : 's') + ' drafted</b>' : '') + '</div></div>' +
         '<div class="acts"><span class="btn sm">Review ' + g.items.length + '</span></div></a>';
     }).join('') + '</div>' : '<div class="card gb">Nothing is waiting for review.</div>');
   page('review', inner, wireCancelCards);
@@ -2252,11 +2683,11 @@ function batchReviewView(txnId) {
       '<p class="sub">Mark each item Approve or Reject. These are drafts until you press <b>Submit Review</b>. Items you leave unmarked stay waiting.</p>' +
       g.items.map(function (it) {
         var x = dr[it.itemId] || {};
-        return '<div class="card gb bri" data-item="' + h(it.itemId) + '" style="margin-bottom:14px"><div class="top" style="align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0">' + h(it.itemTitle) + '</h3><small>' + h(it.forms) + ' · submitted ' + h(fmtTs(it.submittedAt)) + '</small>' +
-          '<div class="docs">' + it.docs.map(function (doc, i) { return '<button class="dl pv' + (i === it.docs.length - 1 ? ' on' : '') + '" data-doc="' + h(doc.id) + '">' + h(doc.name) + (doc.pageRange ? ' (pages ' + h(doc.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
+        return '<div class="card gb bri" data-item="' + h(it.itemId) + '" style="margin-bottom:14px"><div class="top" style="align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0">' + h(it.itemTitle) + '</h3><small>' + h(it.forms) + ' · Submitted ' + h(fmtTs(it.submittedAt)) + '</small>' +
+          '<div class="docs">' + it.docs.map(function (doc, i) { return '<button class="dl pv' + (i === it.docs.length - 1 ? ' on' : '') + '" data-doc="' + h(doc.id) + '">' + h(doc.name) + (doc.pageRange ? ' (Pages ' + h(doc.pageRange) + ')' : '') + '</button>'; }).join('') + '</div>' +
           (it.notes || []).map(function (n) { return '<div class="note">' + (n.kind === 'rejection' ? '<span class="rt">Earlier rejection</span> ' : n.kind === 'resubmit' ? '<span class="gt">Resubmitted</span> ' : '') + h(n.by) + ': ' + h(n.text) + '</div>'; }).join('') + '</div>' +
           '<div style="min-width:240px;display:flex;flex-direction:column;gap:8px"><div class="seg" role="radiogroup" aria-label="Decision"><button type="button" class="dec' + (x.decision === 'approve' ? ' on' : '') + '" data-d="approve">Approve</button><button type="button" class="dec' + (x.decision === 'reject' ? ' on' : '') + '" data-d="reject">Reject</button><button type="button" class="dec' + (!x.decision ? ' on' : '') + '" data-d="">Undecided</button></div>' +
-          '<textarea class="rn" placeholder="Note (optional; required to reject)" style="min-height:60px;margin:0">' + h(x.note || '') + '</textarea></div></div>' +
+          '<textarea class="rn" placeholder="Note (Optional; required to reject)" style="min-height:60px;margin:0">' + h(x.note || '') + '</textarea></div></div>' +
           '<div class="pvw" style="margin-top:12px"><div class="loading"><span class="spin"></span>Loading preview…</div></div></div>';
       }).join('') +
       '<div class="card gb" style="position:sticky;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span id="bsum" class="sub" style="margin:0"></span><button class="btn" id="bsub">Submit Review</button></div>';
@@ -2342,7 +2773,7 @@ function usersView() {
         var m = modal('<h2>' + (S.tcApi ? 'Add User' : 'Add Agent') + '</h2><div id="ae"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="af" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="al" maxlength="50" required></div>' +
           '<div class="f w2"><label>Email (their login) *</label><input type="email" id="am" autocapitalize="none" required></div><div class="f"><label>Phone *</label><input type="tel" id="ap" inputmode="tel" placeholder="000-000-0000" required></div>' +
           '<div class="f"><label>DRE # *</label><input id="aDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
-          '<div class="f"><label>Split % <small>agent share of gross</small></label><input id="aSp" inputmode="decimal" value="90" placeholder="90"></div><div class="f"><label>Annual cap ($)</label><input id="aCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="aCapN" maxlength="240" placeholder="Optional"></div>' +
+          '<div class="f"><label>Split % <small>Agent share of gross</small></label><input id="aSp" inputmode="decimal" value="90" placeholder="90"></div><div class="f"><label>Annual cap ($)</label><input id="aCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="aCapN" maxlength="240" placeholder="Optional"></div>' +
           '<p class="sub" style="grid-column:1/-1;margin:0">90 means 90% agent / 10% brokerage, the Enrique Esparza example. Leave cap blank when there is no annual cap.</p>' +
           (S.tcApi ? rolePicker(['agent'], !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="ab">Create User</button></div>');
         if (S.tcApi) wireRolePicker(m);
@@ -2380,7 +2811,7 @@ function usersView() {
         var m = modal('<h2>Edit User</h2><p class="sub">' + h(u.email || u.username) + '</p><div id="ee"></div><div class="fgrid"><div class="f"><label>First name *</label><input type="text" id="ef" maxlength="50" required></div><div class="f w2"><label>Last name *</label><input type="text" id="el" maxlength="50" required></div>' +
           '<div class="f"><label>Phone *</label><input type="tel" id="ep" inputmode="tel" placeholder="000-000-0000" required></div>' +
           '<div class="f"><label>DRE #</label><input id="eDre" inputmode="numeric" maxlength="10" placeholder="01234567"></div>' +
-          '<div class="f"><label>Split %</label><input id="eSp" inputmode="decimal" placeholder="e.g. 90"></div><div class="f"><label>Annual cap ($)</label><input id="eCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="eCapN" maxlength="240"></div>' +
+          '<div class="f"><label>Split %</label><input id="eSp" inputmode="decimal" placeholder="E.g. 90"></div><div class="f"><label>Annual cap ($)</label><input id="eCap" inputmode="decimal" placeholder="Optional"></div><div class="f w3"><label>Cap note</label><input id="eCapN" maxlength="240"></div>' +
           '<p class="sub" style="grid-column:1/-1;margin:0">Leave split blank to keep what is already saved. 90 / 10 is the Enrique Esparza example.</p>' +
           (canRoles ? rolePicker(rolesOf(u), !!S.user.owner) : '') + '</div><div class="actions"><button class="btn" id="eb">Save</button></div>');
         qs('#ef', m).value = nm.f; qs('#el', m).value = nm.l; qs('#ep', m).value = u.phone || '';
@@ -2445,8 +2876,9 @@ document.addEventListener('click', function (e) {
 });
 // Every CRM (admins too) opens on the user's own clients; only admins can switch to another agent or All agents.
 function crmAg() { if (CRM_UI.agentId === null) CRM_UI.agentId = S.user ? S.user.id : ''; return CRM_UI.agentId; }
-var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
-function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
+var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', campaign: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
+function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group', 'campaign'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
+function crmLangLabel(v) { return v === 'es' ? 'Spanish' : 'English'; }
 function dayPT(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
 function remBucket(r) { var now = Date.now(), t = new Date(r.dueAt).getTime(); if (t < now) return 'overdue'; return dayPT(t) === dayPT(now) ? 'due' : 'upcoming'; }
 function cName(c) { return [c.firstName, c.lastName].filter(Boolean).join(' ') || '(no name)'; }
@@ -2571,13 +3003,27 @@ function stampBadEmails(clients) {
   });
   return changed;
 }
-function crmBootKey() { return 'crm:' + (isAdmin() ? crmAg() : ''); }
+function crmBootKey() { return 'crm:' + crmScope() + ':' + (isAdmin() ? crmAg() : ''); }
+function crmWsBar() {
+  if (!isAdmin() || !S.crmWsApi) return '';
+  var side = crmSide(), bucket = crmScope();
+  var top = '<div class="seg crmws" role="group" aria-label="CRM">' +
+    [['personal', 'Personal'], ['brokerage', 'Brokerage']].map(function (x) { return '<button type="button" data-crmside="' + x[0] + '" class="' + (side === x[0] ? 'on' : '') + '" aria-pressed="' + (side === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  if (side !== 'brokerage') return top;
+  return top + '<div class="seg crmbk" role="group" aria-label="Brokerage">' +
+    [['office', 'Office Roster'], ['recruiting', 'Recruiting']].map(function (x) { return '<button type="button" data-crmbk="' + x[0] + '" class="' + (bucket === x[0] ? 'on' : '') + '" aria-pressed="' + (bucket === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+}
+function wireCrmWs(after) {
+  var go = after || crmHome;
+  qsa('[data-crmside]').forEach(function (b) { b.onclick = function () { setCrmSide(b.getAttribute('data-crmside')); go(); }; });
+  qsa('[data-crmbk]').forEach(function (b) { b.onclick = function () { setCrmSide('brokerage', b.getAttribute('data-crmbk')); go(); }; });
+}
 function crmHome() {
   var ck = crmBootKey();
   swr({ active: 'crm', get: function () { return LC.get(ck); }, put: function (d, g) { LC.set(ck, d, g); },
     fetch: function () { return api('crmBoot', isAdmin() ? { agentId: crmAg() } : {}); }, draw: function (d, stale) {
     if (!stale) S.crm = d;   // only fresh data feeds client pages and pickers
-    var byId = {}; d.clients.forEach(function (c) { byId[c.id] = c; c._s = [cName(c), c.phone, String(c.phone || '').replace(/\D/g, ''), c.email, c.address, c.source, (c.tags || []).join(' '), c.ownerName || '', c.lenderName || '', c.lenderCompany || '', c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', String(c.spousePhone || '').replace(/\D/g, ''), c.spouseEmail || ''].join(' ').toLowerCase(); });
+    var byId = {}; d.clients.forEach(function (c) { byId[c.id] = c; c._s = [cName(c), c.phone, String(c.phone || '').replace(/\D/g, ''), c.email, c.address, c.source, (c.tags || []).join(' '), (c.campaignNames || []).join(' '), c.language || '', c.ownerName || '', c.lenderName || '', c.lenderCompany || '', c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', String(c.spousePhone || '').replace(/\D/g, ''), c.spouseEmail || ''].join(' ').toLowerCase(); });
     var LO = lendOn(d);
     var gName = {}; d.groups.forEach(function (g) { gName[g.id] = g.name; });
     var tags = {}; d.clients.forEach(function (c) { (c.tags || []).forEach(function (t) { tags[t.toLowerCase()] = tags[t.toLowerCase()] || t; }); });
@@ -2587,10 +3033,10 @@ function crmHome() {
     // The tab the agent picked sticks while they stay on the page; otherwise show the most urgent non-empty list.
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
-    var inner = '<div class="top"><div><h1 class="crmh">CRM</h1></div>' +
-      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/messages/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
-      '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
-      (d.admin ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
+    var inner = '<div class="top"><div><h1 class="crmh">CRM</h1>' + crmWsBar() + '</div>' +
+      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
+      '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + (crmScope() === 'office' ? '<button class="ub" id="cRoster">Import ENESMA Agents</button>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
+      (d.admin && crmScope() === 'personal' ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
       [['overdue', 'Overdue'], ['due', 'Due Today'], ['upcoming', 'Upcoming']].map(function (x) { return '<button type="button" data-rt="' + x[0] + '" class="' + (CRM_UI.remTab === x[0] ? 'on' : '') + '" aria-pressed="' + (CRM_UI.remTab === x[0]) + '">' + x[1] + ' <span class="ucount' + (x[0] === 'overdue' && buckets.overdue.length ? ' red' : '') + '">' + buckets[x[0]].length + '</span></button>'; }).join('') + '</div>' +
       '<div id="remList">' + (buckets[CRM_UI.remTab].length ? buckets[CRM_UI.remTab].slice(0, 50).map(function (r) { return remRow(r, byId[r.clientId], true); }).join('') : '<div class="uempty">' + { overdue: 'Nothing overdue.', due: 'Nothing due today.', upcoming: 'No upcoming follow-ups. Add one from a client’s page.' }[CRM_UI.remTab] + '</div>') + '</div></div>' +
@@ -2599,10 +3045,11 @@ function crmHome() {
       '<div class="f"><label for="cSt">Status</label><select id="cSt">' + opt('', 'All', CRM_UI.status) + d.statuses.map(function (s) { return opt(s, s, CRM_UI.status); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTy">Type</label><select id="cTy">' + opt('', 'All', CRM_UI.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], CRM_UI.type); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTg">Tag</label><select id="cTg">' + opt('', 'All', CRM_UI.tag) + tagList.map(function (t) { return opt(t.toLowerCase(), t, CRM_UI.tag); }).join('') + '</select></div>' +
-      '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.filter(function (g) { var who = d.admin ? CRM_UI.agentId : d.me || (S.user && S.user.id); return !who || !g.ownerId || g.ownerId === who; }).map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div></div>' +
+      '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.filter(function (g) { var who = d.admin ? CRM_UI.agentId : d.me || (S.user && S.user.id); return !who || !g.ownerId || g.ownerId === who; }).map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div>' +
+      '<div class="f ccamp"><label for="cCamp">Campaign</label><select id="cCamp">' + opt('', 'All', CRM_UI.campaign) + (d.emailCampaigns || []).filter(function (c) { var who = d.admin ? CRM_UI.agentId : (d.me || (S.user && S.user.id)); return !who || c.ownerId === who; }).map(function (c) { return opt(c.id, c.name, CRM_UI.campaign); }).join('') + '</select></div></div>' +
       '<div class="cfa"><button type="button" class="link" id="cFc"' + (crmFilCount() ? '' : ' hidden') + '>Clear filters</button></div></details>' +
       '<div class="card gb clist' + (LO ? ' wl' : '') + (d.admin ? ' wa' : '') + '"><div id="cRows"></div></div>' +
-      '<div class="cbulk" id="cBulk" hidden><span id="cBulkN"></span><button type="button" class="btn" id="cEmAll">Email All</button><button type="button" class="btn" id="cTxAll">Text All</button><button type="button" class="link" id="cBulkX">Clear</button></div>';
+      '<div class="cbulk" id="cBulk" hidden><span id="cBulkN"></span><button type="button" class="btn" id="cEmAll">Email All</button><button type="button" class="btn" id="cTxAll">Text All</button><button type="button" class="ub" id="cCampAdd">Add to campaign</button><button type="button" class="link" id="cBulkX">Clear</button></div>';
     page('crm', inner, function () {
       /* Bulk: checked clients (own only) → Email All / Text All (sticky on phones). */
       var bulkOk = !!(window.TCMsg && TCMsg.bulk) && S.msgApi !== false;
@@ -2622,6 +3069,7 @@ function crmHome() {
           if (CRM_UI.type && c.type !== CRM_UI.type) return false;
           if (CRM_UI.tag && !(c.tags || []).some(function (t) { return t.toLowerCase() === CRM_UI.tag; })) return false;
           if (CRM_UI.group && (c.groups || []).indexOf(CRM_UI.group) < 0) return false;
+          if (CRM_UI.campaign && (c.campaignIds || []).indexOf(CRM_UI.campaign) < 0) return false;
           return !q || q.split(/\s+/).every(function (w) { return c._s.indexOf(w) >= 0; }) || (qd.length >= 3 && c._s.indexOf(qd) >= 0);
         }).sort(function (a, b) { return cName(a).localeCompare(cName(b)); });
         var shown = list.slice(0, CRM_UI.shown);
@@ -2634,7 +3082,8 @@ function crmHome() {
             var open = !!CRM_UI.open[c.id], late = c.nextDue && new Date(c.nextDue).getTime() < Date.now();
             var showMail = !c.phone && !!c.email;
             var contactBit = c.phone ? h(c.phone) : (showMail ? h(c.email) : '');
-            var line = '<span class="crline">' + [h(c.status), contactBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
+            var campBit = (c.campaignNames || []).length ? (c.campaignNames || []).join(', ') : '';
+            var line = '<span class="crline">' + [h(c.status), contactBit, campBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
             var canPick = bulkOk && c.ownerId === d.me;
             return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : (bulkOk ? '<span class="cpick"></span>' : '')) + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
               '<span class="crn"><b>' + h(cName(c)) + '</b><small>' + line + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
@@ -2642,6 +3091,8 @@ function crmHome() {
               kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
               kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') +
               (showAg ? kvr('Agent', h(c.ownerName)) : '') + (LO && c.lenderId ? kvr('Lender', lenderLabel(c.lenderName, c.lenderCompany)) : '') +
+              kvr('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
+              kvr('Primary language', h(crmLangLabel(c.language))) +
               kvr('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
               kvr('Follow-Up', c.nextDue ? '<span class="' + (late ? 'rt' : '') + '">' + h(fmtTs(c.nextDue)) + '</span>' : '') +
               '</div><div class="cact"><a class="btn" href="#/crm/c/' + h(c.id) + '">Open client</a></div></div></li>';
@@ -2663,14 +3114,17 @@ function crmHome() {
       var badge = function () { var n = crmFilCount(); qs('#cFn').textContent = n; qs('#cFn').hidden = !n; qs('#cFc').hidden = !n; };
       qs('#cFd').addEventListener('toggle', function () { CRM_UI.filOpen = this.open; });
       qs('#cQ').addEventListener('input', debounce(function () { CRM_UI.q = qs('#cQ').value; CRM_UI.shown = 100; badge(); draw(); }, 120));
-      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
-      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
-      var ag = qs('#cAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; crmHome(); };
+      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group'], ['#cCamp', 'campaign']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
+      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = CRM_UI.campaign = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr', '#cCamp'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
+      var ag = qs('#cAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; CRM_UI.campaign = ''; crmHome(); };
       qsa('[data-rt]').forEach(function (b) { b.onclick = function () { CRM_UI.remPick = b.getAttribute('data-rt'); page.keepScroll = true; crmHome(); }; });
       wireRems(qs('#remList'), d.reminders, byId, function () { page.keepScroll = true; crmHome(); });
+      wireCrmWs();
       qs('#cAdd').onclick = function () { clientForm(null, d); };
+      var roster = qs('#cRoster'); if (roster) roster.onclick = function () { roster.disabled = true; api('crmImportAgents', {}).then(function (r) { toast((r.added || 0) + ' added.'); S.crm = null; crmHome(); }).catch(function (e) { roster.disabled = false; toast(e.message, 1); }); };
       var bulkGo = function (ch) { TCMsg.bulk({ channel: ch, ids: Object.keys(CRM_UI.sel), done: function () { CRM_UI.sel = {}; } }); };
       qs('#cEmAll').onclick = function () { bulkGo('email'); };
+      var addCamp = qs('#cCampAdd'); if (addCamp) addCamp.onclick = function () { if (window.TCCamp) TCCamp.bulkAdd(Object.keys(CRM_UI.sel), function () { CRM_UI.sel = {}; page.keepScroll = true; crmHome(); }); };
       qs('#cTxAll').onclick = function () { bulkGo('sms'); };
       qs('#cBulkX').onclick = function () { CRM_UI.sel = {}; draw(); };
       qs('#cImp').onclick = function () { importModal(d); };
@@ -2700,7 +3154,7 @@ function clientView(id) {
     var kv = function (l, v) { return '<div><span>' + h(l) + '</span><b>' + (v || '—') + '</b></div>'; };
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + '</h1></div>' +
       '<div class="cact">' + (c.ownerId === S.user.id ? '<button class="btn" id="cText">Text</button><button class="ub" id="cEmail">Email</button>' : '') + '<button class="ub" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
-      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
+      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + kv('Primary language', h(crmLangLabel(c.language))) + kv('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('') || '—') + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
       kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) + kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
       (c.ownerName !== undefined ? kv('Agent', h(c.ownerName)) : '') +
       (lendOn(d) ? kv('Lender', g.lender ? lenderLabel(g.lender.name, g.lender.company) + ([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).length ? '<small class="lco">' + h([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).join(' · ')) + '</small>' : '') : '') : '') +
@@ -2790,7 +3244,7 @@ function bdayLabel(b) {
 }
 function bdayFields(b) {
   var m = String(b || '').match(/^(?:(\d{4})-)?(\d{2})-(\d{2})$/) || [], cm = m[2] ? parseInt(m[2], 10) : 0, cd = m[3] ? parseInt(m[3], 10) : 0, i, o = '';
-  o += '<div class="f w3"><label for="cfBm">Birthday <small class="cmuted">(optional, year optional)</small></label><div class="bday"><select id="cfBm" aria-label="Birthday month"><option value="">Month</option>';
+  o += '<div class="f w3"><label for="cfBm">Birthday <small class="cmuted">(Optional, year optional)</small></label><div class="bday"><select id="cfBm" aria-label="Birthday month"><option value="">Month</option>';
   for (i = 1; i <= 12; i++) o += '<option value="' + i + '"' + (i === cm ? ' selected' : '') + '>' + BD_MONTHS[i - 1] + '</option>';
   o += '</select><select id="cfBd" aria-label="Birthday day"><option value="">Day</option>';
   for (i = 1; i <= 31; i++) o += '<option value="' + i + '"' + (i === cd ? ' selected' : '') + '>' + i + '</option>';
@@ -2819,20 +3273,22 @@ function clientForm(c, d, linked, curLender) {
   var m = modal('<h2>' + (isNew ? 'Add Client' : 'Edit Client') + '</h2><div id="ce"></div><form id="cf" novalidate><div class="fgrid">' +
     inp('cfF', 'First name', c.firstName) + inp('cfL', 'Last name', c.lastName) + '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
     '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' + inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '') +
+    '<div class="f"><label for="cfLang">Primary language</label><select id="cfLang">' + opt('en', 'English', c.language === 'es' ? 'es' : 'en') + opt('es', 'Spanish', c.language === 'es' ? 'es' : 'en') + '</select></div>' +
+    '<div class="f w3"><label id="cfCampL">Campaigns</label><div class="campicks" id="cfCamps"></div><p class="cmuted" id="cfCampHint">Holidays follows the primary language. Open Houses and Nurturing are added by hand. Opting out of email removes every campaign.</p></div>' +
     '<div class="f w3"><h3 class="csub">Spouse/Partner</h3></div>' + inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) + '<div class="f"><label for="cfSP">Spouse/Partner Phone</label><input type="tel" id="cfSP" inputmode="tel" autocomplete="tel" placeholder="000-000-0000" maxlength="12" value="' + h(c.spousePhone || '') + '"></div>' +
     '<div class="f w2"><label for="cfSE">Spouse/Partner Email</label><div class="emailine"><input type="email" id="cfSE" autocapitalize="none" spellcheck="false" value="' + h(c.spouseEmail || '') + '"><span class="ebad" id="cfSEbad" hidden aria-label="Bad email address">!</span></div></div>' +
     '<div class="f"><label for="cfT">Client type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
     '<div class="f"><label for="cfSo">Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + d.sources.map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
     '<div class="f w3"><label for="cfGq">Groups</label><div class="chips gchips" id="cfG"></div><div class="xpick"><input type="search" id="cfGq" placeholder="Type a group name" autocomplete="off" maxlength="40" aria-autocomplete="list" aria-controls="cfGr"><div class="xres" id="cfGr" role="listbox" hidden></div></div></div>' +
-    '<div class="f w3"><label for="cfTg">Tags (comma separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="vip, first-time buyer"></div>' +
+    '<div class="f w3"><label for="cfTg">Tags (comma separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="VIP, first-time buyer"></div>' +
     (d.admin && isNew ? '<div class="f w3"><label for="cfO">Agent</label><select id="cfO">' + opt(S.user.id, uName(S.user) + ' (me)', ownerId) + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, ownerId); }).join('') + '</select></div>' : '') +
     (lendOn(d) ? '<div class="f w3"><label for="cfLq">Lender</label><div class="lpick" id="cfLp"><input type="search" id="cfLq" placeholder="Search this roster…" autocomplete="off" aria-label="Search lenders"><select id="cfLn" aria-label="Lender"></select>' +
       '<div class="lbtns"><button type="button" class="ub" id="cfLa">+ Add new lender</button><button type="button" class="link" id="cfLx">Clear</button></div></div><div id="cfLnew"></div></div>' : '') +
     '<div class="f w3"><label for="cfXq">Linked Transactions</label><div class="chips gchips" id="cfX"></div><div class="xpick"><input type="search" id="cfXq" placeholder="Search address or escrow #" autocomplete="off" aria-autocomplete="list" aria-controls="cfXr"><div class="xres" id="cfXr" role="listbox" hidden></div></div></div>' +
     (isNew ? '<div class="f w3"><label for="cfN">First note</label><textarea id="cfN" maxlength="5000"></textarea></div>' : '') +
     '</div><div class="actions"><button class="btn" id="cfB">' + (isNew ? 'Add Client' : 'Save') + '</button></div></form>', true);
-  var sel = { g: (c.groups || []).slice(), x: (c.txnIds || []).slice(), l: c.lenderId || '' };
+  var sel = { g: (c.groups || []).slice(), x: (c.txnIds || []).slice(), l: c.lenderId || '', camps: (c.campaignIds || []).slice() };
   var LO = lendOn(d);
   // The client's current lender is always pickable, even if this boot's roster view was narrowed to another agent.
   if (LO && curLender && curLender.id && !d.lenders.some(function (l) { return l.id === curLender.id; })) d.lenders.push(curLender);
@@ -2888,7 +3344,44 @@ function clientForm(c, d, linked, curLender) {
     qsa('#cfX [data-xx]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-xx'); sel.x = sel.x.filter(function (x) { return x !== id; }); drawPicks(); }; });
     m._tx = tx;
     qsa('#cfG [data-g]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-g'), i = sel.g.indexOf(id); if (i >= 0) sel.g.splice(i, 1); else sel.g.push(id); drawPicks(); }; });
-
+    drawCamps();
+  }
+  function campsFor(owner) { return (d.emailCampaigns || []).filter(function (x) { return x.ownerId === owner; }); }
+  function holidayKey(lang) { return lang === 'es' ? 'holidays_es' : 'holidays_en'; }
+  function drawCamps() {
+    var box = qs('#cfCamps', m); if (!box) return;
+    var o = qs('#cfO', m) ? qs('#cfO', m).value : ownerId;
+    var list = campsFor(o);
+    if (!d.emailCampaigns) { box.innerHTML = '<p class="cmuted">Campaigns save after the script update.</p>'; return; }
+    var known = {}; list.forEach(function (x) { known[x.id] = 1; });
+    sel.camps = sel.camps.filter(function (id) { return known[id] || list.some(function (x) { return x.id === id; }); });
+    if (isNew && !m._campInit) {
+      m._campInit = 1;
+      var key = holidayKey(qs('#cfLang', m).value === 'es' ? 'es' : 'en');
+      sel.camps = list.filter(function (x) { return x.templateKey === key; }).map(function (x) { return x.id; });
+    }
+    box.innerHTML = list.length ? list.map(function (x) {
+      var on = sel.camps.indexOf(x.id) >= 0;
+      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" data-camp="' + h(x.id) + '"' + (on ? ' checked' : '') + '> <span>' + h(x.name) + '</span></label>';
+    }).join('') : '<p class="cmuted">No campaigns for this agent yet.</p>';
+    qsa('[data-camp]', box).forEach(function (b) {
+      b.onchange = function () {
+        var id = b.getAttribute('data-camp'), i = sel.camps.indexOf(id);
+        if (b.checked && i < 0) sel.camps.push(id); else if (!b.checked && i >= 0) sel.camps.splice(i, 1);
+        drawCamps();
+      };
+    });
+  }
+  function syncHolidayChecks() {
+    var lang = qs('#cfLang', m).value === 'es' ? 'es' : 'en';
+    var list = campsFor(qs('#cfO', m) ? qs('#cfO', m).value : ownerId);
+    list.forEach(function (x) {
+      if (x.templateKey !== 'holidays_en' && x.templateKey !== 'holidays_es') return;
+      var on = x.templateKey === holidayKey(lang), i = sel.camps.indexOf(x.id);
+      if (on && i < 0) sel.camps.push(x.id);
+      if (!on && i >= 0) sel.camps.splice(i, 1);
+    });
+    drawCamps();
   }
   drawPicks();
   /* Groups type-ahead: own groups that match; no exact match offers + Add "<text>" (creates it and adds it).
@@ -2956,7 +3449,8 @@ function clientForm(c, d, linked, curLender) {
   syncEmailMark(qs('#cfSE', m), qs('#cfSEbad', m), '');
   if (qs('#cfE', m)) qs('#cfE', m).addEventListener('input', function () { syncEmailMark(qs('#cfE', m), qs('#cfEbad', m), c.emailBad ? (c.emailBadAddress || c.email) : ''); });
   if (qs('#cfSE', m)) qs('#cfSE', m).addEventListener('input', function () { syncEmailMark(qs('#cfSE', m), qs('#cfSEbad', m), ''); });
-  if (qs('#cfO', m)) qs('#cfO', m).onchange = function () { if (qs('#cfLnew', m)) qs('#cfLnew', m).innerHTML = ''; drawPicks(); };
+  if (qs('#cfO', m)) qs('#cfO', m).onchange = function () { if (qs('#cfLnew', m)) qs('#cfLnew', m).innerHTML = ''; m._campInit = 0; sel.camps = []; drawPicks(); syncHolidayChecks(); };
+  if (qs('#cfLang', m)) qs('#cfLang', m).onchange = syncHolidayChecks;
   if (LO) {
     qs('#cfLq', m).addEventListener('input', drawLenders);
     qs('#cfLq', m).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var o = qsa('#cfLn option', m).filter(function (x) { return x.value && !x.disabled; }); if (o.length === 1) { sel.l = o[0].value; drawLenders(); } } });
@@ -2966,7 +3460,7 @@ function clientForm(c, d, linked, curLender) {
   }
   function save(allowDup) {
     var v = function (id) { return qs(id, m) ? qs(id, m).value.trim() : ''; };
-    var client = { firstName: v('#cfF'), lastName: v('#cfL'), phone: v('#cfP'), email: v('#cfE'), address: v('#cfA'), spouseFirstName: v('#cfSF'), spouseLastName: v('#cfSL'), spousePhone: v('#cfSP'), spouseEmail: v('#cfSE'), type: v('#cfT'), status: v('#cfS'), source: v('#cfSo'), tags: v('#cfTg'), groups: sel.g, txnIds: sel.x };
+    var client = { firstName: v('#cfF'), lastName: v('#cfL'), phone: v('#cfP'), email: v('#cfE'), address: v('#cfA'), spouseFirstName: v('#cfSF'), spouseLastName: v('#cfSL'), spousePhone: v('#cfSP'), spouseEmail: v('#cfSE'), type: v('#cfT'), status: v('#cfS'), source: v('#cfSo'), language: v('#cfLang') || 'en', campaigns: sel.camps.slice(), tags: v('#cfTg'), groups: sel.g, txnIds: sel.x };
     if (LO) client.lenderId = sel.l;   // only sent when lenders are on, so older backends never see it
     var bdv = S.crmBday ? bdayValue(m) : null; if (bdv) client.birthday = bdv.v;
     var err = bdv && bdv.err ? bdv.err : !client.firstName && !client.lastName ? 'Enter a first or last name.' : !client.type ? 'Choose a client type.' : !phoneOk(client.phone) || !phoneOk(client.spousePhone) ? PHONE_ERR : (client.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) || (client.spouseEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.spouseEmail)) ? 'Email address is not valid.' : '';
@@ -2995,8 +3489,8 @@ function exportModal(d) {
   };
 }
 
-var CRM_TEMPLATE_L = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email,Lender,Lender Company,Lender Phone,Lender Email,Lender NMLS #\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,Sam,Sample,951-555-0102,sam@example.com,Lisa Lender,Sample Mortgage Co,951-555-0199,lisa@example.com,123456\r\n';
-var CRM_TEMPLATE = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,Sam,Sample,951-555-0102,sam@example.com\r\n';
+var CRM_TEMPLATE_L = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Primary Language,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email,Lender,Lender Company,Lender Phone,Lender Email,Lender NMLS #\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,English,Sam,Sample,951-555-0102,sam@example.com,Lisa Lender,Sample Mortgage Co,951-555-0199,lisa@example.com,123456\r\n';
+var CRM_TEMPLATE = 'First Name,Last Name,Phone,Email,Address,City,State,Zip,Client Type,Source,Status,Tags,Groups,Note,Primary Language,Spouse/Partner First Name,Spouse/Partner Last Name,Spouse/Partner Phone,Spouse/Partner Email\r\nJane,Sample,(951) 555-0100,jane@example.com,123 Main St,Riverside,CA,92501,Buyer,Referral,New Lead,"first-time, vip",Open House Oct,Pre-approved up to 600k,English,Sam,Sample,951-555-0102,sam@example.com\r\n';
 function importModal(d) {
   var st = { csv: '', name: '', mapping: null, owner: d.admin ? (CRM_UI.agentId || S.user.id) : '' };
   var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + h(l) + '</option>'; };
@@ -3020,16 +3514,16 @@ function importModal(d) {
     qs('#ibody', m).innerHTML = '<div class="loading"><span class="spin"></span>Reading ' + h(st.name) + '…</div>';
     api('crmImportPreview', body()).then(function (p) {
       st.mapping = p.mapping;
-      var colOpts = function (f) { return opt('', '— not imported —', p.mapping[f] === undefined ? '' : p.mapping[f]) + p.headers.map(function (hd, i) { return opt(i, hd || ('Column ' + (i + 1)), p.mapping[f]); }).join(''); };
+      var colOpts = function (f) { return opt('', '— Not imported —', p.mapping[f] === undefined ? '' : p.mapping[f]) + p.headers.map(function (hd, i) { return opt(i, hd || ('Column ' + (i + 1)), p.mapping[f]); }).join(''); };
       var stPill = { 'new': '<span class="pill p-ok">New</span>', duplicate: '<span class="pill p-pend">Duplicate</span>', invalid: '<span class="pill p-rej">Invalid</span>' };
       qs('#ibody', m).innerHTML = '<h3 class="csub">1 · Match columns <small>(' + h(st.name) + ', ' + p.total + ' rows)</small></h3><div class="imap">' +
         p.fields.map(function (f) { return '<div class="f"><label for="im_' + f + '">' + h(p.labels[f]) + '</label><select id="im_' + f + '" data-f="' + f + '">' + colOpts(f) + '</select></div>'; }).join('') + '</div>' +
         (p.named ? '' : '<div class="err">Match a name column (First Name, Last Name or Full Name).</div>') +
-        '<h3 class="csub">2 · Check the rows</h3><div class="icounts"><span class="pill p-ok">' + p.counts['new'] + ' new</span><span class="pill p-pend">' + p.counts.duplicate + ' duplicates</span><span class="pill p-rej">' + p.counts.invalid + ' invalid (skipped)</span></div>' +
+        '<h3 class="csub">2 · Check the rows</h3><div class="icounts"><span class="pill p-ok">' + p.counts['new'] + ' new</span><span class="pill p-pend">' + p.counts.duplicate + ' duplicates</span><span class="pill p-rej">' + p.counts.invalid + ' invalid (Skipped)</span></div>' +
         '<div class="tbl iprev"><table class="ctbl"><thead><tr><th>Row</th><th>Name</th><th>Result</th><th>Phone</th><th>Email</th><th>Status</th><th>Notes</th></tr></thead><tbody>' +
         p.rows.slice(0, 200).map(function (r) {
           var msg = (r.errors || []).concat(r.warnings || []).concat(r.dupOf ? [r.dupOf.name ? 'Matches ' + r.dupOf.name : 'Same as row ' + r.dupOf.row] : [])
-            .concat(r.lender && r.state !== 'invalid' ? ['Lender: ' + r.lender.name + (r.lender.company && r.lender.company !== r.lender.name ? ' · ' + r.lender.company : '') + (r.lender.isNew ? ' (new: will be added to the roster)' : ' (in the roster)')] : []);
+            .concat(r.lender && r.state !== 'invalid' ? ['Lender: ' + r.lender.name + (r.lender.company && r.lender.company !== r.lender.name ? ' · ' + r.lender.company : '') + (r.lender.isNew ? ' (New: will be added to the roster)' : ' (In the roster)')] : []);
           return '<tr><td data-l="Row">' + r.n + '</td><td class="cnm"><b>' + h(r.name || '—') + '</b></td><td data-l="Result">' + stPill[r.state] + '</td><td data-l="Phone">' + h(r.phone) + '</td><td data-l="Email">' + h(r.email) + '</td><td data-l="Status">' + h(r.status) + '</td><td data-l="Notes">' + h(msg.join(' · ')) + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (p.rows.length > 200 ? '<p class="cmuted">Showing the first 200 rows.</p>' : '') +
         '<h3 class="csub">3 · Duplicates</h3><div class="radios" id="idm"><label class="on"><input type="radio" name="idm" value="skip" checked>Skip them</label><label><input type="radio" name="idm" value="merge">Fill empty fields of the existing client (never overwrites)</label></div>' +
@@ -3091,7 +3585,7 @@ function lendersView() {
       var by = {}; d.lenders.forEach(function (l) { var k = l.ownerId; if (!by[k]) { by[k] = { name: l.ownerName || 'Agent', ls: [] }; groups.push(by[k]); } by[k].ls.push(l); });
       groups.sort(function (a, b) { return a.name.localeCompare(b.name); });
     }
-    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>in every agent’s roster</small></h2>' + table(co) + '</div>' : '';
+    var coCard = co.length ? '<div class="card gb clist lroster"><h2 class="lrh">Company lenders <small>In every agent’s roster</small></h2>' + table(co) + '</div>' : '';
     var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><h1>' + 'Lenders' + '</h1><p class="sub">' +
       (d.admin ? 'Each agent keeps their own roster. Pick an agent to narrow it.' : 'Your own lenders, to pick on your clients. Other agents don’t see this roster.') + '</p></div>' +
       '<div class="cact"><button class="btn" id="lAdd">+ Add lender</button></div></div>' +
@@ -3152,10 +3646,42 @@ var CL_CATS = ['Listing Documents', 'Buyer Representation', 'Sales Documentation
 function isLeader() { return !!(S.v150 && S.user && S.user.team && S.user.team.leader); }
 function canGoals() { return !!(S.v150 && S.user && !isTC() && (isAdmin() || rolesOf(S.user).indexOf('agent') >= 0)); }
 function canDelNotes() { return !!(S.v150 && isAdmin()); }
-function itemCat(it) {
-  if (it.category) return it.category;
-  if (it.misc) return 'Misc'; if (it.cancel) return 'Cancellation';
-  var c = String(it.forms || '').split(' · ')[0].trim(); return CL_CATS.indexOf(c) >= 0 ? c : '';
+function itemOwnCat(it) {
+  if (!it) return '';
+  if (it.cancel) return 'Cancellation';
+  var raw = String(it.category || '').trim();
+  if (raw && raw !== 'Misc') return raw;
+  if (it.misc) return '';
+  var c = String(it.forms || '').split(' · ')[0].trim();
+  return CL_CATS.indexOf(c) >= 0 && c !== 'Misc' ? c : '';
+}
+function itemCat(it, parentCat) {
+  var own = itemOwnCat(it);
+  if (it && !it.cancel && (it.misc || String(it.category || '').trim() === 'Misc')) return own || parentCat || '';
+  return own;
+}
+function checklistCats(items) {
+  var list = items || [], out = [], lastPhase = null, last = '', i, next, ph;
+  for (i = 0; i < list.length; i++) {
+    var it = list[i];
+    ph = it.cancel && lastPhase ? lastPhase : String(it.phase || '');
+    if (ph !== lastPhase) { lastPhase = ph; last = ''; }
+    if (it.cancel) { out[i] = 'Cancellation'; continue; }
+    var own = itemOwnCat(it);
+    if (it.misc || String(it.category || '').trim() === 'Misc') out[i] = last;
+    else { out[i] = own; if (own) last = own; }
+  }
+  next = ''; lastPhase = null;
+  for (i = list.length - 1; i >= 0; i--) {
+    var it2 = list[i];
+    if (it2.cancel) { next = ''; continue; }
+    ph = String(it2.phase || '');
+    if (lastPhase !== null && ph !== lastPhase) next = '';
+    lastPhase = ph;
+    if (out[i]) next = out[i];
+    else if (it2.misc || String(it2.category || '').trim() === 'Misc') out[i] = next;
+  }
+  return out;
 }
 function formsRest(it) {   // the forms text minus the category (now a subtitle) and the misc hint
   if (it.misc) return '';
@@ -3202,7 +3728,7 @@ function itemDocsModal(itemId) {   // checklist item attachments popup (replaces
   var d = S.txn, it = d.items.filter(function (x) { return x.id === itemId; })[0]; if (!it) return;
   var docs = docsOf(itemId), adm = !!S.v150 && isAdmin();
   var m = modal('<h2>Attachments · ' + h(it.title) + '</h2><p class="sub">' + docs.length + (docs.length === 1 ? ' attachment' : ' attachments') + '. Tap one to preview.</p><div class="docs adocs">' + docs.map(function (x) {
-    return '<span class="dwrap"><button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (pages ' + h(x.pageRange) + ')' : '') + '</button>' + (adm ? '<button class="dx" data-doc="' + h(x.id) + '" data-n="' + h(x.name) + '" title="Delete Attachment" aria-label="Delete ' + h(x.name) + '">×</button>' : '') + '</span>';
+    return '<span class="dwrap"><button class="dl" data-doc="' + h(x.id) + '">' + h(x.name) + (x.pageRange ? ' (Pages ' + h(x.pageRange) + ')' : '') + '</button>' + (adm ? '<button class="dx" data-doc="' + h(x.id) + '" data-n="' + h(x.name) + '" title="Delete Attachment" aria-label="Delete ' + h(x.name) + '">×</button>' : '') + '</span>';
   }).join('') + '</div>');
   var esc = function (e) { if (e.key === 'Escape' && document.body.contains(m) && !qs('.modal ~ .modal')) m.close(); };
   var close0 = m.close; m.close = function () { document.removeEventListener('keydown', esc); close0(); };
@@ -3211,11 +3737,22 @@ function itemDocsModal(itemId) {   // checklist item attachments popup (replaces
   qsa('.dl', m).forEach(function (b) { b.onclick = function () { openDoc(b.getAttribute('data-doc'), b); }; });
   qsa('.dx', m).forEach(function (b) { b.onclick = function () { m.close(); delDocModal(b.getAttribute('data-doc')); }; });
 }
+function txnNoteList(d) {
+  var ns = (d.notes || []).slice();
+  (d.items || []).forEach(function (it) {
+    var note = String(it.reviewNote || '').trim();
+    if (it.status === 'Rejected' && note && !ns.some(function (n) { return n.itemId === it.id && n.kind === 'rejection' && String(n.text || '') === note; })) {
+      ns.push({ id: '', itemId: it.id, kind: 'rejection', text: note, createdAt: it.reviewedAt || '', by: 'Admin' });
+    }
+  });
+  return ns;
+}
+function itemNoteList(d, it) { return txnNoteList(d).filter(function (n) { return n.itemId === it.id; }); }
 function itemNotesModal(itemId) {
   var d = S.txn, it = d.items.filter(function (x) { return x.id === itemId; })[0]; if (!it) return;
-  var ns = d.notes.filter(function (n) { return n.itemId === itemId; }).slice().reverse();
+  var ns = itemNoteList(d, it).slice().reverse();
   var m = modal('<h2>Notes · ' + h(it.title) + '</h2><p class="sub">' + (ns.length ? ns.length + (ns.length === 1 ? ' note' : ' notes') + ', newest first.' : 'No notes on this item yet.') + '</p><div class="feed nfeed">' + ns.map(function (n) {
-    return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">rejected</span> ' : n.kind === 'resubmit' ? '<span class="gt">resubmitted</span> ' : n.kind === 'review' ? '<span class="gt">approved</span> ' : '') + (canDelNotes() ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>';
+    return '<div class="ev"><b>' + h(n.by) + '</b> ' + (n.kind === 'rejection' ? '<span class="rt">Rejection Note</span> ' : n.kind === 'resubmit' ? '<span class="gt">Resubmitted</span> ' : n.kind === 'review' ? '<span class="gt">Approved</span> ' : '') + (canDelNotes() && n.id ? '<button class="nx" data-note="' + h(n.id) + '" title="Delete Note" aria-label="Delete Note">×</button>' : '') + '<br>' + h(n.text).replace(/\n/g, '<br>') + '<small>' + h(fmtTs(n.createdAt)) + '</small></div>';
   }).join('') + '</div>' + (d.txn.readOnly ? '' : '<div id="me"></div><textarea id="mt" placeholder="Add a note for this item"></textarea><div class="actions"><button class="btn" id="mb">Add Note</button></div>'));
   qsa('.nx', m).forEach(function (b) { b.onclick = function () { m.close(); delNoteModal(b.getAttribute('data-note')); }; });
   if (qs('#mb', m)) qs('#mb', m).onclick = function () {
@@ -3226,7 +3763,7 @@ function itemNotesModal(itemId) {
 }
 function goalsYear(g) { return String((window.TC_CONFIG || {}).GOALS_YEAR || (g && g.year) || new Date().getFullYear()); }
 function goalBars(g) {
-  var row = function (lbl, have, goal, pct) { return '<div class="gl"><div class="glh"><span>' + lbl + '</span><b>' + have + (goal ? ' <small>/ ' + goal + ' · ' + pct + '%</small>' : ' <small>· no goal</small>') + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; };
+  var row = function (lbl, have, goal, pct) { return '<div class="gl"><div class="glh"><span>' + lbl + '</span><b>' + have + (goal ? ' <small>/ ' + goal + ' · ' + pct + '%</small>' : ' <small>· No goal</small>') + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; };
   return '<div class="goals gb"><div class="ttl">' + h(goalsYear(g)) + ' Goals<span class="rank">Rank <b class="gt">#' + h(g.rank) + '</b></span></div>' +
     row('Units closed', g.closedUnits, g.units ? String(g.units) : '', g.unitsPct) + row('Volume closed', moneyShort(g.closedVolume), g.volume ? moneyShort(g.volume) : '', g.volumePct) + '</div>';
 }
@@ -3239,7 +3776,7 @@ function goalsModal() {
   var m = modal('<h2>Goals</h2><div id="ge"><div class="loading"><span class="spin"></span>Loading…</div></div>');
   api('getGoals').then(function (r) {
     var g = r.goals || {};
-    qs('#ge', m).innerHTML = '<p class="sub">Your ' + h(goalsYear(g)) + ' goals. Closed units count each side you represent; volume is the sales price per side.</p><div id="gx"></div><div class="fgrid"><div class="f"><label for="gu">Units (closed sides)</label><input type="text" inputmode="numeric" id="gu" value="' + (g.units || '') + '" placeholder="e.g. 12"></div><div class="f w2"><label for="gv">Volume ($)</label><input type="text" inputmode="numeric" id="gv" value="' + (g.volume ? money(g.volume) : '') + '" placeholder="e.g. $10,000,000"></div></div><div class="actions"><button class="btn" id="gb">Save Goals</button></div>';
+    qs('#ge', m).innerHTML = '<p class="sub">Your ' + h(goalsYear(g)) + ' goals. Closed units count each side you represent; volume is the sales price per side.</p><div id="gx"></div><div class="fgrid"><div class="f"><label for="gu">Units (closed sides)</label><input type="text" inputmode="numeric" id="gu" value="' + (g.units || '') + '" placeholder="E.g. 12"></div><div class="f w2"><label for="gv">Volume ($)</label><input type="text" inputmode="numeric" id="gv" value="' + (g.volume ? money(g.volume) : '') + '" placeholder="E.g. $10,000,000"></div></div><div class="actions"><button class="btn" id="gb">Save Goals</button></div>';
     qs('#gv', m).onblur = function () { var n = Number(this.value.replace(/[$,\s]/g, '')); if (n) this.value = money(n); };
     qs('#gb', m).onclick = function () {
       var u = qs('#gu', m).value.replace(/[,\s]/g, ''), v = qs('#gv', m).value.replace(/[$,\s]/g, '');
@@ -3298,6 +3835,7 @@ function route() {
   if ((me || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) { if (!canEbooks()) EB.mode = 'agent'; return ebView(me && me[1] || 'ledger'); }
   if (me || /^\/mybooks\/?$/.test(hs)) { location.hash = '#/'; return; }
   if (hs.indexOf('/crm/messages') === 0 && canCrm()) return window.TCMsg ? TCMsg.route(hs) : crmHome();
+  if (hs.indexOf('/crm/campaigns') === 0 && canCrm()) return window.TCCamp ? TCCamp.route(hs) : crmHome();
   var mc = hs.match(/^\/crm\/c\/([A-Za-z0-9_-]+)$/);
   if (mc && canCrm()) return clientView(mc[1]);
   if (/^\/crm\/?$/.test(hs) && canCrm()) { CRM_UI.remPick = ''; return crmHome(); }
@@ -3309,7 +3847,7 @@ function route() {
   if (hs === '/archive' && isAdmin()) return archiveView();
   return dashView();
 }
-function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmLenderAll = !!(d && d.features && d.features.indexOf('crm_lender_all') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); }
+function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmWsApi = !!(d && d.features && d.features.indexOf('crm_workspace') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmLenderAll = !!(d && d.features && d.features.indexOf('crm_lender_all') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); S.largeUpload = !!(d && d.features && d.features.indexOf('large_upload') >= 0); }
 /* Start-up with a session: ping and me go out together (one round trip instead of two). If this browser has the last
    user + features for this same session, the page draws at once from cached data (locked) while both are confirmed.
    An expired or disabled account gets AUTH back from the server and is signed out (that also clears the cache). */
@@ -3353,6 +3891,6 @@ if (DEMO) sessionStorage.setItem('tc_demo', '1');
 S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
 if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
 try { localStorage.removeItem('tc_t'); } catch (e) { }
-window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, confirmModal: confirmModal, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, get DEMO() { return DEMO; } };
+window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, confirmModal: confirmModal, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, crmScope: crmScope, crmWsBar: crmWsBar, wireCrmWs: wireCrmWs, get DEMO() { return DEMO; } };
 render();
 })();

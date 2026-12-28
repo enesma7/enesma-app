@@ -4,6 +4,7 @@
 var CHECKLISTS = {
   // C.A.R. 'Residential Listing 1-4 Units' checklist (Agent Hub), LISTING DOCUMENTS ONLY (items 1-18).
   listing: [
+    {"title": "Property Profile", "forms": "Listing Documents", "req": true, "code": "L_PROPERTY_PROFILE"},
     {"title": "Comparative Market Analysis - CMA", "forms": "Listing Documents", "req": true, "code": "L_COMPARATIVE_MARKET_ANALYSIS_"},
     {"title": "Sellers Net Sheet - Signed by Seller(s)", "forms": "Listing Documents", "req": true, "code": "L_SELLERS_NET_SHEET_SIGNED_BY_"},
     {"title": "Agency Disclosure - AD", "forms": "Listing Documents", "req": true, "code": "L_AGENCY_DISCLOSURE_AD"},
@@ -14,18 +15,19 @@ var CHECKLISTS = {
     {"title": "Fair Housing and Discrimination Advisory - FHDA", "forms": "Listing Documents", "req": true, "code": "L_FAIR_HOUSING_AND_DISCRIMINAT"},
     {"title": "Sellers Advisory - SA", "forms": "Listing Documents", "req": true, "code": "L_SELLERS_ADVISORY_SA"},
     {"title": "California Consumer Privacy Act Advisory - CCPA", "forms": "Listing Documents", "req": true, "code": "L_CALIFORNIA_CONSUMER_PRIVACY_"},
-    {"title": "SELM / Coming Soon", "forms": "Listing Documents · optional", "code": "L_SELM_COMING_SOON"},
-    {"title": "Modification of Terms (Seller) - MTLA", "forms": "Listing Documents · optional", "code": "L_MODIFICATION_OF_TERMS_SELLER"},
+    {"title": "Transaction Coordinator Advisory - TCA", "forms": "Listing Documents", "req": true, "code": "L_TRANSACTION_COORDINATOR_TCA"},
+    {"title": "Artificial Intelligence Advisory - AIA", "forms": "Listing Documents", "req": true, "code": "L_ARTIFICIAL_INTELLIGENCE_AIA"},
+    {"title": "SELM / Coming Soon", "forms": "Listing Documents · Optional", "code": "L_SELM_COMING_SOON"},
+    {"title": "Modification of Terms (Seller) - MTLA", "forms": "Listing Documents · Optional", "code": "L_MODIFICATION_OF_TERMS_SELLER"},
     {"title": "MLS Print out (Active)", "forms": "Listing Documents", "req": true, "code": "L_MLS_PRINT_OUT_ACTIVE"},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "L_MISC1", "misc": true},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "L_MISC2", "misc": true},
-    {"title": "Rejected Offers - Complete Offer (& sup docs)", "forms": "Listing Documents · optional", "code": "L_REJECTED_OFFERS_COMPLETE_OFF"},
-    {"title": "Email to BA Rejecting Offer and pg 16 of RPA", "forms": "Listing Documents · optional", "code": "L_EMAIL_TO_BA_REJECTING_OFFER_"},
+    {"title": "Rejected Offers - Complete Offer (& sup docs)", "forms": "Listing Documents · Optional", "code": "L_REJECTED_OFFERS_COMPLETE_OFF"},
+    {"title": "Email to BA Rejecting Offer and pg 16 of RPA", "forms": "Listing Documents · Optional", "code": "L_EMAIL_TO_BA_REJECTING_OFFER_"},
     {"title": "Cancellation of Listing", "forms": "Required to request cancellation", "code": "CANCEL_LISTING", "cancel": true}
   ],
   // Purchase items unlocked when a listing converts to a purchase (seller side): the 'Transaction' part of the same C.A.R. listing checklist (items 22-88).
   purchase_seller: [
-    {"title": "MLS Active/Pending", "forms": "Sales Documentation", "req": true, "code": "P_MLS_ACTIVE_PENDING"},
     {"title": "Property Profile", "forms": "Sales Documentation", "req": true, "code": "P_PROPERTY_PROFILE"},
     {"title": "Agency Disclosure - AD for Buyers Agent", "forms": "Sales Documentation", "req": true, "code": "P_AGENCY_DISCLOSURE_AD_FOR_BUY"},
     {"title": "Residential Purchase Agreement - RPA 07/24", "forms": "Sales Documentation", "req": true, "code": "P_RESIDENTIAL_PURCHASE_AGREEME"},
@@ -35,18 +37,19 @@ var CHECKLISTS = {
     {"title": "Buyers Homeowners Insurance Advisory - BHIA", "forms": "Sales Documentation", "req": true, "code": "P_BUYERS_HOMEOWNERS_INSURANCE_"},
     {"title": "Wire Fraud Advisory -WFA - Signed by All Parties", "forms": "Sales Documentation", "req": true, "code": "P_WIRE_FRAUD_ADVISORY_WFA_SIGN"},
     {"title": "California Consumer Privacy Act Advisory - CCPA", "forms": "Sales Documentation", "req": true, "code": "P_CALIFORNIA_CONSUMER_PRIVACY_"},
-    {"title": "FHA/VA Notice & Addendum", "forms": "Sales Documentation · optional", "code": "P_FHA_VA_NOTICE_ADDENDUM"},
+    {"title": "FHA/VA Notice & Addendum", "forms": "Sales Documentation · Optional", "code": "P_FHA_VA_NOTICE_ADDENDUM"},
     {"title": "Manufactured Home Addendum", "forms": "Sales Documentation", "req": true, "code": "P_MANUFACTURED_HOME_ADDENDUM"},
-    {"title": "Counter Offers/Addendums", "forms": "Sales Documentation · optional", "code": "P_COUNTER_OFFERS_ADDENDUMS"},
+    {"title": "Counter Offers", "forms": "Sales Documentation · Optional", "code": "P_COUNTER_OFFERS"},
+    {"title": "Addendums", "forms": "Sales Documentation · Optional", "code": "P_ADDENDUMS"},
     {"title": "Cancellation of Contract & Release of Deposit", "forms": "Required to request cancellation", "code": "CANCEL_CONTRACT", "cancel": true},
     {"title": "Escrow Acknowledgment of RPA - Page 17", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_ACKNOWLEDGMENT_OF_RPA"},
     {"title": "Escrow Receipt of Earnest Money Deposit - EMD", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_RECEIPT_OF_EARNEST_MO"},
     {"title": "Escrow Instructions", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_INSTRUCTIONS"},
-    {"title": "Escrow Amendments", "forms": "Escrow Documentation · optional", "code": "P_ESCROW_AMENDMENTS"},
+    {"title": "Escrow Amendments", "forms": "Escrow Documentation · Optional", "code": "P_ESCROW_AMENDMENTS"},
     {"title": "Commission Instructions sign by Client and Broker", "forms": "Escrow Documentation", "req": true, "code": "P_COMMISSION_INSTRUCTIONS_SIGN"},
-    {"title": "Statement of Affiliated Services -InHouse Escrow", "forms": "Escrow Documentation · optional", "code": "P_STATEMENT_OF_AFFILIATED_SERV"},
+    {"title": "Statement of Affiliated Services -InHouse Escrow", "forms": "Escrow Documentation · Optional", "code": "P_STATEMENT_OF_AFFILIATED_SERV"},
     {"title": "Affidvt of NonForeign- AS/Sellers FIRPTA 1 or QA 1", "forms": "Escrow Documentation", "req": true, "code": "P_AFFIDVT_OF_NONFOREIGN_AS_SEL"},
-    {"title": "Real Estate Transfer Disclosure - TDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
+    {"title": "Transfer Disclosure Statement - TDS or MHTDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
     {"title": "Seller Property Questionnaire or ESD - SPQ", "forms": "Disclosures", "req": true, "code": "P_SELLER_PROPERTY_QUESTIONNAIR"},
     {"title": "Agent Visual Inspection Disc. - ENESMA Realty Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISC"},
     {"title": "Agent Visual Inspection Disc. - Coop Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISCX"},
@@ -57,19 +60,19 @@ var CHECKLISTS = {
     {"title": "Environmental Hazards/Lead/Mold Booklet Receipt", "forms": "Disclosures", "req": true, "code": "P_ENVIRONMENTAL_HAZARDS_LEAD_M"},
     {"title": "Wildfire Disaster Advisory - If Area w Prior Fires", "forms": "Disclosures", "req": true, "code": "P_WILDFIRE_DISASTER_ADVISORY_I"},
     {"title": "Fire Hardening and Defensible Space Advisory -FHDS", "forms": "Disclosures", "req": true, "code": "P_FIRE_HARDENING_AND_DEFENSIBL"},
-    {"title": "Receipt For Reports - RFR or Receipt of Docs", "forms": "Disclosures · optional", "code": "P_RECEIPT_FOR_REPORTS_RFR_OR_R"},
+    {"title": "Receipt For Reports - RFR or Receipt of Docs", "forms": "Disclosures · Optional", "code": "P_RECEIPT_FOR_REPORTS_RFR_OR_R"},
     {"title": "Home Warranty or Waiver", "forms": "Disclosures", "req": true, "code": "P_HOME_WARRANTY_OR_WAIVER"},
     {"title": "Notice of Your Supplemental Prop Tax Bill - SPT", "forms": "Disclosures", "req": true, "code": "P_NOTICE_OF_YOUR_SUPPLEMENTAL_"},
-    {"title": "For Your Protection Get a Home Inspection - HID (For FHA/VA)", "forms": "Disclosures · optional", "code": "P_FOR_YOUR_PROTECTION_GET_A_HO"},
-    {"title": "Lead-Base Paint Hazards Disclosure- Before 1978", "forms": "Disclosures · optional", "code": "P_LEAD_BASE_PAINT_HAZARDS_DISC"},
-    {"title": "Water Heater and Smoke Detector - WHS If No TDS", "forms": "Disclosures · optional", "code": "P_WATER_HEATER_AND_SMOKE_DETEC"},
-    {"title": "Earthquake Hazards Report Signed by All Pre-1960", "forms": "Disclosures · optional", "code": "P_EARTHQUAKE_HAZARDS_REPORT_SI"},
-    {"title": "Notice to Perform / Demand to Close Escrow -NBP,NSP,DCE", "forms": "Disclosures · optional", "code": "P_NOTICE_TO_PERFORM_DEMAND_TO_"},
-    {"title": "Request For Repairs & Response (RR & RRRR)", "forms": "Disclosures · optional", "code": "P_REQUEST_FOR_REPAIRS_RESPONSE"},
-    {"title": "Contingency Removals - CR", "forms": "Disclosures · optional", "code": "P_CONTINGENCY_REMOVALS_CR"},
-    {"title": "Solar Advisory and Questionnaire", "forms": "Disclosures · optional", "code": "P_SOLAR_ADVISORY_AND_QUESTIONN"},
-    {"title": "Extension of Time- ETA", "forms": "Disclosures · optional", "code": "P_EXTENSION_OF_TIME_ETA"},
-    {"title": "Seller to Remain in Possession - SIP", "forms": "Disclosures · optional", "code": "P_SELLER_TO_REMAIN_IN_POSSESSI"},
+    {"title": "For Your Protection Get a Home Inspection - HID (For FHA/VA)", "forms": "Disclosures · Optional", "code": "P_FOR_YOUR_PROTECTION_GET_A_HO"},
+    {"title": "Lead-Base Paint Hazards Disclosure- Before 1978", "forms": "Disclosures · Optional", "code": "P_LEAD_BASE_PAINT_HAZARDS_DISC"},
+    {"title": "Water Heater and Smoke Detector - WHS If No TDS", "forms": "Disclosures · Optional", "code": "P_WATER_HEATER_AND_SMOKE_DETEC"},
+    {"title": "Earthquake Hazards Report Signed by All Pre-1960", "forms": "Disclosures · Optional", "code": "P_EARTHQUAKE_HAZARDS_REPORT_SI"},
+    {"title": "Notice to Perform / Demand to Close Escrow -NBP,NSP,DCE", "forms": "Disclosures · Optional", "code": "P_NOTICE_TO_PERFORM_DEMAND_TO_"},
+    {"title": "Request For Repairs & Response (RR & RRRR)", "forms": "Disclosures · Optional", "code": "P_REQUEST_FOR_REPAIRS_RESPONSE"},
+    {"title": "Contingency Removals - CR", "forms": "Disclosures · Optional", "code": "P_CONTINGENCY_REMOVALS_CR"},
+    {"title": "Solar Advisory and Questionnaire", "forms": "Disclosures · Optional", "code": "P_SOLAR_ADVISORY_AND_QUESTIONN"},
+    {"title": "Extension of Time- ETA", "forms": "Disclosures · Optional", "code": "P_EXTENSION_OF_TIME_ETA"},
+    {"title": "Seller to Remain in Possession - SIP", "forms": "Disclosures · Optional", "code": "P_SELLER_TO_REMAIN_IN_POSSESSI"},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "P_MISC1", "misc": true},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "P_MISC2", "misc": true},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "P_MISC3", "misc": true},
@@ -81,12 +84,12 @@ var CHECKLISTS = {
     {"title": "Property Inspection Report or BIW", "forms": "Reports and Invoices", "req": true, "code": "P_PROPERTY_INSPECTION_REPORT_O"},
     {"title": "NHD Report", "forms": "Reports and Invoices", "req": true, "code": "P_NHD_REPORT"},
     {"title": "NHD Receipt Signed by ALL parties", "forms": "Reports and Invoices", "req": true, "code": "P_NHD_RECEIPT_SIGNED_BY_ALL_PA"},
-    {"title": "Appraisal Report", "forms": "Reports and Invoices · optional", "code": "P_APPRAISAL_REPORT"},
-    {"title": "CCRS & HOA Signed Receipt", "forms": "Reports and Invoices · optional", "code": "P_CCRS_HOA_SIGNED_RECEIPT"},
-    {"title": "Additional Reports", "forms": "Reports and Invoices · optional", "code": "P_ADDITIONAL_REPORTS"},
-    {"title": "Invoices", "forms": "Reports and Invoices · optional", "code": "P_INVOICES"},
-    {"title": "Referral Fee Agreement -RFA", "forms": "Reports and Invoices · optional", "code": "P_REFERRAL_FEE_AGREEMENT_RFA"},
-    {"title": "CDA - Commission Disbursement Authorization", "forms": "Reports and Invoices · optional", "code": "P_CDA_COMMISSION_DISBURSEMENT_"},
+    {"title": "Appraisal Report", "forms": "Reports and Invoices · Optional", "code": "P_APPRAISAL_REPORT"},
+    {"title": "CCRS & HOA Signed Receipt", "forms": "Reports and Invoices · Optional", "code": "P_CCRS_HOA_SIGNED_RECEIPT"},
+    {"title": "Additional Reports", "forms": "Reports and Invoices · Optional", "code": "P_ADDITIONAL_REPORTS"},
+    {"title": "Invoices", "forms": "Reports and Invoices · Optional", "code": "P_INVOICES"},
+    {"title": "Referral Fee Agreement -RFA", "forms": "Reports and Invoices · Optional", "code": "P_REFERRAL_FEE_AGREEMENT_RFA"},
+    {"title": "CDA - Commission Disbursement Authorization", "forms": "Reports and Invoices · Optional", "code": "P_CDA_COMMISSION_DISBURSEMENT_"},
     {"title": "Verification of Property Condition - VP", "forms": "Closing Documents", "req": true, "code": "P_VERIFICATION_OF_PROPERTY_CON"},
     {"title": "Closing Statement", "forms": "Closing Documents", "req": true, "code": "P_CLOSING_STATEMENT"},
     {"title": "Conversation Log - ex. Emails, Text Messages", "forms": "Closing Documents", "req": true, "code": "P_CONVERSATION_LOG_EX_EMAILS_T"},
@@ -96,10 +99,10 @@ var CHECKLISTS = {
   // C.A.R. 'Residential Sales 1-4 Units' checklist (buyer side, items 1-70).
   purchase_buyer: [
     {"title": "Buyer Representation Broker Compensation - BRBC", "forms": "Buyer Representation", "req": true, "code": "P_BUYER_REPRESENTATION_BROKER_"},
-    {"title": "Buyer Fin/Pers Info and/or Prefs - BFPI/BIPP", "forms": "Buyer Representation · optional", "code": "P_BUYER_FIN_PERS_INFO_AND_OR_P"},
-    {"title": "Modification of Terms (Buyer) - MTBR", "forms": "Buyer Representation · optional", "code": "P_MODIFICATION_OF_TERMS_BUYER_"},
-    {"title": "MLS Active/Pending", "forms": "Sales Documentation", "req": true, "code": "P_MLS_ACTIVE_PENDING"},
+    {"title": "Buyer Fin/Pers Info and/or Prefs - BFPI/BIPP", "forms": "Buyer Representation · Optional", "code": "P_BUYER_FIN_PERS_INFO_AND_OR_P"},
+    {"title": "Modification of Terms (Buyer) - MTBR", "forms": "Buyer Representation · Optional", "code": "P_MODIFICATION_OF_TERMS_BUYER_"},
     {"title": "Property Profile", "forms": "Sales Documentation", "req": true, "code": "P_PROPERTY_PROFILE"},
+    {"title": "MLS Active/Pending", "forms": "Sales Documentation", "req": true, "code": "P_MLS_ACTIVE_PENDING"},
     {"title": "Agency Disclosure - AD for Buyers Agent", "forms": "Sales Documentation", "req": true, "code": "P_AGENCY_DISCLOSURE_AD_FOR_BUY"},
     {"title": "Residential Purchase Agreement - RPA 07/24", "forms": "Sales Documentation", "req": true, "code": "P_RESIDENTIAL_PURCHASE_AGREEME"},
     {"title": "Buyers Investigation Advisory - BIA", "forms": "Sales Documentation", "req": true, "code": "P_BUYERS_INVESTIGATION_ADVISOR"},
@@ -108,18 +111,19 @@ var CHECKLISTS = {
     {"title": "Buyers Homeowners Insurance Advisory - BHIA", "forms": "Sales Documentation", "req": true, "code": "P_BUYERS_HOMEOWNERS_INSURANCE_"},
     {"title": "Wire Fraud Advisory -WFA - Signed by All Parties", "forms": "Sales Documentation", "req": true, "code": "P_WIRE_FRAUD_ADVISORY_WFA_SIGN"},
     {"title": "California Consumer Privacy Act Advisory - CCPA", "forms": "Sales Documentation", "req": true, "code": "P_CALIFORNIA_CONSUMER_PRIVACY_"},
-    {"title": "FHA/VA Notice & Addendum", "forms": "Sales Documentation · optional", "code": "P_FHA_VA_NOTICE_ADDENDUM"},
+    {"title": "FHA/VA Notice & Addendum", "forms": "Sales Documentation · Optional", "code": "P_FHA_VA_NOTICE_ADDENDUM"},
     {"title": "Manufactured Home Addendum", "forms": "Sales Documentation", "req": true, "code": "P_MANUFACTURED_HOME_ADDENDUM"},
-    {"title": "Counter Offers/Addendums", "forms": "Sales Documentation · optional", "code": "P_COUNTER_OFFERS_ADDENDUMS"},
+    {"title": "Counter Offers", "forms": "Sales Documentation · Optional", "code": "P_COUNTER_OFFERS"},
+    {"title": "Addendums", "forms": "Sales Documentation · Optional", "code": "P_ADDENDUMS"},
     {"title": "Cancellation of Contract & Release of Deposit", "forms": "Required to request cancellation", "code": "CANCEL_CONTRACT", "cancel": true},
     {"title": "Escrow Acknowledgment of RPA - Page 17", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_ACKNOWLEDGMENT_OF_RPA"},
     {"title": "Escrow Receipt of Earnest Money Deposit - EMD", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_RECEIPT_OF_EARNEST_MO"},
     {"title": "Escrow Instructions", "forms": "Escrow Documentation", "req": true, "code": "P_ESCROW_INSTRUCTIONS"},
-    {"title": "Escrow Amendments", "forms": "Escrow Documentation · optional", "code": "P_ESCROW_AMENDMENTS"},
+    {"title": "Escrow Amendments", "forms": "Escrow Documentation · Optional", "code": "P_ESCROW_AMENDMENTS"},
     {"title": "Commission Instructions sign by Client and Broker", "forms": "Escrow Documentation", "req": true, "code": "P_COMMISSION_INSTRUCTIONS_SIGN"},
-    {"title": "Statement of Affiliated Services -InHouse Escrow", "forms": "Escrow Documentation · optional", "code": "P_STATEMENT_OF_AFFILIATED_SERV"},
+    {"title": "Statement of Affiliated Services -InHouse Escrow", "forms": "Escrow Documentation · Optional", "code": "P_STATEMENT_OF_AFFILIATED_SERV"},
     {"title": "Affidvt of NonForeign- AS/Sellers FIRPTA 1 or QA 1", "forms": "Escrow Documentation", "req": true, "code": "P_AFFIDVT_OF_NONFOREIGN_AS_SEL"},
-    {"title": "Real Estate Transfer Disclosure - TDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
+    {"title": "Transfer Disclosure Statement - TDS or MHTDS", "forms": "Disclosures", "req": true, "code": "P_REAL_ESTATE_TRANSFER_DISCLOS"},
     {"title": "Seller Property Questionnaire or ESD - SPQ", "forms": "Disclosures", "req": true, "code": "P_SELLER_PROPERTY_QUESTIONNAIR"},
     {"title": "Agent Visual Inspection Disc. - ENESMA Realty Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISC"},
     {"title": "Agent Visual Inspection Disc. - Coop Agent", "forms": "Disclosures", "req": true, "code": "P_AGENT_VISUAL_INSPECTION_DISCX"},
@@ -130,19 +134,19 @@ var CHECKLISTS = {
     {"title": "Environmental Hazards/Lead/Mold Booklet Receipt", "forms": "Disclosures", "req": true, "code": "P_ENVIRONMENTAL_HAZARDS_LEAD_M"},
     {"title": "Wildfire Disaster Advisory - If Area w Prior Fires", "forms": "Disclosures", "req": true, "code": "P_WILDFIRE_DISASTER_ADVISORY_I"},
     {"title": "Fire Hardening and Defensible Space Advisory -FHDS", "forms": "Disclosures", "req": true, "code": "P_FIRE_HARDENING_AND_DEFENSIBL"},
-    {"title": "Receipt For Reports - RFR or Receipt of Docs", "forms": "Disclosures · optional", "code": "P_RECEIPT_FOR_REPORTS_RFR_OR_R"},
+    {"title": "Receipt For Reports - RFR or Receipt of Docs", "forms": "Disclosures · Optional", "code": "P_RECEIPT_FOR_REPORTS_RFR_OR_R"},
     {"title": "Home Warranty or Waiver", "forms": "Disclosures", "req": true, "code": "P_HOME_WARRANTY_OR_WAIVER"},
     {"title": "Notice of Your Supplemental Prop Tax Bill - SPT", "forms": "Disclosures", "req": true, "code": "P_NOTICE_OF_YOUR_SUPPLEMENTAL_"},
-    {"title": "For Your Protection Get a Home Inspection - HID (For FHA/VA)", "forms": "Disclosures · optional", "code": "P_FOR_YOUR_PROTECTION_GET_A_HO"},
-    {"title": "Lead-Base Paint Hazards Disclosure- Before 1978", "forms": "Disclosures · optional", "code": "P_LEAD_BASE_PAINT_HAZARDS_DISC"},
-    {"title": "Water Heater and Smoke Detector - WHS If No TDS", "forms": "Disclosures · optional", "code": "P_WATER_HEATER_AND_SMOKE_DETEC"},
-    {"title": "Earthquake Hazards Report Signed by All Pre-1960", "forms": "Disclosures · optional", "code": "P_EARTHQUAKE_HAZARDS_REPORT_SI"},
-    {"title": "Notice to Perform / Demand to Close Escrow -NBP,NSP,DCE", "forms": "Disclosures · optional", "code": "P_NOTICE_TO_PERFORM_DEMAND_TO_"},
-    {"title": "Request For Repairs & Response (RR & RRRR)", "forms": "Disclosures · optional", "code": "P_REQUEST_FOR_REPAIRS_RESPONSE"},
-    {"title": "Contingency Removals - CR", "forms": "Disclosures · optional", "code": "P_CONTINGENCY_REMOVALS_CR"},
-    {"title": "Solar Advisory and Questionnaire", "forms": "Disclosures · optional", "code": "P_SOLAR_ADVISORY_AND_QUESTIONN"},
-    {"title": "Extension of Time- ETA", "forms": "Disclosures · optional", "code": "P_EXTENSION_OF_TIME_ETA"},
-    {"title": "Seller to Remain in Possession - SIP", "forms": "Disclosures · optional", "code": "P_SELLER_TO_REMAIN_IN_POSSESSI"},
+    {"title": "For Your Protection Get a Home Inspection - HID (For FHA/VA)", "forms": "Disclosures · Optional", "code": "P_FOR_YOUR_PROTECTION_GET_A_HO"},
+    {"title": "Lead-Base Paint Hazards Disclosure- Before 1978", "forms": "Disclosures · Optional", "code": "P_LEAD_BASE_PAINT_HAZARDS_DISC"},
+    {"title": "Water Heater and Smoke Detector - WHS If No TDS", "forms": "Disclosures · Optional", "code": "P_WATER_HEATER_AND_SMOKE_DETEC"},
+    {"title": "Earthquake Hazards Report Signed by All Pre-1960", "forms": "Disclosures · Optional", "code": "P_EARTHQUAKE_HAZARDS_REPORT_SI"},
+    {"title": "Notice to Perform / Demand to Close Escrow -NBP,NSP,DCE", "forms": "Disclosures · Optional", "code": "P_NOTICE_TO_PERFORM_DEMAND_TO_"},
+    {"title": "Request For Repairs & Response (RR & RRRR)", "forms": "Disclosures · Optional", "code": "P_REQUEST_FOR_REPAIRS_RESPONSE"},
+    {"title": "Contingency Removals - CR", "forms": "Disclosures · Optional", "code": "P_CONTINGENCY_REMOVALS_CR"},
+    {"title": "Solar Advisory and Questionnaire", "forms": "Disclosures · Optional", "code": "P_SOLAR_ADVISORY_AND_QUESTIONN"},
+    {"title": "Extension of Time- ETA", "forms": "Disclosures · Optional", "code": "P_EXTENSION_OF_TIME_ETA"},
+    {"title": "Seller to Remain in Possession - SIP", "forms": "Disclosures · Optional", "code": "P_SELLER_TO_REMAIN_IN_POSSESSI"},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "P_MISC1", "misc": true},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "P_MISC2", "misc": true},
     {"title": "Misc", "forms": "Rename to what you uploaded", "code": "P_MISC3", "misc": true},
@@ -154,12 +158,12 @@ var CHECKLISTS = {
     {"title": "Property Inspection Report or BIW", "forms": "Reports and Invoices", "req": true, "code": "P_PROPERTY_INSPECTION_REPORT_O"},
     {"title": "NHD Report", "forms": "Reports and Invoices", "req": true, "code": "P_NHD_REPORT"},
     {"title": "NHD Receipt Signed by ALL parties", "forms": "Reports and Invoices", "req": true, "code": "P_NHD_RECEIPT_SIGNED_BY_ALL_PA"},
-    {"title": "Appraisal Report", "forms": "Reports and Invoices · optional", "code": "P_APPRAISAL_REPORT"},
-    {"title": "CCRS & HOA Signed Receipt", "forms": "Reports and Invoices · optional", "code": "P_CCRS_HOA_SIGNED_RECEIPT"},
-    {"title": "Additional Reports", "forms": "Reports and Invoices · optional", "code": "P_ADDITIONAL_REPORTS"},
-    {"title": "Invoices", "forms": "Reports and Invoices · optional", "code": "P_INVOICES"},
-    {"title": "Referral Fee Agreement -RFA", "forms": "Reports and Invoices · optional", "code": "P_REFERRAL_FEE_AGREEMENT_RFA"},
-    {"title": "CDA - Commission Disbursement Authorization", "forms": "Reports and Invoices · optional", "code": "P_CDA_COMMISSION_DISBURSEMENT_"},
+    {"title": "Appraisal Report", "forms": "Reports and Invoices · Optional", "code": "P_APPRAISAL_REPORT"},
+    {"title": "CCRS & HOA Signed Receipt", "forms": "Reports and Invoices · Optional", "code": "P_CCRS_HOA_SIGNED_RECEIPT"},
+    {"title": "Additional Reports", "forms": "Reports and Invoices · Optional", "code": "P_ADDITIONAL_REPORTS"},
+    {"title": "Invoices", "forms": "Reports and Invoices · Optional", "code": "P_INVOICES"},
+    {"title": "Referral Fee Agreement -RFA", "forms": "Reports and Invoices · Optional", "code": "P_REFERRAL_FEE_AGREEMENT_RFA"},
+    {"title": "CDA - Commission Disbursement Authorization", "forms": "Reports and Invoices · Optional", "code": "P_CDA_COMMISSION_DISBURSEMENT_"},
     {"title": "Verification of Property Condition - VP", "forms": "Closing Documents", "req": true, "code": "P_VERIFICATION_OF_PROPERTY_CON"},
     {"title": "Closing Statement", "forms": "Closing Documents", "req": true, "code": "P_CLOSING_STATEMENT"},
     {"title": "Conversation Log - ex. Emails, Text Messages", "forms": "Closing Documents", "req": true, "code": "P_CONVERSATION_LOG_EX_EMAILS_T"},
@@ -234,10 +238,11 @@ function checklistGroups_(type, side) {
 
 /** Flattened template list for a type/side, de-duplicated by code; a later CANCEL_CONTRACT replaces CANCEL_LISTING. */
 function checklistTemplate_(type, side) {
-  var groups = checklistGroups_(type, side), out = [], seen = {};
+  var groups = checklistGroups_(type, side), out = [], seen = {}, hasListing = groups.indexOf('listing') >= 0;
   groups.forEach(function (g) {
     CHECKLISTS[g].forEach(function (it) {
       if (seen[it.code]) return;
+      if (hasListing && (it.code === 'P_PROPERTY_PROFILE' || it.code === 'P_MLS_ACTIVE_PENDING')) return;
       seen[it.code] = true;
       var copy = {}; for (var k in it) copy[k] = it[k];
       copy.phase = g;
@@ -246,6 +251,32 @@ function checklistTemplate_(type, side) {
   });
   // Cancellation items always go at the very end of the checklist
   return out.filter(function (x) { return !x.cancel; }).concat(out.filter(function (x) { return x.cancel; }));
+}
+
+var MH_PARK_TYPE = 'Manufactured Home (in a park)';
+var MH_PARK_OPTIONAL = {
+  P_NOTICE_OF_YOUR_SUPPLEMENTAL_: 1,
+  P_AFFIDVT_OF_NONFOREIGN_AS_SEL: 1,
+  P_MANUFACTURED_HOME_ADDENDUM: 1
+};
+function txnIntake_(t) {
+  var i = t && t.intake;
+  if (!i) return {};
+  if (typeof i === 'string') { try { return JSON.parse(i); } catch (e) { return {}; } }
+  return i;
+}
+function isMhPark_(t) {
+  return String(txnIntake_(t).propertyType || (t && t.propertyType) || '').trim() === MH_PARK_TYPE;
+}
+function parkReq_(t, code, req) {
+  if (isMhPark_(t) && MH_PARK_OPTIONAL[code]) return false;
+  return !!req;
+}
+function applyParkNotRequired_(t) {
+  if (!t || !isMhPark_(t)) return;
+  itemsOf(t.id).forEach(function (i) {
+    if (MH_PARK_OPTIONAL[i.code]) i.req = false;
+  });
 }
 
 /** Intake field definitions (server-side validation; the frontend renders the same keys). */
@@ -273,6 +304,7 @@ var PDF_B64 = 'JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb
 var DB = { users: [], txns: [], items: [], docs: [], notes: [], audit: [], sessions: {} };
 DB.users.push({ id: 'U1', username: 'admin@demo.test', pw: 'demo', name: 'Enrique Esparza', firstName: 'Enrique', lastName: 'Esparza', email: 'admin@demo.test', phone: '', dre: '01926362', role: 'admin', owner: true, active: true, mustChange: false, lastLogin: daysAgo(1), locked: false });
 DB.users.push({ id: 'U2', username: 'agent@demo.test', pw: 'demo', name: 'Alex Rivera', firstName: 'Alex', lastName: 'Rivera', email: 'agent@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: daysAgo(2), locked: false });
+DB.users.push({ id: 'U6gIZHfhfvzyi5I', username: 'lilia@demo.test', pw: 'demo', name: 'Lilia Amador', firstName: 'Lilia', lastName: 'Amador', email: 'lilia@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: daysAgo(1), locked: false });
 DB.users.push({ id: 'U3', username: 'sample@demo.test', pw: '', name: 'Sample Agent', firstName: 'Sample', lastName: 'Agent', email: 'sample@demo.test', phone: '', role: 'agent', owner: false, active: true, mustChange: true, lastLogin: '', locked: false });
 DB.users.push({ id: 'U4', username: 'nosplit@demo.test', pw: 'demo', name: 'Casey Blank', firstName: 'Casey', lastName: 'Blank', email: 'nosplit@demo.test', phone: '951-555-0199', role: 'agent', owner: false, active: true, mustChange: false, lastLogin: '', locked: false });
 
@@ -289,11 +321,18 @@ function addItems(t) {
   var tpl = checklistTemplate_(t.type, t.side), added = 0, codes = {};
   tpl.forEach(function (x) {
     codes[x.code] = 1;
-    if (have[x.code]) { have[x.code].active = true; return; }
-    DB.items.push({ id: nid('I'), txnId: t.id, code: x.code, title: x.title, customTitle: '', forms: x.forms, phase: x.phase, req: !!x.req, misc: !!x.misc, cancel: !!x.cancel, active: true, status: 'Missing', reviewNote: '', reviewedAt: '' });
+    if (have[x.code]) {
+      have[x.code].active = true;
+      have[x.code].title = x.title;
+      have[x.code].forms = x.forms;
+      if (MH_PARK_OPTIONAL[x.code]) have[x.code].req = parkReq_(t, x.code, x.req);
+      return;
+    }
+    DB.items.push({ id: nid('I'), txnId: t.id, code: x.code, title: x.title, customTitle: '', forms: x.forms, phase: x.phase, req: parkReq_(t, x.code, x.req), misc: !!x.misc, cancel: !!x.cancel, active: true, status: 'Missing', reviewNote: '', reviewedAt: '' });
     added++;
   });
   itemsOf(t.id).forEach(function (i) { if (!codes[i.code]) i.active = false; });
+  applyParkNotRequired_(t);
   return added;
 }
 function recompute(i) {
@@ -388,14 +427,16 @@ function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
   seedApprove(j, 12, 'U2');
   var ci = itemsOf(j.id).filter(function (x) { return x.cancel && x.active; })[0]; addDoc(j, ci, 'Cancellation of Contract signed.pdf', 'U2', 'Pending');
   j.cancelRequest = { state: 'pending', requestedAt: daysAgo(0), requestedBy: 'U2', requestedByName: 'Zina (sample agent)', reason: 'Buyer could not qualify for the loan.', relist: true };
-  mkTxn('purchase', { address: '15 Blank St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-3), estCloseDate: day(21), purchasePrice: '400000', emdAmount: '5000', buyers: [P('Casey Client')], sellers: [P('Seller of record')], otherAgentName: 'Pat Lee', otherAgentBrokerage: 'Other Co', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-15', commission: '2.5', commissionType: 'percent' }, 'U4');
+  var blank = mkTxn('purchase', { address: '15 Blank St', city: 'Riverside', zip: '92501', side: 'buyer', contractDate: day(-3), estCloseDate: day(21), purchasePrice: '400000', emdAmount: '5000', buyers: [P('Casey Client')], sellers: [P('Seller of record')], otherAgentName: 'Pat Lee', otherAgentBrokerage: 'Other Co', escrowCompany: 'Inland Escrow', escrowNumber: 'IE-15', commission: '2.5', commissionType: 'percent' }, 'U4');
+  seedApprove(blank, 999, 'U4');
+  blank.closeRequest = { state: 'pending', closeDate: day(2), finalPrice: '400000', requestedBy: 'U4', requestedByName: 'Casey Blank', requestedAt: daysAgo(0) };
   DB.txns.forEach(function (t, k) { t.updatedAt = daysAgo(k); audit(t.id, (user(t.agentId) || {}).username, 'transaction_created'); });
 })();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150'] }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -459,7 +500,7 @@ A.createTransaction = function (b, u) {
 A.updateIntake = function (b, u) {
   var t = access(u, b.id); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
   var intake = Object.assign({}, t.intake, b.intake || {}); intake.side = t.side; requireIntake(t.type, intake);
-  t.intake = intake; t.address = intake.address || t.address; t.city = intake.city || t.city; t.zip = intake.zip || t.zip; touch(t); audit(t.id, u.username, 'intake_updated'); return {};
+  t.intake = intake; t.address = intake.address || t.address; t.city = intake.city || t.city; t.zip = intake.zip || t.zip; addItems(t); touch(t); audit(t.id, u.username, 'intake_updated'); return {};
 };
 A.convert = function (b, u) {
   var t = access(u, b.id), to = { listing: 'purchase', lease_listing: 'lease' }[t.type];
@@ -513,12 +554,36 @@ A.getTransaction = function (b, u) {
 function itemIn(t, id) { if (!id) return null; var i = DB.items.filter(function (x) { return x.id === id && x.txnId === t.id; })[0]; if (!i) Fail('Checklist item not found.'); return i; }
 A.upload = function (b, u) {
   var t = access(u, b.txnId); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
-  if (!b.base64) Fail('Empty file.'); var size = Math.floor(b.base64.length * 3 / 4); if (size > 20 * 1024 * 1024) Fail('File is larger than 20 MB.');
+  if (!b.base64) Fail('Empty file.'); var size = Math.floor(b.base64.length * 3 / 4); if (size > 20 * 1024 * 1024 && !b._large) Fail('File is larger than 20 MB.');
   var i = itemIn(t, b.itemId);
   if (i && (i.code === 'P_CDA_COMMISSION_DISBURSEMENT_' || i.code === 'CDA')) Fail('The signed CDA is filed from E-Sign. Upload it there instead of attaching a file to this checklist item.', 'CDA_UPLOAD');
   var d = addDoc(t, i, String(b.name || 'file').slice(0, 150), u.id, 'Pending', { mime: b.mime || 'application/octet-stream', size: size, b64: b.base64, kind: b.kind || 'file', sourceDocId: b.sourceDocId || '', pageRange: b.pageRange || '', pages: b.pages || '' });
   touch(t); audit(t.id, u.username, 'document_uploaded'); return { doc: docOut(d, u) };
 };
+var UP_CHUNK = 2560 * 1024, UP_LARGE_MAX = 150 * 1024 * 1024;
+function upSess(id, u) { DB.uploads = DB.uploads || {}; var s = DB.uploads[id]; if (!s || s.userId !== u.id) Fail('Upload session not found. Try the upload again.', 'NOT_FOUND'); return s; }
+A.uploadBegin = function (b, u) {
+  var t = access(u, b.txnId); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
+  var size = Number(b.size); if (!(size > 0)) Fail('Empty file.'); if (size > UP_LARGE_MAX) Fail('File is larger than 150 MB.');
+  DB.uploads = DB.uploads || {};
+  var id = nid('UP'); DB.uploads[id] = { id: id, userId: u.id, txnId: b.txnId, itemId: b.itemId || '', name: b.name, mime: 'application/pdf', size: size, pages: b.pages || '', kind: b.kind || 'file', sourceDocId: b.sourceDocId || '', pageRange: b.pageRange || '', miscTitle: b.miscTitle || '', parts: [], received: 0 };
+  return { uploadId: id, chunkSize: UP_CHUNK, size: size };
+};
+A.uploadChunk = function (b, u) {
+  var s = upSess(b.uploadId, u), offset = Number(b.offset), raw = String(b.base64 || ''), n = atob(raw).length;
+  if (offset < s.received) return { uploadId: s.id, received: s.received, done: false };
+  if (offset !== s.received) Fail('Upload chunk arrived out of order. Resume from ' + s.received + '.', 'UPLOAD_OFFSET');
+  if (offset + n > s.size) Fail('Upload chunk is past the end of the file.');
+  s.parts.push(raw); s.received += n; return { uploadId: s.id, received: s.received, done: s.received >= s.size };
+};
+A.uploadFinish = function (b, u) {
+  var s = upSess(b.uploadId, u); if (s.received < s.size) Fail('The upload is incomplete (' + s.received + ' of ' + s.size + ' bytes).');
+  var bin = s.parts.map(function (p) { return atob(p); }).join(''), b64 = btoa(bin);
+  var out = A.upload({ txnId: s.txnId, itemId: s.itemId, name: s.name, mime: s.mime, base64: b64, kind: s.kind, pages: s.pages, sourceDocId: s.sourceDocId, pageRange: s.pageRange, miscTitle: s.miscTitle, _large: true }, u);
+  var d = DB.docs.filter(function (x) { return x.id === out.doc.id; })[0]; if (d) { d.size = s.size; d.b64 = b64; out.doc.size = s.size; }
+  delete DB.uploads[s.id]; return out;
+};
+A.uploadAbort = function (b, u) { try { upSess(b.uploadId, u); delete DB.uploads[b.uploadId]; } catch (e) { } return { aborted: true }; };
 A.assignDocument = function (b, u) {
   var d = DB.docs.filter(function (x) { return x.id === b.docId && !x.removed; })[0]; if (!d) Fail('Document not found.');
   var t = access(u, d.txnId); if (isFinal(t) && u.role !== 'admin') Fail('This file is ' + t.status + '.');
@@ -536,7 +601,15 @@ A.resubmit = function (b, u) {
   DB.notes.push({ id: nid('N'), txnId: t.id, itemId: i.id, userId: u.id, kind: 'resubmit', text: x, createdAt: now() });
   docsOfItem(i.id).forEach(function (d) { if (d.status === 'Rejected') d.status = 'Pending'; }); recompute(i); touch(t); audit(t.id, u.username, 'item_resubmitted'); return {};
 };
-A.getFile = function (b, u) { var d = DB.docs.filter(function (x) { return x.id === b.docId; })[0]; if (!d || (d.removed && u.role !== 'admin')) Fail('Document not found.'); access(u, d.txnId); return { name: d.name, mime: d.mime, base64: d.b64 }; };
+A.getFile = function (b, u) { var d = DB.docs.filter(function (x) { return x.id === b.docId; })[0]; if (!d || (d.removed && u.role !== 'admin')) Fail('Document not found.'); access(u, d.txnId); if ((d.size || 0) > 20 * 1024 * 1024) Fail('This file is too large to open in one piece.', 'FILE_CHUNKED'); return { name: d.name, mime: d.mime, base64: d.b64 }; };
+A.getFileChunk = function (b, u) {
+  var d = DB.docs.filter(function (x) { return x.id === b.docId; })[0]; if (!d || (d.removed && u.role !== 'admin')) Fail('Document not found.'); access(u, d.txnId);
+  var bin = atob(d.b64 || ''), size = bin.length, offset = Number(b.offset || 0), length = Math.min(Number(b.length) || UP_CHUNK, UP_CHUNK);
+  if (offset >= size) return { name: d.name, mime: d.mime, size: size, offset: offset, base64: '', done: true };
+  var slice = bin.slice(offset, offset + length), out = '';
+  for (var i = 0; i < slice.length; i++) out += slice.charAt(i);
+  return { name: d.name, mime: d.mime, size: size, offset: offset, base64: btoa(out), done: offset + slice.length >= size };
+};
 A.reviewQueue = function (b, u) {
   needAdmin(u);
   var items = DB.items.filter(function (i) { return i.active && i.status === 'Pending'; }).map(function (i) {
@@ -558,7 +631,16 @@ A.reviewQueue = function (b, u) {
   });
   groups.sort(function (a, c) { return String(c.newest).localeCompare(String(a.newest)); });
   var cancels = DB.txns.filter(function (t) { return t.cancelRequest && t.cancelRequest.state === 'pending'; }).map(function (t) { return { txnId: t.id, title: title(t), typeLabel: TYPE_LABELS[t.type], side: t.side, agentName: (user(t.agentId) || {}).name, request: t.cancelRequest }; });
-  return { items: items, groups: groups, cancellations: cancels };
+  var pendingTxn = {};
+  items.forEach(function (it) { pendingTxn[it.txnId] = 1; });
+  var closeRequests = DB.txns.filter(function (t) {
+    if (t.closeRequest && t.closeRequest.state === 'pending') return true;
+    if (t.status === 'Close Requested' || t.status === 'Closing Requested') return true;
+    return t.status === 'Closed' && pendingTxn[t.id];
+  }).map(function (t) {
+    return { id: t.id, txnId: t.id, title: title(t), txnTitle: title(t), typeLabel: TYPE_LABELS[t.type], side: t.side, status: t.status, agentName: (user(t.agentId) || {}).name, address: t.address, city: t.city, zip: t.zip, intake: t.intake, closeRequest: t.closeRequest || null, progress: progress(itemsOf(t.id)) };
+  });
+  return { items: items, groups: groups, cancellations: cancels, closeRequests: closeRequests };
 };
 A.reviewItem = function (b, u) {
   needAdmin(u); var i = DB.items.filter(function (x) { return x.id === b.itemId; })[0]; if (!i) Fail('Item not found.');
@@ -691,19 +773,26 @@ A.declineClose = function (b, u) {
 var EBD = { cats: [], vendors: [], agents: {}, entries: [] };
 (function () {
   var o = 0;
-  [['income', ['Commission Income', 'Referral Income', 'Transaction/Admin Fees', 'Other Income']], ['expense', ['Agent Commission Payouts', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']]].forEach(function (g) {
+  [['income', ['Commission Income', 'Referral Income', 'Compliance Fee', 'Other Income']], ['expense', ['Agent Commission', 'Referral Fees Paid', 'Advertising & Marketing', 'MLS/Association Dues', 'E&O Insurance', 'Office/Rent', 'Software & Subscriptions', 'Licensing & Education', 'Auto', 'Meals', 'Professional Fees', 'Bank Fees', 'Utilities', 'Other Expense']]].forEach(function (g) {
     g[1].forEach(function (n) { EBD.cats.push({ id: 'EC' + (++o), type: g[0], name: n, archived: false, ord: o }); });
   });
   EBD.vendors.push({ id: 'EV1', name: 'Bright Signs Co.', email: 'hello@brightsigns.test', phone: '', address: '10 Main St, Riverside, CA 92501', tin: '', is1099: true, archived: false });
   EBD.vendors.push({ id: 'EV2', name: 'Inland MLS', email: '', phone: '', address: '', tin: '', is1099: false, archived: false });
   EBD.agents.U1 = { address: '', tin: '', splitPct: 90, capAmount: '', capNote: '' };
   EBD.agents.U2 = { address: '', tin: '', splitPct: 70, capAmount: '', capNote: '' };
-  var y = new Date().getFullYear(), cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  EBD.agents.U6gIZHfhfvzyi5I = { address: '', tin: '', splitPct: '', capAmount: '', capNote: '' };
+  var y = new Date().getFullYear(), cat = function (n) { return ebCatByName(n).id; };
   [['expense', y + '-01-15', 450, 'Advertising & Marketing', 'vendor', 'EV1', 'Credit Card', 'Yard signs'], ['expense', y + '-02-01', 89.99, 'Software & Subscriptions', '', '', 'Credit Card', 'Transaction software'], ['expense', y + '-02-10', 320, 'MLS/Association Dues', 'vendor', 'EV2', 'ACH/Transfer', 'Quarterly dues'],
-   ['income', y + '-03-05', 1500, 'Referral Income', '', '', 'Check', 'Referral from Phoenix office'], ['expense', y + '-03-20', 12600, 'Agent Commission Payouts', 'agent', 'U2', 'ACH/Transfer', 'Sample payout'], ['expense', y + '-04-02', 275, 'Advertising & Marketing', 'vendor', 'EV1', 'Check', 'Open house signs']].forEach(function (r, i) {
+   ['income', y + '-03-05', 1500, 'Referral Income', '', '', 'Check', 'Referral from Phoenix office'], ['expense', y + '-03-20', 12600, 'Agent Commission', 'agent', 'U2', 'ACH/Transfer', 'Sample payout'], ['expense', y + '-04-02', 275, 'Advertising & Marketing', 'vendor', 'EV1', 'Check', 'Open house signs']].forEach(function (r, i) {
     EBD.entries.push({ id: 'EE' + (i + 1), type: r[0], date: r[1], amount: r[2], categoryId: cat(r[3]), payeeType: r[4], payeeId: r[5], payeeName: '', method: r[6], memo: r[7], txnId: '', source: 'manual', importKey: '', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
   });
 })();
+function ebCatByName(n) {
+  var hit = EBD.cats.filter(function (c) { return c.name === n; })[0];
+  if (!hit && (n === 'Agent Commission' || n === 'Agent Commission Payouts')) hit = EBD.cats.filter(function (c) { return c.name === 'Agent Commission' || c.name === 'Agent Commission Payouts'; })[0];
+  if (!hit && (n === 'Compliance Fee' || n === 'Admin Fee' || n === 'Transaction/Admin Fees')) hit = EBD.cats.filter(function (c) { return c.name === 'Compliance Fee' || c.name === 'Admin Fee' || c.name === 'Transaction/Admin Fees'; })[0];
+  return hit;
+}
 function ebGate(u) { if (!u || !u.owner || u.role !== 'admin') Fail('E-Books is only available to the owner.', 'FORBIDDEN'); }
 function ebPName(e) { if (e.payeeType === 'agent') return (user(e.payeeId) || {}).name || ''; if (e.payeeType === 'vendor') return (EBD.vendors.filter(function (v) { return v.id === e.payeeId; })[0] || {}).name || ''; return e.payeeName || ''; }
 function ebEOut(e) { return { id: e.id, type: e.type, date: e.date, amount: e.amount, categoryId: e.categoryId, payeeType: e.payeeType, payeeId: e.payeeId, payeeName: ebPName(e), method: e.method, memo: e.memo, txnId: e.txnId, source: e.source, importKey: e.importKey, receiptId: e.receipt ? '1' : '', receiptName: e.receipt ? e.receipt.name : '', createdAt: e.createdAt, updatedAt: e.updatedAt }; }
@@ -722,7 +811,7 @@ function ebFmt(d) { return d ? d.slice(0, 3) + '-' + d.slice(3, 5) + '-' + d.sli
 function ebAgentsOut() { return DB.users.map(function (x) { var p = EBD.agents[x.id] || {}; return { id: x.id, name: x.name, email: x.email, phone: x.phone || '', active: !!x.active, owner: !!x.owner, address: p.address || '', tinLast4: p.tin ? p.tin.slice(-4) : '', hasTin: !!p.tin, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount, capNote: p.capNote || '' }; }); }
 function ebVOut(v) { return { id: v.id, name: v.name, email: v.email, phone: v.phone, address: v.address, tinLast4: v.tin ? v.tin.slice(-4) : '', hasTin: !!v.tin, is1099: v.is1099, archived: v.archived }; }
 A.ebLoad = function (b, u) {
-  ebGate(u); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
+  ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome(); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
   var txns = DB.txns.filter(function (t) { return t.status === 'Closed'; }).map(function (t) { var rec = (DB.cda || {})[t.id]; var executed = rec && rec.executed; return { id: t.id, title: ebTitle(t), type: t.type, side: t.side, closedAt: String(t.closedAt || '').slice(0, 10), retentionUntil: String(t.retentionUntil || '').slice(0, 10), archived: booksReady(t), booksExcluded: t.booksExcluded === true || t.booksExcluded === '1', agentId: t.agentId, agentName: (user(t.agentId) || {}).name || '', gross: executed ? (window.TCCda ? window.TCCda.grossOf(executed.header || {}) : ebGrossM(t)) : ebGrossM(t), importedIncome: !!keys['txn:' + t.id + ':income'] || !!keys['cda:' + t.id + ':brokerage'], importedPayout: !!keys['txn:' + t.id + ':payout:' + t.agentId] || !!keys['cda:' + t.id + ':agent:' + t.agentId], cdaStatus: executed ? 'executed' : (rec && rec.cda ? rec.cda.status : ''), cdaExecuted: !!executed }; });
   return { categories: EBD.cats, vendors: EBD.vendors.map(ebVOut), agents: ebAgentsOut(), entries: ebLive().map(ebEOut), txns: txns, methods: ['Check', 'ACH/Transfer', 'Wire', 'Credit Card', 'Debit Card', 'Cash', 'Zelle', 'Escrow Disbursement', 'Other'], threshold: 600 };
 };
@@ -743,7 +832,7 @@ A.ebGetReceipt = function (b, u) { ebGate(u); var e = EBD.entries.filter(functio
 /* 1.6.1 My E-Books (agents): same isolation as the server, every call scoped to the signed-in user. */
 var MEB_CATS = ['Auto/Mileage', 'Marketing', 'MLS/Dues', 'Licensing & Education', 'Phone', 'Meals', 'Supplies', 'Gifts', 'Other'];
 var MEBX = [
-  { id: 'AX1', agentId: 'U2', date: new Date().getFullYear() + '-02-03', amount: 182.4, category: 'Auto/Mileage', memo: '312 miles · showings', receipt: null, deleted: false },
+  { id: 'AX1', agentId: 'U2', date: new Date().getFullYear() + '-02-03', amount: 182.4, category: 'Auto/Mileage', memo: '312 miles · Showings', receipt: null, deleted: false },
   { id: 'AX2', agentId: 'U2', date: new Date().getFullYear() + '-03-11', amount: 95, category: 'MLS/Dues', memo: 'Q1 MLS', receipt: null, deleted: false },
   { id: 'AX3', agentId: 'U3', date: new Date().getFullYear() + '-01-20', amount: 40, category: 'Phone', memo: 'Sample agent private', receipt: null, deleted: false }
 ];
@@ -763,6 +852,7 @@ A.mebLoad = function (b, u) {
     else if (oldPay) { amt = oldPay.amount; basis = 'paid'; }
     else if (pend) { amt = Number(pend.amount) || 0; basis = 'cda_pending'; }
     else if (split !== null && g) { amt = Math.round(g * split) / 100; basis = 'split'; }
+    if (posted && posted.payeeId && posted.payeeId !== u.id) amt = null;
     return { txnId: t.id, title: title(t), type: t.type, closedAt: String(t.closedAt || '').slice(0, 10), year: String(t.closedAt || '').slice(0, 4), amount: amt, basis: basis };
   });
   return { categories: MEB_CATS, commission: com, expenses: MEBX.filter(function (e) { return e.agentId === u.id && !e.deleted; }).map(mebOut).sort(function (a, c) { return String(c.date).localeCompare(String(a.date)); }) };
@@ -816,14 +906,14 @@ function saveSplit(id, p) {
 A.setAgentSplit = function (b, u) { needAdmin(u); return saveSplit(b.userId, b); };
 A.ebImport = function (b, u) {
   ebGate(u); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
-  var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; }, added = 0, skipped = 0;
+  var cat = function (n) { return ebCatByName(n).id; }, added = 0, skipped = 0;
   (b.items || []).forEach(function (it) {
     var t = txn(it.txnId); if (!t || t.status !== 'Closed') { skipped++; return; }
     if (Object.keys(keys).some(function (k) { return k.indexOf('cda:' + t.id + ':') === 0; })) { skipped++; return; }
     var date = String(t.closedAt || now()).slice(0, 10), title = ebTitle(t);
     var add = function (key, type, c, amount, pt, pid, memo) { if (keys[key]) { skipped++; return; } var a = ebNum(amount); if (isNaN(a) || a <= 0) return; EBD.entries.push({ id: nid('EE'), type: type, date: date, amount: a, categoryId: c, payeeType: pt, payeeId: pid, payeeName: '', method: 'Escrow Disbursement', memo: memo, txnId: t.id, source: 'import', importKey: key, receipt: null, createdAt: now(), updatedAt: now(), deleted: false }); keys[key] = 1; added++; };
     if (it.gross !== undefined) add('txn:' + t.id + ':income', 'income', cat('Commission Income'), it.gross, '', '', 'Gross commission · ' + title);
-    if (it.payout !== undefined && t.agentId) add('txn:' + t.id + ':payout:' + t.agentId, 'expense', cat('Agent Commission Payouts'), it.payout, 'agent', t.agentId, 'Agent commission payout · ' + title);
+    if (it.payout !== undefined && t.agentId) add('txn:' + t.id + ':payout:' + t.agentId, 'expense', cat('Agent Commission'), it.payout, 'agent', t.agentId, 'Agent commission payout · ' + title);
   });
   return { added: added, skipped: skipped };
 };
@@ -843,8 +933,23 @@ DB.cda = {}; DB.cdaPending = [];
   if (!t) return;
   var title = ebTitle(t);
   DB.cdaPending.push({ id: 'CPsampleB', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':brokerage', type: 'income', amount: 640, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'brokerage', status: 'pending', memo: 'Brokerage commission · CDA v1' });
-  DB.cdaPending.push({ id: 'CPsampleF', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':admin_fee', type: 'income', amount: 175, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Admin fee · CDA v1' });
+  DB.cdaPending.push({ id: 'CPsampleF', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':admin_fee', type: 'income', amount: 175, payeeName: 'ENESMA Realty', payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Compliance fee · CDA v1' });
   DB.cdaPending.push({ id: 'CPsampleA', txnId: t.id, title: title, version: 1, op: 'add', importKey: 'cda:' + t.id + ':agent:U2', type: 'expense', amount: 2560, payeeName: 'Alex Rivera', payeeType: 'agent', payeeId: 'U2', kind: 'primary', status: 'pending', memo: 'Agent commission · CDA v1' });
+})();
+(function () {
+  var t = mkTxn('purchase', { address: '17455 Marygold Ave', unit: '74', city: 'Bloomington', state: 'CA', zip: '92316', side: 'seller', contractDate: '2026-11-20', estCloseDate: '2026-12-18', purchasePrice: '535000', finalPrice: '535000', emdAmount: '10000', buyers: [P('Sample Buyer')], sellers: [P('Sample Seller')], otherAgentName: 'Sample Agent', otherAgentBrokerage: 'Sample Realty', escrowCompany: 'Inland Escrow', listingCommission: '5350', listingCommissionType: 'amount', commission: '5350', commissionType: 'amount' }, 'U6gIZHfhfvzyi5I', { status: 'Closed', closedAt: '2026-12-18', retentionUntil: addYears('2026-12-18', 7) });
+  var header = { address: '17455 Marygold Ave', street: '17455 Marygold Ave', city: 'Bloomington', state: 'CA', zip: '92316', price: 535000, commission: 5350, commissionType: 'amount', totalGross: 5350, agentName: 'Lilia Amador', side: 'seller', type: 'purchase' };
+  var lines = [
+    { kind: 'brokerage', amount: 250, name: 'ENESMA Realty', agentId: '', note: '' },
+    { kind: 'primary', amount: 4750, name: 'Lilia Amador', agentId: 'U6gIZHfhfvzyi5I', note: '' },
+    { kind: 'admin_fee', amount: 350, name: 'ENESMA Realty', agentId: '', note: '' }
+  ];
+  var cda = { txnId: t.id, version: 1, status: 'executed', lines: lines, envelopeId: 'env-marygold', header: header, updatedAt: now() };
+  DB.cda[t.id] = { cda: cda, executed: JSON.parse(JSON.stringify(cda)), versions: [{ version: 1, status: 'executed', at: now() }] };
+  var cat = function (n) { return ebCatByName(n).id; };
+  EBD.entries.push({ id: 'EEmaryInc', type: 'income', date: '2026-12-18', amount: 5000, categoryId: cat('Commission Income'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Gross commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':brokerage', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  EBD.entries.push({ id: 'EEmaryFee', type: 'income', date: '2026-12-18', amount: 350, categoryId: cat('Compliance Fee'), payeeType: '', payeeId: '', payeeName: 'ENESMA Realty', method: 'Escrow Disbursement', memo: 'Compliance fee · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':admin_fee', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  EBD.entries.push({ id: 'EEmaryPay', type: 'expense', date: '2026-12-18', amount: 4750, categoryId: cat('Agent Commission'), payeeType: 'agent', payeeId: 'U6gIZHfhfvzyi5I', payeeName: 'Lilia Amador', method: 'Escrow Disbursement', memo: 'Agent commission · Marygold', txnId: t.id, source: 'cda', importKey: 'cda:' + t.id + ':agent:U6gIZHfhfvzyi5I', receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
 })();
 function cdaAgentBrief() {
   return DB.users.filter(function (x) { return x.active && (x.role === 'agent' || x.role === 'admin'); }).map(function (x) { return { id: x.id, name: x.name }; });
@@ -949,7 +1054,7 @@ function cdaQueue(t, lines) {
   var want = window.TCCda.booksLines(lines), title = ebTitle(t), keys = {};
   want.forEach(function (l) {
     if (l.kind === 'brokerage') keys['cda:' + t.id + ':brokerage'] = { type: 'income', amount: l.amount, payeeType: '', payeeId: '', payeeName: l.name || 'ENESMA Realty', kind: 'brokerage', memo: 'ENESMA commission · CDA' };
-    else if (l.kind === 'admin_fee') keys['cda:' + t.id + ':admin_fee'] = { type: 'income', amount: l.amount, payeeType: '', payeeId: '', payeeName: l.name || 'ENESMA Realty', kind: 'admin_fee', memo: 'Admin fee · CDA' };
+    else if (l.kind === 'admin_fee') keys['cda:' + t.id + ':admin_fee'] = { type: 'income', amount: l.amount, payeeType: '', payeeId: '', payeeName: l.name || 'ENESMA Realty', kind: 'admin_fee', memo: 'Compliance fee · CDA' };
     else keys['cda:' + t.id + ':agent:' + l.agentId] = { type: 'expense', amount: l.amount, payeeType: 'agent', payeeId: l.agentId, payeeName: l.name, kind: l.kind, memo: 'Agent commission · CDA' };
   });
   DB.cdaPending = DB.cdaPending.filter(function (p) { return p.txnId !== t.id; });
@@ -985,26 +1090,60 @@ A.cdaOnSigned = function (b, u) {
   return { cda: rec.cda, docId: doc.id, itemStatus: item ? item.status : '', queued: cdaQueue(t, rec.cda.lines), already: false };
 };
 function cdaIncomeRow(i) { return i.type === 'income' || String(i.importKey || '').slice(-10) === ':brokerage'; }
+function cdaBrokerageRow(i) { return String(i.importKey || '').slice(-10) === ':brokerage' || i.kind === 'brokerage'; }
 function actualCloseDate(t) {
   if (!t || t.status !== 'Closed') return '';
   var d = String(t.closedAt || '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
 }
-function matchedDeposit(rec) {
-  var chk = rec && rec.escrowCheck;
-  if (!chk || !chk.match) return '';
-  var d = String(chk.depositDate || '');
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+function cdaGrossCommission(txnId, brokerageAmt) {
+  var rec = DB.cda[txnId], lines = rec && rec.executed && rec.executed.lines, bro = 0, agents = 0, seen = {};
+  if (lines && window.TCCda && window.TCCda.booksLines) {
+    window.TCCda.booksLines(lines).forEach(function (l) {
+      if (l.kind === 'brokerage') bro = window.TCCda.round2(bro + l.amount);
+      else if (l.kind !== 'admin_fee') agents = window.TCCda.round2(agents + l.amount);
+    });
+    if (bro > 0 || agents > 0) return window.TCCda.round2(bro + agents);
+  }
+  bro = window.TCCda ? window.TCCda.round2(window.TCCda.num(brokerageAmt)) : Math.round((Number(brokerageAmt) || 0) * 100) / 100;
+  DB.cdaPending.forEach(function (p) {
+    if (p.txnId !== txnId || p.payeeType !== 'agent' || p.op === 'remove') return;
+    if (p.status === 'rejected' || p.status === 'superseded') return;
+    var id = p.payeeId || p.importKey; if (seen[id]) return; seen[id] = 1;
+    agents += Number(p.amount) || 0;
+  });
+  ebLive().forEach(function (e) {
+    var key = String(e.importKey || '');
+    if (key.indexOf('cda:' + txnId + ':agent:') !== 0) return;
+    var id = e.payeeId || key.slice(key.lastIndexOf(':') + 1); if (seen[id]) return; seen[id] = 1;
+    agents += Number(e.amount) || 0;
+  });
+  return Math.round((bro + agents) * 100) / 100;
 }
+function cdaPostAmount(i) { return cdaBrokerageRow(i) ? cdaGrossCommission(i.txnId, i.amount) : i.amount; }
 function upsertCda(i, date, setDate) {
-  var cat = function (n) { return EBD.cats.filter(function (c) { return c.name === n; })[0].id; };
+  var cat = function (n) { return ebCatByName(n).id; };
+  var amount = cdaPostAmount(i);
   var live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   if (i.op === 'remove') { if (live) live.deleted = true; }
-  else if (live) { live.amount = i.amount; live.updatedAt = now(); if (setDate) live.date = date; }
-  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: i.amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Transaction/Admin Fees' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission Payouts')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  else if (live) { live.amount = amount; live.updatedAt = now(); if (setDate) live.date = date; }
+  else EBD.entries.push({ id: nid('EE'), type: i.type, date: date, amount: amount, categoryId: cat(String(i.importKey || '').slice(-10) === ':admin_fee' || i.kind === 'admin_fee' ? 'Compliance Fee' : (i.type === 'income' ? 'Commission Income' : 'Agent Commission')), payeeType: i.payeeType || '', payeeId: i.payeeId || '', payeeName: i.payeeName || '', method: 'Escrow Disbursement', memo: i.memo || '', txnId: i.txnId, source: 'cda', importKey: i.importKey, receipt: null, createdAt: now(), updatedAt: now(), deleted: false });
+  live = ebLive().filter(function (e) { return e.importKey === i.importKey; })[0];
   i.status = 'approved';
+  i.entryId = live ? live.id : (i.entryId || '');
+}
+function cdaBackfillApprovedIncome() {
+  var n = 0;
+  DB.cdaPending.forEach(function (p) {
+    if (p.status !== 'awaiting_deposit' || !cdaIncomeRow(p) || p.op === 'remove') return;
+    var closeD = actualCloseDate(txn(p.txnId));
+    if (!closeD || !booksReady(txn(p.txnId))) return;
+    upsertCda(p, closeD, true); n++;
+  });
+  return n;
 }
 function cdaBackfillAdmin() {
+  if (!window.TCCda) return 0;
   var n = 0;
   Object.keys(DB.cda || {}).forEach(function (txnId) {
     var rec = DB.cda[txnId], cur = rec && rec.executed, file = txn(txnId);
@@ -1023,12 +1162,12 @@ function cdaBackfillAdmin() {
     if (posted && Math.abs(posted.amount - amt) < 0.001) return;
     if (!posted && DB.cdaPending.some(function (p) { return p.importKey === key && p.status === 'rejected' && String(p.version) === String(cur.version || '') && Math.abs(Number(p.amount) - amt) < 0.001; })) return;
     var t = txn(txnId);
-    DB.cdaPending.push({ id: nid('CP'), txnId: txnId, title: t ? ebTitle(t) : txnId, version: cur.version || 1, op: posted ? 'update' : 'add', importKey: key, type: 'income', amount: amt, payeeName: name, payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Admin fee · CDA' });
+    DB.cdaPending.push({ id: nid('CP'), txnId: txnId, title: t ? ebTitle(t) : txnId, version: cur.version || 1, op: posted ? 'update' : 'add', importKey: key, type: 'income', amount: amt, payeeName: name, payeeType: '', payeeId: '', kind: 'admin_fee', status: 'pending', memo: 'Compliance fee · CDA' });
     n++;
   });
   return n;
 }
-A.ebCdaPending = function (b, u) { ebGate(u); cdaBackfillAdmin(); return { pending: DB.cdaPending.filter(function (p) { return (!p.status || p.status === 'pending') && booksReady(txn(p.txnId)); }) }; };
+A.ebCdaPending = function (b, u) { ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome(); return { pending: DB.cdaPending.filter(function (p) { return (!p.status || p.status === 'pending') && booksReady(txn(p.txnId)); }) }; };
 A.ebCdaDecide = function (b, u) {
   ebGate(u); var ids = b.ids || [], decision = b.decision === 'approve' || b.decision === 'reject' ? b.decision : Fail('Choose approve or reject.');
   var approved = 0, rejected = 0, awaiting = 0, missing = 0;
@@ -1036,11 +1175,6 @@ A.ebCdaDecide = function (b, u) {
     var i = DB.cdaPending.filter(function (p) { return p.id === id && (!p.status || p.status === 'pending'); })[0]; if (!i || !booksReady(txn(i.txnId))) return;
     if (decision === 'reject') { rejected++; i.status = 'rejected'; return; }
     if (i.op === 'remove') { upsertCda(i, '', false); approved++; return; }
-    if (cdaIncomeRow(i)) {
-      var dep = matchedDeposit(DB.cda[i.txnId]);
-      if (!dep) { i.status = 'awaiting_deposit'; awaiting++; return; }
-      upsertCda(i, dep, true); approved++; return;
-    }
     var closeD = actualCloseDate(txn(i.txnId));
     if (!closeD) { missing++; return; }
     upsertCda(i, closeD, true); approved++;
@@ -1054,11 +1188,11 @@ A.ebConfirmEscrowCheck = function (b, u) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(depositDate)) Fail('Enter the date the check was deposited.');
   if (!String(b.checkNumber || '').trim()) Fail('Enter the check number.');
   var amount = ebNum(b.amount); if (!(amount > 0)) Fail('Enter the check amount.');
-  var expected = window.TCCda.grossOf(rec.executed.header || cdaPack(t).header), difference = window.TCCda.round2(amount - expected), match = difference === 0;
+  var expected = window.TCCda.enesmaPayable(rec.executed.lines || []), difference = window.TCCda.round2(amount - expected), match = difference === 0;
   rec.escrowCheck = { date: depositDate, depositDate: depositDate, checkNumber: String(b.checkNumber).trim(), amount: amount, expected: expected, difference: difference, match: match, confirmedAt: now(), confirmedBy: u.id, locked: false };
   var incomePosted = false;
   if (match) {
-    DB.cdaPending.filter(function (p) { return p.txnId === t.id && cdaIncomeRow(p) && p.status === 'awaiting_deposit' && p.op !== 'remove'; }).forEach(function (row) { upsertCda(row, depositDate, true); incomePosted = true; });
+    cdaBackfillApprovedIncome();
     [':brokerage', ':admin_fee'].forEach(function (suffix) {
       var live = ebLive().filter(function (e) { return e.importKey === 'cda:' + t.id + suffix; })[0];
       if (live) { live.date = depositDate; live.updatedAt = now(); incomePosted = true; }
@@ -1066,7 +1200,51 @@ A.ebConfirmEscrowCheck = function (b, u) {
   }
   return { escrowCheck: rec.escrowCheck, incomePosted: incomePosted };
 };
+function cdaDepositExpected(t, rec) {
+  var lines = rec && rec.executed && rec.executed.lines;
+  if (lines && window.TCCda && window.TCCda.enesmaPayable) return window.TCCda.enesmaPayable(lines);
+  return 0;
+}
+function cdaDepositOut(t, rec) {
+  var i = t.intake || {}, chk = (rec && rec.escrowCheck) || null;
+  return {
+    txnId: t.id, closedAt: String(t.closedAt || '').slice(0, 10), expected: cdaDepositExpected(t, rec),
+    address: t.address || i.address || '', unit: i.unit || '', city: t.city || i.city || '', state: i.state || t.state || '', zip: t.zip || i.zip || '',
+    intake: { address: i.address || t.address || '', unit: i.unit || '', city: i.city || t.city || '', state: i.state || '', zip: i.zip || t.zip || '' },
+    depositDate: chk ? String(chk.depositDate || chk.date || '') : '', checkNumber: chk ? String(chk.checkNumber || '') : '', amount: chk && chk.amount != null ? chk.amount : '', match: !!(chk && chk.match)
+  };
+}
+A.ebDeposits = function (b, u) {
+  ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome();
+  var pending = [], registered = [];
+  DB.txns.forEach(function (t) {
+    if (!booksReady(t)) return;
+    var rec = DB.cda[t.id];
+    if (!rec || !rec.executed) return;
+    var row = cdaDepositOut(t, rec);
+    if (row.depositDate) registered.push(row); else pending.push(row);
+  });
+  pending.sort(function (a, c) { return String(c.closedAt).localeCompare(String(a.closedAt)); });
+  registered.sort(function (a, c) { return String(c.depositDate).localeCompare(String(a.depositDate)); });
+  return { pending: pending, registered: registered.slice(0, 20) };
+};
 function crmGate(u) { if (!u || !u.active || (u.role !== 'admin' && u.role !== 'agent')) Fail('CRM is not available in this view.', 'FORBIDDEN'); }
+var CRM_WS_NOW = 'personal';
+function crmWsNorm(v) { var w = String(v || '').toLowerCase(); if (w === 'office' || w === 'recruiting') return w; if (w === 'brokerage') return 'office'; return 'personal'; }
+function crmWsOf(row) { return crmWsNorm(row && row.workspace); }
+function crmWsWant(b, u) {
+  var raw = String((b && (b.workspace || b.crmWorkspace)) || '').toLowerCase();
+  var bucket = String((b && (b.bucket || b.crmBucket)) || '').toLowerCase();
+  var want = 'personal';
+  if (raw === 'office' || raw === 'recruiting') want = raw;
+  else if (raw === 'brokerage') want = bucket === 'recruiting' ? 'recruiting' : 'office';
+  else if (bucket === 'office' || bucket === 'recruiting') want = bucket;
+  if ((want === 'office' || want === 'recruiting') && (!u || u.role !== 'admin')) Fail('Brokerage CRM is admin only.', 'FORBIDDEN');
+  return u && u.role === 'admin' ? want : 'personal';
+}
+function crmWsBegin(b, u) { CRM_WS_NOW = crmWsWant(b, u); return CRM_WS_NOW; }
+function crmWsMatch(row) { return crmWsOf(row) === CRM_WS_NOW; }
+function crmWsStamp(row) { if (row) row.workspace = CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW; return row; }
 if (!DB.crmClients) {
   DB.crmClients = [
     { id: 'C1', ownerId: 'U1', firstName: 'Jordan', lastName: 'Hale', phone: '951-555-0142', email: 'jordan.hale.sample.client@example.test', address: '400 Sample St', type: 'buyer', source: 'Website', status: 'Active', tags: ['Sphere', 'Buyer lead', 'Follow up'], groups: ['G1'], txnIds: [], spouseFirstName: 'Avery', spouseLastName: 'Hale', spousePhone: '951-555-0148', spouseEmail: 'avery.hale.sample@example.test', deleted: false },
@@ -1079,11 +1257,12 @@ if (!DB.crmClients) {
   ];
   DB.crmAudit = [];
 }
-function crmSee(u, c) { return !!(c && !c.deleted && (u.role === 'admin' || c.ownerId === u.id)); }
+function crmSee(u, c) { return !!(c && !c.deleted && crmWsMatch(c) && (u.role === 'admin' || c.ownerId === u.id) && (crmWsOf(c) === 'personal' || u.role === 'admin')); }
 function crmClientOut(c) {
   var o = user(c.ownerId) || {};
   var bounced = !!c.emailBad && (!c.emailBadAddress || String(c.emailBadAddress).trim().toLowerCase() === String(c.email || '').trim().toLowerCase());
-  return { id: c.id, ownerId: c.ownerId, ownerName: o.name || '', firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email, emailBad: bounced, emailBadAddress: bounced ? (c.emailBadAddress || c.email || '') : '', address: c.address, city: c.city || '', type: c.type, source: c.source, status: c.status, tags: c.tags, groups: c.groups, txnIds: c.txnIds, spouseFirstName: c.spouseFirstName || '', spouseLastName: c.spouseLastName || '', spousePhone: c.spousePhone || '', spouseEmail: c.spouseEmail || '', createdAt: c.createdAt || daysAgo(3), updatedAt: c.updatedAt || daysAgo(1), nextDue: '' };
+  var bits = window.TCCampHooks ? window.TCCampHooks.clientBits(c) : { language: c.language || '', campaignIds: [], campaignNames: [] };
+  return { id: c.id, ownerId: c.ownerId, ownerName: o.name || '', firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email, emailBad: bounced, emailBadAddress: bounced ? (c.emailBadAddress || c.email || '') : '', address: c.address, city: c.city || '', type: c.type, source: c.source, status: c.status, tags: c.tags, groups: c.groups, txnIds: c.txnIds, spouseFirstName: c.spouseFirstName || '', spouseLastName: c.spouseLastName || '', spousePhone: c.spousePhone || '', spouseEmail: c.spouseEmail || '', language: bits.language || c.language || '', campaignIds: bits.campaignIds || [], campaignNames: bits.campaignNames || [], workspace: crmWsOf(c), createdAt: c.createdAt || daysAgo(3), updatedAt: c.updatedAt || daysAgo(1), nextDue: '' };
 }
 function crmNormHeader(label) {
   return String(label == null ? '' : label).toLowerCase().replace(/[_/]+/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1092,7 +1271,7 @@ function crmHeaderKey(label) {
   var s = crmNormHeader(label);
   var spouse = { 'spouse first name': 'spouseFirstName', 'spouse last name': 'spouseLastName', 'spouse phone': 'spousePhone', 'spouse email': 'spouseEmail', 'spouse partner first name': 'spouseFirstName', 'spouse partner last name': 'spouseLastName', 'spouse partner phone': 'spousePhone', 'spouse partner email': 'spouseEmail', 'partner first name': 'spouseFirstName', 'partner last name': 'spouseLastName', 'partner phone': 'spousePhone', 'partner email': 'spouseEmail' };
   if (spouse[s]) return spouse[s];
-  return { 'first name': 'firstName', 'last name': 'lastName', 'full name': 'fullName', phone: 'phone', mobile: 'phone', email: 'email', 'e mail': 'email', address: 'address', 'client type': 'type', type: 'type', source: 'source', status: 'status', tags: 'tags', note: 'note', notes: 'note' }[s] || '';
+  return { 'first name': 'firstName', 'last name': 'lastName', 'full name': 'fullName', phone: 'phone', mobile: 'phone', email: 'email', 'e mail': 'email', address: 'address', 'client type': 'type', type: 'type', source: 'source', status: 'status', tags: 'tags', note: 'note', notes: 'note', language: 'language', 'primary language': 'language', 'preferred language': 'language', campaigns: 'campaigns', campaign: 'campaigns' }[s] || '';
 }
 function crmPhone(v) {
   var d = String(v == null ? '' : v).replace(/\D/g, '');
@@ -1136,7 +1315,7 @@ function crmAutoMap(headers) {
   });
   return mapping;
 }
-var CRM_IMPORT_FIELDS = [['firstName', 'First Name'], ['lastName', 'Last Name'], ['phone', 'Phone'], ['email', 'Email'], ['address', 'Address'], ['type', 'Client Type'], ['source', 'Source'], ['status', 'Status'], ['tags', 'Tags'], ['note', 'Note'], ['spouseFirstName', 'Spouse/Partner First Name'], ['spouseLastName', 'Spouse/Partner Last Name'], ['spousePhone', 'Spouse/Partner Phone'], ['spouseEmail', 'Spouse/Partner Email']];
+var CRM_IMPORT_FIELDS = [['firstName', 'First Name'], ['lastName', 'Last Name'], ['phone', 'Phone'], ['email', 'Email'], ['address', 'Address'], ['type', 'Client Type'], ['source', 'Source'], ['status', 'Status'], ['tags', 'Tags'], ['note', 'Note'], ['language', 'Primary Language'], ['campaigns', 'Campaigns'], ['spouseFirstName', 'Spouse/Partner First Name'], ['spouseLastName', 'Spouse/Partner Last Name'], ['spousePhone', 'Spouse/Partner Phone'], ['spouseEmail', 'Spouse/Partner Email']];
 function crmApplySpouse(rec, src) {
   if (src.spouseFirstName !== undefined) rec.spouseFirstName = crmName(src.spouseFirstName);
   if (src.spouseLastName !== undefined) rec.spouseLastName = crmName(src.spouseLastName);
@@ -1155,62 +1334,90 @@ function crmGroupList() {
 }
 function crmGroupsOut(b, u) {
   var who = u.role === 'admin' ? (b && b.agentId !== undefined && b.agentId !== null ? String(b.agentId) : u.id) : u.id;
-  return crmGroupList().filter(function (g) { return !who || g.ownerId === who; }).map(function (g) {
-    return { id: g.id, ownerId: g.ownerId, name: g.name, ownerName: (user(g.ownerId) || {}).name || '', count: DB.crmClients.filter(function (c) { return !c.deleted && (c.groups || []).indexOf(g.id) >= 0; }).length };
+  return crmGroupList().filter(function (g) { return crmWsMatch(g) && (!who || g.ownerId === who); }).map(function (g) {
+    return { id: g.id, ownerId: g.ownerId, name: g.name, ownerName: (user(g.ownerId) || {}).name || '', workspace: crmWsOf(g), count: DB.crmClients.filter(function (c) { return !c.deleted && crmWsMatch(c) && (c.groups || []).indexOf(g.id) >= 0; }).length };
   });
 }
 A.crmSaveGroup = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var name = String(b.name || '').trim().slice(0, 40); if (!name) Fail('Name the group.');
   var g = b.id ? crmGroupList().filter(function (x) { return x.id === b.id; })[0] : null;
-  if (b.id && (!g || (u.role !== 'admin' && g.ownerId !== u.id))) Fail('Group not found.', 'NOT_FOUND');
+  if (b.id && (!g || !crmWsMatch(g) || (u.role !== 'admin' && g.ownerId !== u.id))) Fail('Group not found.', 'NOT_FOUND');
   var owner = g ? g.ownerId : (u.role === 'admin' && b.ownerId ? b.ownerId : u.id);
-  if (crmGroupList().some(function (x) { return x.ownerId === owner && x.name.toLowerCase() === name.toLowerCase() && (!g || x.id !== g.id); })) Fail('There is already a group called ' + name + '.');
-  if (g) g.name = name; else { g = { id: nid('G'), ownerId: owner, name: name }; DB.crmGroups.push(g); }
-  return { id: g.id, name: g.name, ownerId: g.ownerId };
+  if (crmGroupList().some(function (x) { return x.ownerId === owner && crmWsMatch(x) && x.name.toLowerCase() === name.toLowerCase() && (!g || x.id !== g.id); })) Fail('There is already a group called ' + name + '.');
+  if (g) g.name = name; else { g = { id: nid('G'), ownerId: owner, name: name, workspace: CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW }; DB.crmGroups.push(g); }
+  return { id: g.id, name: g.name, ownerId: g.ownerId, workspace: crmWsOf(g) };
 };
 A.crmDeleteGroup = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var g = crmGroupList().filter(function (x) { return x.id === b.id; })[0];
-  if (!g || (u.role !== 'admin' && g.ownerId !== u.id)) Fail('Group not found.', 'NOT_FOUND');
+  if (!g || !crmWsMatch(g) || (u.role !== 'admin' && g.ownerId !== u.id)) Fail('Group not found.', 'NOT_FOUND');
   g.deleted = true;
   return {};
 };
 A.crmBoot = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
+  if (CRM_WS_NOW !== 'personal') b.agentId = u.id;
   var clients = DB.crmClients.filter(function (c) { return crmSee(u, c); }).map(crmClientOut);
-  return { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return x.role === 'agent' && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients };
+  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [], workspace: CRM_WS_NOW, brokerage: CRM_WS_NOW !== 'personal' };
+  if (window.TCCampHooks) window.TCCampHooks.decorateBoot(b, u, res);
+  return res;
 };
 A.crmGetClient = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var c = DB.crmClients.filter(function (x) { return x.id === b.id; })[0];
   if (!crmSee(u, c)) Fail('Client not found.', 'NOT_FOUND');
   var notes = DB.crmNotes.filter(function (n) { return n.clientId === c.id && !n.deleted; }).sort(function (a, d) { return String(d.createdAt).localeCompare(String(a.createdAt)); }).map(function (n) { return crmNoteOut(n, u); });
   return { client: crmClientOut(c), notes: notes, txns: [], reminders: [], lender: null };
 };
+function crmLang(v) {
+  if (window.TCCampLogic) return window.TCCampLogic.normLang(v);
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  return s === 'es' || s === 'spanish' || s === 'español' || s === 'espanol' ? 'es' : 'en';
+}
+function crmResolveCamps(ownerId, raw) {
+  var parts = String(raw || '').split(/[;,|]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  var camps = (DB.camp && DB.camp.campaigns) || [];
+  return parts.map(function (p) {
+    var hit = camps.filter(function (c) { return c.ownerId === ownerId && !c.deleted && c.scope !== 'template' && crmWsOf(c) === CRM_WS_NOW && (c.id === p || String(c.name).toLowerCase() === p.toLowerCase() || c.templateKey === p); })[0];
+    return hit ? hit.id : '';
+  }).filter(Boolean);
+}
 A.crmSaveClient = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var src = b.client || {};
   var phone = crmPhone(src.phone), email = crmEmail(src.email);
   if (!String(src.firstName || '').trim() && !String(src.lastName || '').trim()) Fail('Enter a first or last name.');
   if (!src.type) Fail('Choose a client type.');
   var rec = b.id ? DB.crmClients.filter(function (x) { return x.id === b.id; })[0] : null;
   if (b.id && !crmSee(u, rec)) Fail('Client not found.', 'NOT_FOUND');
+  var isNew = !rec, prevLang = rec ? rec.language || '' : '', prevStatus = rec ? rec.status || '' : '';
   if (!rec) {
-    rec = { id: nid('C'), ownerId: u.role === 'admin' && b.ownerId ? b.ownerId : u.id, tags: [], groups: [], txnIds: [], deleted: false, createdAt: now() };
+    rec = { id: nid('C'), ownerId: CRM_WS_NOW !== 'personal' ? u.id : (u.role === 'admin' && b.ownerId ? b.ownerId : u.id), tags: [], groups: [], txnIds: [], deleted: false, createdAt: now(), workspace: CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW };
     DB.crmClients.push(rec);
-  } else if (u.role !== 'admin' && rec.ownerId !== u.id) Fail('Client not found.', 'NOT_FOUND');
+  } else if ((u.role !== 'admin' && rec.ownerId !== u.id) || !crmWsMatch(rec)) Fail('Client not found.', 'NOT_FOUND');
   rec.firstName = String(src.firstName || '').trim();
   rec.lastName = String(src.lastName || '').trim();
   rec.phone = phone; rec.email = email; rec.address = String(src.address || '').trim();
   rec.type = src.type; rec.status = src.status || 'New Lead'; rec.source = src.source || '';
-  if (Array.isArray(src.groups)) rec.groups = src.groups.filter(function (id, i, all) { return all.indexOf(id) === i && crmGroupList().some(function (g) { return g.id === id && g.ownerId === rec.ownerId; }); });   // many groups, owner's own only
+  if (src.language !== undefined || src.primaryLanguage !== undefined || src.preferredLanguage !== undefined) rec.language = crmLang(src.language !== undefined ? src.language : (src.primaryLanguage !== undefined ? src.primaryLanguage : src.preferredLanguage));
+  if (Array.isArray(src.groups)) rec.groups = src.groups.filter(function (id, i, all) { return all.indexOf(id) === i && crmGroupList().some(function (g) { return g.id === id && g.ownerId === rec.ownerId && crmWsMatch(g); }); });   // many groups, owner's own only
   rec.updatedAt = now();
   crmApplySpouse(rec, src);
+  if (window.TCCampHooks) window.TCCampHooks.afterSave(rec, { isNew: isNew, prevLang: prevLang, prevStatus: prevStatus, explicit: src.campaigns !== undefined || src.campaignIds !== undefined, campaignIds: src.campaigns || src.campaignIds || [], language: rec.language });
   return { id: rec.id, client: crmClientOut(rec) };
 };
+A.crmDeleteClient = function (b, u) {
+  crmGate(u); crmWsBegin(b, u);
+  var rec = DB.crmClients.filter(function (x) { return x.id === b.id; })[0];
+  if (!crmSee(u, rec)) Fail('Client not found.', 'NOT_FOUND');
+  if (u.role !== 'admin' && rec.ownerId !== u.id) Fail('Client not found.', 'NOT_FOUND');
+  rec.deleted = true; rec.updatedAt = now();
+  if (window.TCCampHooks) window.TCCampHooks.onDelete(rec);
+  return {};
+};
 A.crmImportPreview = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var table = crmParseCsv(b.csv);
   if (!table.length) Fail('That CSV has no rows.');
   var headers = table[0];
@@ -1238,31 +1445,59 @@ A.crmImportPreview = function (b, u) {
   return { headers: headers, fields: fields, labels: labels, mapping: mapping, rows: rows, counts: counts, total: rows.length, named: mapping.firstName !== undefined || mapping.lastName !== undefined || mapping.fullName !== undefined };
 };
 A.crmImportCommit = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var preview = A.crmImportPreview(b, u);
-  var table = crmParseCsv(b.csv), ownerId = u.role === 'admin' && b.ownerId ? b.ownerId : u.id;
+  var table = crmParseCsv(b.csv), ownerId = CRM_WS_NOW !== 'personal' ? u.id : (u.role === 'admin' && b.ownerId ? b.ownerId : u.id);
   var created = 0, invalid = preview.counts.invalid;
   preview.rows.forEach(function (r) {
     if (r.state !== 'new') return;
     var row = table[r.n - 1] || [], cell = function (k) { var idx = preview.mapping[k]; return idx === undefined || idx === '' ? '' : row[idx]; };
-    var rec = { id: nid('C'), ownerId: ownerId, firstName: '', lastName: '', phone: crmPhone(cell('phone')), email: crmEmail(cell('email')), address: String(cell('address') || '').trim(), type: 'buyer', status: 'New Lead', source: '', tags: [], groups: [], txnIds: [], deleted: false, createdAt: now() };
+    var rec = { id: nid('C'), ownerId: ownerId, firstName: '', lastName: '', phone: crmPhone(cell('phone')), email: crmEmail(cell('email')), address: String(cell('address') || '').trim(), type: 'buyer', status: 'New Lead', source: '', tags: [], groups: [], txnIds: [], deleted: false, createdAt: now(), workspace: CRM_WS_NOW === 'personal' ? '' : CRM_WS_NOW };
     var name = r.name.split(/\s+/); rec.firstName = name[0] || ''; rec.lastName = name.slice(1).join(' ');
+    if (preview.mapping.language !== undefined && String(cell('language') || '').trim()) rec.language = crmLang(cell('language'));
     crmApplySpouse(rec, { spouseFirstName: cell('spouseFirstName'), spouseLastName: cell('spouseLastName'), spousePhone: cell('spousePhone'), spouseEmail: cell('spouseEmail') });
     DB.crmClients.push(rec); created++;
+    var named = preview.mapping.campaigns !== undefined && String(cell('campaigns') || '').trim();
+    if (window.TCCampHooks) window.TCCampHooks.afterSave(rec, { isNew: true, prevLang: '', explicit: !!named, campaignIds: named ? crmResolveCamps(ownerId, cell('campaigns')) : [], language: rec.language });
   });
   return { created: created, merged: 0, skipped: 0, invalid: invalid, lendersAdded: 0 };
 };
 function crmCsvCell(v) { var s = String(v == null ? '' : v); if (/^[=+\-@]/.test(s)) s = "'" + s; if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"'; return s; }
+A.crmImportAgents = function (b, u) {
+  crmGate(u); crmWsBegin(b, u);
+  if (u.role !== 'admin') Fail('Brokerage CRM is admin only.', 'FORBIDDEN');
+  if (CRM_WS_NOW !== 'office') Fail('Switch to Office Roster first.', 'BAD_REQUEST');
+  var have = {};
+  DB.crmClients.forEach(function (c) {
+    if (c.deleted || crmWsOf(c) !== 'office') return;
+    var em = String(c.email || '').trim().toLowerCase();
+    if (em) have[em] = 1;
+  });
+  var added = 0, skipped = 0;
+  DB.users.forEach(function (x) {
+    if (!x.active || x.id === u.id || (x.role !== 'agent' && x.role !== 'team_leader')) { skipped++; return; }
+    var email = String(x.email || '').trim(), key = email.toLowerCase();
+    if (key && have[key]) { skipped++; return; }
+    DB.crmClients.push({ id: nid('C'), ownerId: u.id, firstName: x.firstName || '', lastName: x.lastName || '', phone: x.phone || '', email: email, type: 'buyer', status: 'Active', source: 'ENESMA', tags: ['ENESMA Agent'], groups: [], txnIds: [], deleted: false, createdAt: now(), workspace: 'office' });
+    if (key) have[key] = 1;
+    added++;
+  });
+  return { added: added, skipped: skipped };
+};
 A.crmExport = function (b, u) {
-  crmGate(u);
-  var ownerId = u.role === 'admin' ? String(b.agentId || '') : u.id;
+  crmGate(u); crmWsBegin(b, u);
+  var ownerId = CRM_WS_NOW !== 'personal' ? u.id : (u.role === 'admin' ? String(b.agentId || '') : u.id);
   var list = DB.crmClients.filter(function (c) { return crmSee(u, c) && (!ownerId || c.ownerId === ownerId); });
-  var headers = ['First Name', 'Last Name', 'Phone', 'Email', 'Spouse/Partner First Name', 'Spouse/Partner Last Name', 'Spouse/Partner Phone', 'Spouse/Partner Email'];
-  var lines = [headers.join(',')].concat(list.map(function (c) { return [c.firstName, c.lastName, c.phone, c.email, c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', c.spouseEmail || ''].map(crmCsvCell).join(','); }));
+  var headers = ['First Name', 'Last Name', 'Phone', 'Email', 'Primary Language', 'Campaigns', 'Spouse/Partner First Name', 'Spouse/Partner Last Name', 'Spouse/Partner Phone', 'Spouse/Partner Email'];
+  var lines = [headers.join(',')].concat(list.map(function (c) {
+    var bits = window.TCCampHooks ? window.TCCampHooks.clientBits(c) : { campaignNames: [], language: c.language || '' };
+    var lang = (bits.language || c.language) === 'es' ? 'Spanish' : 'English';
+    return [c.firstName, c.lastName, c.phone, c.email, lang, (bits.campaignNames || []).join('; '), c.spouseFirstName || '', c.spouseLastName || '', c.spousePhone || '', c.spouseEmail || ''].map(crmCsvCell).join(',');
+  }));
   return { fileName: 'clients.csv', csv: lines.join('\r\n'), count: list.length };
 };
 A.crmAddNote = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var c = DB.crmClients.filter(function (x) { return x.id === b.clientId; })[0];
   if (!crmSee(u, c)) Fail('Client not found.', 'NOT_FOUND');
   var text = String(b.text || '').trim();
@@ -1272,7 +1507,7 @@ A.crmAddNote = function (b, u) {
   return { note: crmNoteOut(n, u) };
 };
 A.crmDeleteNote = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var id = String(b.id || b.noteId || '');
   var n = DB.crmNotes.filter(function (x) { return x.id === id && !x.deleted; })[0];
   if (!n) Fail('Note not found.', 'NOT_FOUND');
@@ -1285,7 +1520,7 @@ A.crmDeleteNote = function (b, u) {
 };
 /* Same rule as Messaging.gs msgDeleteItem: the client's owner or an admin; the row is removed for good. */
 A.msgDeleteItem = function (b, u) {
-  crmGate(u);
+  crmGate(u); crmWsBegin(b, u);
   var id = String(b.id || '');
   if (b.kind === 'note') {
     var n = DB.crmNotes.filter(function (x) { return x.id === id; })[0];
@@ -1326,19 +1561,20 @@ function msgStore() {
   DB.msg.secrets.MXDTW = 'demo-twilio-token';
   DB.msg.templates.push({ id: 'MT1', userId: 'U1', channel: 'sms', name: 'Hello', subject: '', body: 'Hi {{first_name}}, this is Enrique with ENESMA Realty.', createdAt: daysAgo(4), updatedAt: daysAgo(4) });
   /* Demo sample of the company set (full set: messaging-backend seedCompanyMessaging). */
-  DB.msg.templates = DB.msg.templates.concat([{"id":"MTC1","userId":"company","scope":"company","lang":"en","key":"lead_intro_sms_en","category":"Leads","channel":"sms","name":"New lead intro","subject":"","body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for reaching out! When is a good time for a quick call about your plans? Reply STOP to opt out."},{"id":"MTC2","userId":"company","scope":"company","lang":"es","key":"lead_intro_sms_es","category":"Prospectos","channel":"sms","name":"Presentación a prospecto","subject":"","body":"Hola {{first_name}}, soy {{agent_name}}, agente de bienes raíces de la zona. ¡Gracias por comunicarse! ¿Cuándo le queda bien una llamada breve para hablar de sus planes? Responda STOP para no recibir mensajes."},{"id":"MTC3","userId":"company","scope":"company","lang":"en","key":"lead_intro_email_en","category":"Leads","channel":"email","name":"New lead intro","subject":"Nice to meet you, {{first_name}}","body":"Hi {{first_name}},\n\nThank you for reaching out. I'm {{agent_name}}, and I would be glad to help with your real estate plans, whether you are buying, selling, or just starting to look.\n\nTo point you in the right direction, it helps to know a few things:\n- What area are you interested in?\n- What timeline do you have in mind?\n- What matters most to you in your next move?\n\nYou can reply to this email, or call or text me at {{agent_phone}}. I look forward to hearing from you.\n\nBest regards,"},{"id":"MTC4","userId":"company","scope":"company","lang":"es","key":"lead_intro_email_es","category":"Prospectos","channel":"email","name":"Presentación a prospecto","subject":"Mucho gusto, {{first_name}}","body":"Hola {{first_name}}:\n\nGracias por comunicarse conmigo. Soy {{agent_name}} y con gusto le ayudo con sus planes de bienes raíces, ya sea que quiera comprar, vender o apenas esté empezando a buscar.\n\nPara orientarle mejor, me ayudaría saber:\n- ¿Qué zona le interesa?\n- ¿Para cuándo piensa hacer el cambio?\n- ¿Qué es lo más importante para usted en su próxima casa?\n\nPuede responder a este correo, o llamarme o mandarme un texto al {{agent_phone}}. Quedo a sus órdenes.\n\nSaludos cordiales,"},{"id":"MTC5","userId":"company","scope":"company","lang":"en","key":"follow_up_sms_en","category":"Leads","channel":"sms","name":"Follow-up, no answer","subject":"","body":"Hi {{first_name}}, I tried reaching you earlier and wanted to follow up. Is there a better time to talk? I'm happy to help whenever you're ready. {{signature}}"},{"id":"MTC6","userId":"company","scope":"company","lang":"es","key":"follow_up_sms_es","category":"Prospectos","channel":"sms","name":"Seguimiento, sin respuesta","subject":"","body":"Hola {{first_name}}, intenté comunicarme con usted y quería darle seguimiento. ¿Hay un mejor horario para hablar? Con gusto le ayudo cuando usted guste. {{signature}}"},{"id":"MTC7","userId":"company","scope":"company","lang":"en","key":"buyer_d0_sms_en","category":"Campaign · New buyer","channel":"sms","name":"Day 0 · Welcome text","subject":"","body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for your interest in buying a home! What area and price range do you have in mind? Reply STOP to opt out."},{"id":"MTC8","userId":"company","scope":"company","lang":"en","key":"buyer_d0_email_en","category":"Campaign · New buyer","channel":"email","name":"Day 0 · Welcome email","subject":"Let's find your next home, {{first_name}}","body":"Hi {{first_name}},\n\nThank you for reaching out about buying a home. I'm {{agent_name}}, and I'm glad to help.\n\nHere is how I work with buyers:\n1. A short call to learn what you need and your timeline.\n2. Pre-approval with a lender of your choice, so you know your budget.\n3. Alerts for new listings that match what you want.\n4. Tours, and a strong, well-prepared offer when the right home comes along.\n\nReply with a good time for a quick call, or call or text me at {{agent_phone}}.\n\nBest regards,"},{"id":"MTC9","userId":"company","scope":"company","lang":"en","key":"buyer_d2_sms_en","category":"Campaign · New buyer","channel":"sms","name":"Day 2 · Listing alerts","subject":"","body":"Hi {{first_name}}, following up on your home search. Would you like me to set up alerts for new listings that match what you want? {{signature}}"},{"id":"MTC10","userId":"company","scope":"company","lang":"en","key":"buyer_d4_email_en","category":"Campaign · New buyer","channel":"email","name":"Day 4 · What matters most","subject":"What matters most in your next home?","body":"Hi {{first_name}},\n\nEvery buyer is different, so I'd like to understand what you are looking for. When you have a minute, reply with your answers:\n- How many bedrooms and bathrooms do you need?\n- Which areas are you considering, and how long of a commute works for you?\n- What are your must-haves, and what would be nice to have?\n- When would you ideally like to move?\n\nWith this, I can send you homes that truly fit and save you time.\n\nBest regards,"},{"id":"MTC11","userId":"company","scope":"company","lang":"en","key":"buyer_d7_sms_en","category":"Campaign · New buyer","channel":"sms","name":"Day 7 · Pre-approval","subject":"","body":"Hi {{first_name}}, have you had a chance to talk with a lender about pre-approval? It helps you shop with confidence. I can share a few lenders to compare if you'd like. {{signature}}"},{"id":"MTC12","userId":"company","scope":"company","lang":"en","key":"buyer_d10_email_en","category":"Campaign · New buyer","channel":"email","name":"Day 10 · Here when you're ready","subject":"I'm here when you're ready","body":"Hi {{first_name}},\n\nWhether you plan to buy next month or next year, I'm here to help at your pace.\n\nIn the meantime, I'm happy to:\n- Send you new listings in the areas you like.\n- Answer questions about the buying process, costs, or timing.\n- Connect you with a lender to review your options.\n\nJust reply to this email whenever you are ready to take the next step.\n\nBest regards,"},{"id":"MTC13","userId":"company","scope":"company","lang":"en","key":"oh_invite_email_en","category":"Campaign · Open house invite","channel":"email","name":"Invite email (6 days before)","subject":"You're invited: open house at {{property_address}}","body":"Hi {{first_name}},\n\nI'm hosting an open house at {{property_address}} on {{open_house_date}}, {{open_house_time}}, and I would love for you to stop by.\n\nWhether you are thinking about a move, curious about home values nearby, or simply want to see the home, everyone is welcome. Feel free to bring a friend or neighbor.\n\nHope to see you there,\n"},{"id":"MTC14","userId":"company","scope":"company","lang":"es","key":"oh_invite_email_es","category":"Campaña · Invitación open house","channel":"email","name":"Invitación por correo (6 días antes)","subject":"Le invito: open house en {{property_address}}","body":"Hola {{first_name}}:\n\nVoy a tener un open house en {{property_address}} el {{open_house_date}}, {{open_house_time}}, y me encantaría que pasara a visitarnos.\n\nYa sea que esté pensando en mudarse, tenga curiosidad por saber cuánto valen las casas cerca, o simplemente quiera conocer la casa, todos son bienvenidos. Puede venir con un amigo o vecino.\n\nEspero verle ahí,\n"},{"id":"MTC15","userId":"company","scope":"company","lang":"en","key":"oh_invite_sms_en","category":"Campaign · Open house invite","channel":"sms","name":"Invite text (5 days before)","subject":"","body":"Hi {{first_name}}, it's {{agent_name}}. I'm hosting an open house at {{property_address}} on {{open_house_date}}, {{open_house_time}}. I'd love for you to stop by! Reply STOP to opt out."},{"id":"MTC16","userId":"company","scope":"company","lang":"es","key":"oh_invite_sms_es","category":"Campaña · Invitación open house","channel":"sms","name":"Invitación por texto (5 días antes)","subject":"","body":"Hola {{first_name}}, soy {{agent_name}}. Tendré un open house en {{property_address}} el {{open_house_date}}, {{open_house_time}}. ¡Me encantaría que pasara! Responda STOP para no recibir mensajes."},{"id":"MTC17","userId":"company","scope":"company","lang":"en","key":"oh_reminder_sms_en","category":"Campaign · Open house invite","channel":"sms","name":"Reminder text (day before)","subject":"","body":"Hi {{first_name}}, a friendly reminder: open house tomorrow at {{property_address}}, {{open_house_time}}. Hope to see you there! {{signature}}"},{"id":"MTC18","userId":"company","scope":"company","lang":"es","key":"oh_reminder_sms_es","category":"Campaña · Invitación open house","channel":"sms","name":"Recordatorio por texto (un día antes)","subject":"","body":"Hola {{first_name}}, le recuerdo que mañana es el open house en {{property_address}}, {{open_house_time}}. ¡Espero verle ahí! {{signature}}"},{"id":"MTC19","userId":"company","scope":"company","lang":"en","key":"ohf_d0_sms_en","category":"Campaign · Open house follow-up","channel":"sms","name":"Same day · Thank-you text","subject":"","body":"Hi {{first_name}}, this is {{agent_name}}. Thank you for visiting the open house at {{property_address}} today! Any questions about the home? Reply STOP to opt out."},{"id":"MTC20","userId":"company","scope":"company","lang":"es","key":"ohf_d0_sms_es","category":"Campaña · Seguimiento open house","channel":"sms","name":"Mismo día · Texto de agradecimiento","subject":"","body":"Hola {{first_name}}, soy {{agent_name}}. ¡Gracias por visitar el open house en {{property_address}} hoy! ¿Tiene alguna pregunta sobre la casa? Responda STOP para no recibir mensajes."},{"id":"MTC21","userId":"company","scope":"company","lang":"en","key":"ohf_d1_email_en","category":"Campaign · Open house follow-up","channel":"email","name":"Day 1 · Property details","subject":"Thank you for visiting {{property_address}}","body":"Hi {{first_name}},\n\nThank you for stopping by the open house at {{property_address}}. I hope you enjoyed seeing the home.\n\nIf you would like the full property details, recent sales nearby, or a private showing, just reply to this email.\n\nA few questions that help me help you:\n- What did you like most about the home?\n- Is there anything you would want to know more about?\n- Are you thinking of buying, selling, or both?\n\nIf you are already working with an agent, please feel free to share this information with them.\n\nBest regards,"},{"id":"MTC22","userId":"company","scope":"company","lang":"es","key":"ohf_d1_email_es","category":"Campaña · Seguimiento open house","channel":"email","name":"Día 1 · Detalles de la casa","subject":"Gracias por visitar {{property_address}}","body":"Hola {{first_name}}:\n\nGracias por visitar el open house en {{property_address}}. Espero que le haya gustado la casa.\n\nSi quiere todos los detalles de la propiedad, las ventas recientes cercanas o una visita privada, solo responda a este correo.\n\nAlgunas preguntas que me ayudan a orientarle mejor:\n- ¿Qué fue lo que más le gustó de la casa?\n- ¿Hay algo sobre lo que quisiera más información?\n- ¿Está pensando en comprar, vender o las dos cosas?\n\nSi ya trabaja con un agente, con toda confianza compártale esta información.\n\nSaludos cordiales,"},{"id":"MTC23","userId":"company","scope":"company","lang":"en","key":"ohf_d3_sms_en","category":"Campaign · Open house follow-up","channel":"sms","name":"Day 3 · Check-in text","subject":"","body":"Hi {{first_name}}, checking in after the open house at {{property_address}}. Would you like to see it again or look at similar homes? {{signature}}"},{"id":"MTC24","userId":"company","scope":"company","lang":"es","key":"ohf_d3_sms_es","category":"Campaña · Seguimiento open house","channel":"sms","name":"Día 3 · Texto de seguimiento","subject":"","body":"Hola {{first_name}}, le doy seguimiento después del open house en {{property_address}}. ¿Le gustaría verla otra vez o ver casas similares? {{signature}}"},{"id":"MTC25","userId":"company","scope":"company","lang":"en","key":"ohf_d7_email_en","category":"Campaign · Open house follow-up","channel":"email","name":"Day 7 · Similar homes","subject":"Other homes you might like","body":"Hi {{first_name}},\n\nIf {{property_address}} was not quite the right fit, I would be glad to send you other homes with similar features and price.\n\nJust reply with what you liked about it and anything you would change, such as size, area, or budget, and I'll put together a short list for you.\n\nBest regards,"},{"id":"MTC26","userId":"company","scope":"company","lang":"es","key":"ohf_d7_email_es","category":"Campaña · Seguimiento open house","channel":"email","name":"Día 7 · Casas similares","subject":"Otras casas que le pueden gustar","body":"Hola {{first_name}}:\n\nSi {{property_address}} no era exactamente lo que busca, con gusto le envío otras casas con características y precio similares.\n\nSolo respóndame qué le gustó de esa casa y qué cambiaría, por ejemplo el tamaño, la zona o el presupuesto, y le preparo una lista corta.\n\nSaludos cordiales,"},{"id":"MTC27","userId":"company","scope":"company","lang":"en","key":"ohf_d14_email_en","category":"Campaign · Open house follow-up","channel":"email","name":"Day 14 · Staying in touch","subject":"Staying in touch","body":"Hi {{first_name}},\n\nThank you again for visiting my open house at {{property_address}}. I'll stay in touch with occasional market updates and homes that may interest you.\n\nWhenever you have a question about buying, selling, or the market, just reply to this email. If you'd rather not receive these emails, you can unsubscribe anytime with the link below.\n\nBest regards,"},{"id":"MTC28","userId":"company","scope":"company","lang":"es","key":"ohf_d14_email_es","category":"Campaña · Seguimiento open house","channel":"email","name":"Día 14 · Seguimos en contacto","subject":"Seguimos en contacto","body":"Hola {{first_name}}:\n\nGracias de nuevo por visitar mi open house en {{property_address}}. Seguiré en contacto con actualizaciones del mercado de vez en cuando y casas que le puedan interesar.\n\nCuando tenga una pregunta sobre comprar, vender o el mercado, solo responda a este correo. Si prefiere no recibir estos correos, puede darse de baja cuando guste con el enlace de abajo.\n\nSaludos cordiales,"}]);
-  DB.msg.blueprints = [{"id":"MB1","scope":"company","key":"new_buyer_en","lang":"en","name":"New buyer lead","description":"10 days · 3 texts, 3 emails. Welcome, listing alerts, needs, pre-approval, soft close.","anchor":"start","steps":[{"day":0,"channel":"sms","template":"buyer_d0_sms_en"},{"day":0,"channel":"email","template":"buyer_d0_email_en"},{"day":2,"channel":"sms","template":"buyer_d2_sms_en"},{"day":4,"channel":"email","template":"buyer_d4_email_en"},{"day":7,"channel":"sms","template":"buyer_d7_sms_en"},{"day":10,"channel":"email","template":"buyer_d10_email_en"}]},{"id":"MB2","scope":"company","key":"open_house_invite_en","lang":"en","name":"Open house invite","description":"Neighbors and sphere · email 6 days before, text 5 days before, reminder text the day before.","anchor":"event","steps":[{"day":-6,"channel":"email","template":"oh_invite_email_en"},{"day":-5,"channel":"sms","template":"oh_invite_sms_en"},{"day":-1,"channel":"sms","template":"oh_reminder_sms_en"}]},{"id":"MB3","scope":"company","key":"open_house_invite_es","lang":"es","name":"Invitación a open house","description":"Vecinos y conocidos · correo 6 días antes, texto 5 días antes, recordatorio un día antes.","anchor":"event","steps":[{"day":-6,"channel":"email","template":"oh_invite_email_es"},{"day":-5,"channel":"sms","template":"oh_invite_sms_es"},{"day":-1,"channel":"sms","template":"oh_reminder_sms_es"}]},{"id":"MB4","scope":"company","key":"open_house_follow_up_en","lang":"en","name":"Open house follow-up","description":"Sign-ins · thank-you text same day, details email day 1, text day 3, similar homes day 7, nurture handoff day 14.","anchor":"event","steps":[{"day":0,"channel":"sms","template":"ohf_d0_sms_en"},{"day":1,"channel":"email","template":"ohf_d1_email_en"},{"day":3,"channel":"sms","template":"ohf_d3_sms_en"},{"day":7,"channel":"email","template":"ohf_d7_email_en"},{"day":14,"channel":"email","template":"ohf_d14_email_en"}]},{"id":"MB5","scope":"company","key":"open_house_follow_up_es","lang":"es","name":"Seguimiento de open house","description":"Visitantes · texto de agradecimiento el mismo día, correo día 1, texto día 3, casas similares día 7, seguimiento día 14.","anchor":"event","steps":[{"day":0,"channel":"sms","template":"ohf_d0_sms_es"},{"day":1,"channel":"email","template":"ohf_d1_email_es"},{"day":3,"channel":"sms","template":"ohf_d3_sms_es"},{"day":7,"channel":"email","template":"ohf_d7_email_es"},{"day":14,"channel":"email","template":"ohf_d14_email_es"}]}];
+  DB.msg.templates = DB.msg.templates.concat([{"id":"MTC1","userId":"company","scope":"company","lang":"en","key":"lead_intro_sms_en","category":"Leads","channel":"sms","name":"New lead intro","subject":"","body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for reaching out! When is a good time for a quick call about your plans? Reply STOP to opt out."},{"id":"MTC2","userId":"company","scope":"company","lang":"es","key":"lead_intro_sms_es","category":"Prospectos","channel":"sms","name":"Presentación a prospecto","subject":"","body":"Hola {{first_name}}, soy {{agent_name}}, agente de bienes raíces de la zona. ¡Gracias por comunicarse! ¿Cuándo le queda bien una llamada breve para hablar de sus planes? Responda STOP para no recibir mensajes."},{"id":"MTC3","userId":"company","scope":"company","lang":"en","key":"lead_intro_email_en","category":"Leads","channel":"email","name":"New lead intro","subject":"Nice to meet you, {{first_name}}","body":"Hi {{first_name}},\n\nThank you for reaching out. I'm {{agent_name}}, and I would be glad to help with your real estate plans, whether you are buying, selling, or just starting to look.\n\nTo point you in the right direction, it helps to know a few things:\n- What area are you interested in?\n- What timeline do you have in mind?\n- What matters most to you in your next move?\n\nYou can reply to this email, or call or text me at {{agent_phone}}. I look forward to hearing from you.\n\nBest regards,"},{"id":"MTC4","userId":"company","scope":"company","lang":"es","key":"lead_intro_email_es","category":"Prospectos","channel":"email","name":"Presentación a prospecto","subject":"Mucho gusto, {{first_name}}","body":"Hola {{first_name}}:\n\nGracias por comunicarse conmigo. Soy {{agent_name}} y con gusto le ayudo con sus planes de bienes raíces, ya sea que quiera comprar, vender o apenas esté empezando a buscar.\n\nPara orientarle mejor, me ayudaría saber:\n- ¿Qué zona le interesa?\n- ¿Para cuándo piensa hacer el cambio?\n- ¿Qué es lo más importante para usted en su próxima casa?\n\nPuede responder a este correo, o llamarme o mandarme un texto al {{agent_phone}}. Quedo a sus órdenes.\n\nSaludos cordiales,"},{"id":"MTC5","userId":"company","scope":"company","lang":"en","key":"follow_up_sms_en","category":"Leads","channel":"sms","name":"Follow-up, no answer","subject":"","body":"Hi {{first_name}}, I tried reaching you earlier and wanted to follow up. Is there a better time to talk? I'm happy to help whenever you're ready. {{signature}}"},{"id":"MTC6","userId":"company","scope":"company","lang":"es","key":"follow_up_sms_es","category":"Prospectos","channel":"sms","name":"Seguimiento, sin respuesta","subject":"","body":"Hola {{first_name}}, intenté comunicarme con usted y quería darle seguimiento. ¿Hay un mejor horario para hablar? Con gusto le ayudo cuando usted guste. {{signature}}"},{"id":"MTC7","userId":"company","scope":"company","lang":"en","key":"buyer_d0_sms_en","category":"Campaign · New buyer","channel":"sms","name":"Day 0 · Welcome text","subject":"","body":"Hi {{first_name}}, this is {{agent_name}}, a local real estate agent. Thanks for your interest in buying a home! What area and price range do you have in mind? Reply STOP to opt out."},{"id":"MTC8","userId":"company","scope":"company","lang":"en","key":"buyer_d0_email_en","category":"Campaign · New buyer","channel":"email","name":"Day 0 · Welcome email","subject":"Let's find your next home, {{first_name}}","body":"Hi {{first_name}},\n\nThank you for reaching out about buying a home. I'm {{agent_name}}, and I'm glad to help.\n\nHere is how I work with buyers:\n1. A short call to learn what you need and your timeline.\n2. Pre-approval with a lender of your choice, so you know your budget.\n3. Alerts for new listings that match what you want.\n4. Tours, and a strong, well-prepared offer when the right home comes along.\n\nReply with a good time for a quick call, or call or text me at {{agent_phone}}.\n\nBest regards,"},{"id":"MTC9","userId":"company","scope":"company","lang":"en","key":"buyer_d2_sms_en","category":"Campaign · New buyer","channel":"sms","name":"Day 2 · Listing alerts","subject":"","body":"Hi {{first_name}}, following up on your home search. Would you like me to set up alerts for new listings that match what you want? {{signature}}"},{"id":"MTC10","userId":"company","scope":"company","lang":"en","key":"buyer_d4_email_en","category":"Campaign · New buyer","channel":"email","name":"Day 4 · What matters most","subject":"What matters most in your next home?","body":"Hi {{first_name}},\n\nEvery buyer is different, so I'd like to understand what you are looking for. When you have a minute, reply with your answers:\n- How many bedrooms and bathrooms do you need?\n- Which areas are you considering, and how long of a commute works for you?\n- What are your must-haves, and what would be nice to have?\n- When would you ideally like to move?\n\nWith this, I can send you homes that truly fit and save you time.\n\nBest regards,"},{"id":"MTC11","userId":"company","scope":"company","lang":"en","key":"buyer_d7_sms_en","category":"Campaign · New buyer","channel":"sms","name":"Day 7 · Pre-approval","subject":"","body":"Hi {{first_name}}, have you had a chance to talk with a lender about pre-approval? It helps you shop with confidence. I can share a few lenders to compare if you'd like. {{signature}}"},{"id":"MTC12","userId":"company","scope":"company","lang":"en","key":"buyer_d10_email_en","category":"Campaign · New buyer","channel":"email","name":"Day 10 · Here when you're ready","subject":"I'm here when you're ready","body":"Hi {{first_name}},\n\nWhether you plan to buy next month or next year, I'm here to help at your pace.\n\nIn the meantime, I'm happy to:\n- Send you new listings in the areas you like.\n- Answer questions about the buying process, costs, or timing.\n- Connect you with a lender to review your options.\n\nJust reply to this email whenever you are ready to take the next step.\n\nBest regards,"},{"id":"MTC13","userId":"company","scope":"company","lang":"en","key":"oh_invite_email_en","category":"Campaign · Open house invite","channel":"email","name":"Invite email (6 days before)","subject":"You're invited: Open house at {{property_address}}","body":"Hi {{first_name}},\n\nI'm hosting an open house at {{property_address}} on {{open_house_date}}, {{open_house_time}}, and I would love for you to stop by.\n\nWhether you are thinking about a move, curious about home values nearby, or simply want to see the home, everyone is welcome. Feel free to bring a friend or neighbor.\n\nHope to see you there,\n"},{"id":"MTC14","userId":"company","scope":"company","lang":"es","key":"oh_invite_email_es","category":"Campaña · Invitación open house","channel":"email","name":"Invitación por correo (6 días antes)","subject":"Le invito: Open house en {{property_address}}","body":"Hola {{first_name}}:\n\nVoy a tener un open house en {{property_address}} el {{open_house_date}}, {{open_house_time}}, y me encantaría que pasara a visitarnos.\n\nYa sea que esté pensando en mudarse, tenga curiosidad por saber cuánto valen las casas cerca, o simplemente quiera conocer la casa, todos son bienvenidos. Puede venir con un amigo o vecino.\n\nEspero verle ahí,\n"},{"id":"MTC15","userId":"company","scope":"company","lang":"en","key":"oh_invite_sms_en","category":"Campaign · Open house invite","channel":"sms","name":"Invite text (5 days before)","subject":"","body":"Hi {{first_name}}, it's {{agent_name}}. I'm hosting an open house at {{property_address}} on {{open_house_date}}, {{open_house_time}}. I'd love for you to stop by! Reply STOP to opt out."},{"id":"MTC16","userId":"company","scope":"company","lang":"es","key":"oh_invite_sms_es","category":"Campaña · Invitación open house","channel":"sms","name":"Invitación por texto (5 días antes)","subject":"","body":"Hola {{first_name}}, soy {{agent_name}}. Tendré un open house en {{property_address}} el {{open_house_date}}, {{open_house_time}}. ¡Me encantaría que pasara! Responda STOP para no recibir mensajes."},{"id":"MTC17","userId":"company","scope":"company","lang":"en","key":"oh_reminder_sms_en","category":"Campaign · Open house invite","channel":"sms","name":"Reminder text (day before)","subject":"","body":"Hi {{first_name}}, a friendly reminder: Open house tomorrow at {{property_address}}, {{open_house_time}}. Hope to see you there! {{signature}}"},{"id":"MTC18","userId":"company","scope":"company","lang":"es","key":"oh_reminder_sms_es","category":"Campaña · Invitación open house","channel":"sms","name":"Recordatorio por texto (un día antes)","subject":"","body":"Hola {{first_name}}, le recuerdo que mañana es el open house en {{property_address}}, {{open_house_time}}. ¡Espero verle ahí! {{signature}}"},{"id":"MTC19","userId":"company","scope":"company","lang":"en","key":"ohf_d0_sms_en","category":"Campaign · Open house follow-up","channel":"sms","name":"Same day · Thank-you text","subject":"","body":"Hi {{first_name}}, this is {{agent_name}}. Thank you for visiting the open house at {{property_address}} today! Any questions about the home? Reply STOP to opt out."},{"id":"MTC20","userId":"company","scope":"company","lang":"es","key":"ohf_d0_sms_es","category":"Campaña · Seguimiento open house","channel":"sms","name":"Mismo día · Texto de agradecimiento","subject":"","body":"Hola {{first_name}}, soy {{agent_name}}. ¡Gracias por visitar el open house en {{property_address}} hoy! ¿Tiene alguna pregunta sobre la casa? Responda STOP para no recibir mensajes."},{"id":"MTC21","userId":"company","scope":"company","lang":"en","key":"ohf_d1_email_en","category":"Campaign · Open house follow-up","channel":"email","name":"Day 1 · Property details","subject":"Thank you for visiting {{property_address}}","body":"Hi {{first_name}},\n\nThank you for stopping by the open house at {{property_address}}. I hope you enjoyed seeing the home.\n\nIf you would like the full property details, recent sales nearby, or a private showing, just reply to this email.\n\nA few questions that help me help you:\n- What did you like most about the home?\n- Is there anything you would want to know more about?\n- Are you thinking of buying, selling, or both?\n\nIf you are already working with an agent, please feel free to share this information with them.\n\nBest regards,"},{"id":"MTC22","userId":"company","scope":"company","lang":"es","key":"ohf_d1_email_es","category":"Campaña · Seguimiento open house","channel":"email","name":"Día 1 · Detalles de la casa","subject":"Gracias por visitar {{property_address}}","body":"Hola {{first_name}}:\n\nGracias por visitar el open house en {{property_address}}. Espero que le haya gustado la casa.\n\nSi quiere todos los detalles de la propiedad, las ventas recientes cercanas o una visita privada, solo responda a este correo.\n\nAlgunas preguntas que me ayudan a orientarle mejor:\n- ¿Qué fue lo que más le gustó de la casa?\n- ¿Hay algo sobre lo que quisiera más información?\n- ¿Está pensando en comprar, vender o las dos cosas?\n\nSi ya trabaja con un agente, con toda confianza compártale esta información.\n\nSaludos cordiales,"},{"id":"MTC23","userId":"company","scope":"company","lang":"en","key":"ohf_d3_sms_en","category":"Campaign · Open house follow-up","channel":"sms","name":"Day 3 · Check-in text","subject":"","body":"Hi {{first_name}}, checking in after the open house at {{property_address}}. Would you like to see it again or look at similar homes? {{signature}}"},{"id":"MTC24","userId":"company","scope":"company","lang":"es","key":"ohf_d3_sms_es","category":"Campaña · Seguimiento open house","channel":"sms","name":"Día 3 · Texto de seguimiento","subject":"","body":"Hola {{first_name}}, le doy seguimiento después del open house en {{property_address}}. ¿Le gustaría verla otra vez o ver casas similares? {{signature}}"},{"id":"MTC25","userId":"company","scope":"company","lang":"en","key":"ohf_d7_email_en","category":"Campaign · Open house follow-up","channel":"email","name":"Day 7 · Similar homes","subject":"Other homes you might like","body":"Hi {{first_name}},\n\nIf {{property_address}} was not quite the right fit, I would be glad to send you other homes with similar features and price.\n\nJust reply with what you liked about it and anything you would change, such as size, area, or budget, and I'll put together a short list for you.\n\nBest regards,"},{"id":"MTC26","userId":"company","scope":"company","lang":"es","key":"ohf_d7_email_es","category":"Campaña · Seguimiento open house","channel":"email","name":"Día 7 · Casas similares","subject":"Otras casas que le pueden gustar","body":"Hola {{first_name}}:\n\nSi {{property_address}} no era exactamente lo que busca, con gusto le envío otras casas con características y precio similares.\n\nSolo respóndame qué le gustó de esa casa y qué cambiaría, por ejemplo el tamaño, la zona o el presupuesto, y le preparo una lista corta.\n\nSaludos cordiales,"},{"id":"MTC27","userId":"company","scope":"company","lang":"en","key":"ohf_d14_email_en","category":"Campaign · Open house follow-up","channel":"email","name":"Day 14 · Staying in touch","subject":"Staying in touch","body":"Hi {{first_name}},\n\nThank you again for visiting my open house at {{property_address}}. I'll stay in touch with occasional market updates and homes that may interest you.\n\nWhenever you have a question about buying, selling, or the market, just reply to this email. If you'd rather not receive these emails, you can unsubscribe anytime with the link below.\n\nBest regards,"},{"id":"MTC28","userId":"company","scope":"company","lang":"es","key":"ohf_d14_email_es","category":"Campaña · Seguimiento open house","channel":"email","name":"Día 14 · Seguimos en contacto","subject":"Seguimos en contacto","body":"Hola {{first_name}}:\n\nGracias de nuevo por visitar mi open house en {{property_address}}. Seguiré en contacto con actualizaciones del mercado de vez en cuando y casas que le puedan interesar.\n\nCuando tenga una pregunta sobre comprar, vender o el mercado, solo responda a este correo. Si prefiere no recibir estos correos, puede darse de baja cuando guste con el enlace de abajo.\n\nSaludos cordiales,"}]);
+  DB.msg.blueprints = [{"id":"MB1","scope":"company","key":"new_buyer_en","lang":"en","name":"New buyer lead","description":"10 days · 3 texts, 3 emails. Welcome, listing alerts, needs, pre-approval, soft close.","anchor":"start","steps":[{"day":0,"channel":"sms","template":"buyer_d0_sms_en"},{"day":0,"channel":"email","template":"buyer_d0_email_en"},{"day":2,"channel":"sms","template":"buyer_d2_sms_en"},{"day":4,"channel":"email","template":"buyer_d4_email_en"},{"day":7,"channel":"sms","template":"buyer_d7_sms_en"},{"day":10,"channel":"email","template":"buyer_d10_email_en"}]},{"id":"MB2","scope":"company","key":"open_house_invite_en","lang":"en","name":"Open house invite","description":"Neighbors and sphere · Email 6 days before, text 5 days before, reminder text the day before.","anchor":"event","steps":[{"day":-6,"channel":"email","template":"oh_invite_email_en"},{"day":-5,"channel":"sms","template":"oh_invite_sms_en"},{"day":-1,"channel":"sms","template":"oh_reminder_sms_en"}]},{"id":"MB3","scope":"company","key":"open_house_invite_es","lang":"es","name":"Invitación a open house","description":"Vecinos y conocidos · Correo 6 días antes, texto 5 días antes, recordatorio un día antes.","anchor":"event","steps":[{"day":-6,"channel":"email","template":"oh_invite_email_es"},{"day":-5,"channel":"sms","template":"oh_invite_sms_es"},{"day":-1,"channel":"sms","template":"oh_reminder_sms_es"}]},{"id":"MB4","scope":"company","key":"open_house_follow_up_en","lang":"en","name":"Open house follow-up","description":"Sign-ins · Thank-you text same day, details email day 1, text day 3, similar homes day 7, nurture handoff day 14.","anchor":"event","steps":[{"day":0,"channel":"sms","template":"ohf_d0_sms_en"},{"day":1,"channel":"email","template":"ohf_d1_email_en"},{"day":3,"channel":"sms","template":"ohf_d3_sms_en"},{"day":7,"channel":"email","template":"ohf_d7_email_en"},{"day":14,"channel":"email","template":"ohf_d14_email_en"}]},{"id":"MB5","scope":"company","key":"open_house_follow_up_es","lang":"es","name":"Seguimiento de open house","description":"Visitantes · Texto de agradecimiento el mismo día, correo día 1, texto día 3, casas similares día 7, seguimiento día 14.","anchor":"event","steps":[{"day":0,"channel":"sms","template":"ohf_d0_sms_es"},{"day":1,"channel":"email","template":"ohf_d1_email_es"},{"day":3,"channel":"sms","template":"ohf_d3_sms_es"},{"day":7,"channel":"email","template":"ohf_d7_email_es"},{"day":14,"channel":"email","template":"ohf_d14_email_es"}]}];
   return DB.msg;
 }
 function msgApi(u) {
   var store = msgStore();
   return window.TCMsgServer.create(store, {
     Fail: Fail, nid: nid, now: now,
-    clients: function (user) { return DB.crmClients.filter(function (c) { return !c.deleted && c.ownerId === user.id; }); },
-    allClients: function () { return DB.crmClients.filter(function (c) { return !c.deleted; }); },
+    clients: function (user) { return DB.crmClients.filter(function (c) { return !c.deleted && c.ownerId === user.id && crmWsMatch(c); }); },
+    allClients: function () { return DB.crmClients.filter(function (c) { return !c.deleted && crmWsMatch(c); }); },
     getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0]; },
     canSee: function (user, c) { return crmSee(user, c); },
     isAdmin: function (user) { return user.role === 'admin'; },
+    currentWs: function () { return CRM_WS_NOW; },
     userEmail: function (user) { return user.email || 'admin@demo.test'; },
     tokenSecret: function () { return 'demo-msg-secret'; },
     publicBase: function () { return 'https://app.enesmarealty.com/transactions/'; },
@@ -1362,15 +1598,50 @@ function msgApi(u) {
       if (!to || to.indexOf(',') >= 0 || to.indexOf(';') >= 0) Fail('Each email goes to one person.');
       if (DB.msg.failTo && DB.msg.failTo[to]) Fail(DB.msg.failTo[to], 'UPSTREAM');
       DB.msg.sent = DB.msg.sent || [];
-      DB.msg.sent.push({ to: to, cc: '', bcc: '' });
+      DB.msg.sent.push({ to: to, cc: '', bcc: '', subject: mail.subject || '', imageUrl: mail.imageUrl || '', imageAlt: mail.imageAlt || '', text: mail.text || '' });
       return { id: 'EM' + nid('') };
     }
   });
 }
 ['msgBoot', 'msgClient', 'msgSaveClient', 'msgLog', 'msgSendTwilio', 'msgSendEmail', 'msgSaveTemplate', 'msgDeleteTemplate', 'msgPreview', 'msgSaveCampaign', 'msgApprove', 'msgCampaign', 'msgCampaignAct', 'msgSaveConnector', 'msgTestConnector', 'msgDeleteConnector', 'msgSetPhases', 'msgProcess', 'msgSaveSignature', 'msgStartBlueprint'].forEach(function (name) {
-  A[name] = function (b, u) { crmGate(u); return msgApi(u)[name](b, u); };
+  A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return msgApi(u)[name](b, u); };
 });
 A.msgUnsubscribe = function (b) { return msgApi({ id: '', role: 'agent' }).msgUnsubscribe(b); };
+if (window.TCCampServer) {
+  window.TCCampServer.install({
+    Fail: Fail, nid: nid, now: now, db: function () { return DB; },
+    users: function () { return DB.users; },
+    userById: function (id) { return user(id); },
+    isAdmin: function (u) { return u.role === 'admin'; },
+    workspace: function (b, u) { return crmWsWant(b || {}, u); },
+    currentWs: function () { return CRM_WS_NOW; },
+    getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0] || null; },
+    allClients: function () { return DB.crmClients; },
+    optedOut: function (c) {
+      var st = msgStore();
+      var x = st.extras && st.extras[c.id];
+      return !!(x && (x.emailOptOut || String(x.emailConsent || '').toLowerCase() === 'no'));
+    },
+    badEmail: function (c) {
+      return !!(c && c.emailBad && (!c.emailBadAddress || String(c.emailBadAddress).trim().toLowerCase() === String(c.email || '').trim().toLowerCase()));
+    },
+    sendEmail: function (actor, client, subject, body, imageUrl, imageAlt) {
+      return msgApi(actor).msgSendEmail({ clientId: client.id, subject: subject, body: body, confirmed: true, imageUrl: imageUrl || '', imageAlt: imageAlt || '' }, actor);
+    },
+    sendTest: function (actor, to, subject, body, imageUrl, imageAlt) {
+      var st = msgStore();
+      st.sent = st.sent || [];
+      st.sent.push({ to: to, cc: '', bcc: '', subject: subject, imageUrl: imageUrl || '', imageAlt: imageAlt || '', text: body, test: true });
+      return { id: 'TEST' };
+    },
+    addNote: function (actor, client, text) {
+      DB.crmNotes.push({ id: nid('CN'), clientId: client.id, userId: actor.id, text: text, createdAt: now(), deleted: false });
+    }
+  });
+  ['crmCampaignBoot', 'crmCampaignGet', 'crmCampaignSave', 'crmCampaignDelete', 'crmCampaignPause', 'crmCampaignCopy', 'crmCampaignEnroll', 'crmCampaignMembers', 'crmCampaignTick', 'crmCampaignApprove', 'crmCampaignSendTest'].forEach(function (name) {
+    A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCCampApi[name](b, u); };
+  });
+}
 var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1 };
 window.TC_MOCK = {
   call: function (body) {
@@ -1383,6 +1654,7 @@ window.TC_MOCK = {
             u = user(DB.sessions[body.token]); if (!u || !u.active) Fail('Please sign in again.', 'AUTH');
             if (u.mustChange && ['me', 'changePassword', 'logout'].indexOf(body.action) < 0) Fail('Choose a new password first.', 'MUST_CHANGE');
           }
+          CRM_WS_NOW = 'personal';
           var data = fn(JSON.parse(JSON.stringify(body)), u);
           res({ ok: true, data: JSON.parse(JSON.stringify(data)) });
         } catch (e) { if (!e.tc) console.error(e); res({ ok: false, error: e.message, code: e.code || 'ERR' }); }

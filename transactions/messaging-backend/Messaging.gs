@@ -7,7 +7,7 @@ var MSG_TABLES_ = {
   MsgClients: ['id', 'company', 'smsConsent', 'smsSource', 'smsAt', 'emailConsent', 'emailSource', 'emailAt', 'smsOptOut', 'emailOptOut', 'emailBad', 'emailBadAddress', 'updatedAt'],
   MsgConnectors: ['id', 'userId', 'channel', 'enabled', 'label', 'sender', 'secret', 'config', 'status', 'verifiedAt', 'deleted', 'createdAt', 'updatedAt'],
   MsgTemplates: ['id', 'userId', 'channel', 'name', 'subject', 'body', 'deleted', 'createdAt', 'updatedAt', 'scope', 'lang', 'key', 'category'],
-  MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt', 'sendAt', 'series', 'step'],
+  MsgCampaigns: ['id', 'userId', 'channel', 'provider', 'name', 'subject', 'body', 'fallbacks', 'filter', 'status', 'approvedAt', 'nextAt', 'createdAt', 'updatedAt', 'sendAt', 'series', 'step', 'workspace'],
   MsgRecipients: ['id', 'campaignId', 'clientId', 'address', 'subject', 'body', 'status', 'extId', 'error', 'confirmedAt', 'deliveredAt', 'createdAt', 'updatedAt'],
   MsgLogs: ['id', 'userId', 'clientId', 'campaignId', 'channel', 'method', 'address', 'subject', 'body', 'status', 'extId', 'error', 'createdAt', 'sentAt'],
   MsgSuppression: ['id', 'userId', 'channel', 'address', 'reason', 'deleted', 'createdAt'],
@@ -27,7 +27,10 @@ var MSG_CANON_ = ['ts', 'host', 'port', 'secure', 'username', 'from', 'fromName'
 
 (function msgBootTables_() {
   if (typeof TABLES === 'undefined') return;
-  Object.keys(MSG_TABLES_).forEach(function (name) { if (!TABLES[name]) TABLES[name] = MSG_TABLES_[name]; });
+  Object.keys(MSG_TABLES_).forEach(function (name) {
+    if (!TABLES[name]) TABLES[name] = MSG_TABLES_[name];
+    else MSG_TABLES_[name].forEach(function (c) { if (TABLES[name].indexOf(c) < 0) TABLES[name].push(c); });
+  });
   if (typeof JSON_COLS !== 'undefined') { JSON_COLS.fallbacks = true; JSON_COLS.filter = true; JSON_COLS.config = true; JSON_COLS.steps = true; JSON_COLS.emailSig = true; }
 })();
 
@@ -284,12 +287,17 @@ function msgActivity_(ctx, client, channel, status, subject, body) {
   if (typeof crmAddNoteRow_ === 'function') crmAddNoteRow_(ctx, client, line);
   audit_('msg_sent', '', '', { clientId: client.id, channel: channel, status: status });
 }
+function msgWsOk_(c) {
+  if (typeof crmWsMatch_ !== 'function') return true;
+  return crmWsMatch_(c);
+}
 function msgOwnClients_(ctx) {
-  return all_('CRM_Clients').filter(function (c) { return c.deleted !== '1' && c.ownerId === ctx.user.id; });
+  return all_('CRM_Clients').filter(function (c) { return c.deleted !== '1' && c.ownerId === ctx.user.id && msgWsOk_(c); });
 }
 function msgLoad_(ctx, id) {
   var c = get_('CRM_Clients', String(id || ''));
-  if (!c || c.deleted === '1' || !crmOwns_(ctx, c.ownerId)) fail_('Client not found.', 'NOT_FOUND');
+  if (!c || c.deleted === '1' || !crmOwns_(ctx, c.ownerId) || !msgWsOk_(c)) fail_('Client not found.', 'NOT_FOUND');
+  if (typeof crmWsIsBrokerage_ === 'function' && typeof crmWsOf_ === 'function' && crmWsIsBrokerage_(crmWsOf_(c)) && typeof crmIsAdmin_ === 'function' && !crmIsAdmin_(ctx)) fail_('Brokerage CRM is admin only.', 'FORBIDDEN');
   return c;
 }
 function msgSenderOnly_(ctx, c) {
@@ -316,7 +324,7 @@ MSG_ACTIONS.msgBoot = function (ctx) {
   try { msgSyncCompanyLenders_(false); } catch (e) { console.warn('company lenders: ' + (e && e.message)); }
   var u = ctx.user.id;
   var twc = msgConn_(u, 'twilio');
-  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', badEmails: msgBadEmails_(ctx), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u; }).map(msgSummary_) };
+  return { twilioHook: msgTwilioHook_(twc), phases: msgPhases_(), me: u, office: MSG_OFFICE_, relayConfigured: !!(props_().getProperty('MSG_RELAY_URL') && props_().getProperty('MSG_RELAY_KEY')), providers: msgProviders_(), connectors: { twilio: msgPub_(msgConn_(u, 'twilio')), email: msgPub_(msgConn_(u, 'email')) }, templates: all_('MsgTemplates').filter(function (t) { return t.deleted !== '1' && (t.userId === u || t.scope === 'company'); }).map(msgTplPub_), blueprints: all_('MsgBlueprints').filter(function (p) { return p.deleted !== '1' && (p.scope === 'company' || p.userId === u); }).map(msgBpPub_), canCompany: msgCompanyAdmin_(ctx), agent: msgAgentPub_(u), signature: msgSigPub_(u), relayHtml: props_().getProperty('MSG_RELAY_HTML') === '1', badEmails: msgBadEmails_(ctx), campaigns: all_('MsgCampaigns').filter(function (c) { return c.userId === u && (typeof crmWsMatch_ !== 'function' || crmWsMatch_(c)); }).map(msgSummary_) };
 };
 /* Reply link an agent pastes into Twilio (number → Messaging → A message comes in, POST).
    Base = MSG_TWILIO_HOOK_BASE, else MSG_RELAY_URL + '/twilio/in'. Path id = the agent's connector id. */
@@ -402,11 +410,13 @@ MSG_ACTIONS.msgSendEmail = function (ctx) {
   var cfg = conn.config || {};
   if (!String(d.subject.text).trim()) fail_('Add a subject first.');
   msgCapCheck_(ctx.user.id, cfg);
-  var full = msgWithSig_(ctx.user.id, d.body.text) + msgFooter_(msgUnsubUrl_(ctx, d.address), ctx.user.id);
+  var imageUrl = msgCampaignImage_(ctx.body && ctx.body.imageUrl);
+  var imageAlt = String((ctx.body && ctx.body.imageAlt) || '').slice(0, 160);
+  var full = msgWithSig_(ctx.user.id, d.body.text + (imageUrl ? '\n\n' + imageUrl : '')) + msgFooter_(msgUnsubUrl_(ctx, d.address), ctx.user.id);
   var to = msgSoloEmail_(d.address);
   if (!to) fail_('Add one valid email address first.');
   var res;
-  try { res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: msgHtml_(ctx.user.id, full) }); }
+  try { res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: cfg.fromName || '', subject: d.subject.text, text: full, html: imageUrl ? msgHtmlCampaign_(ctx.user.id, d.body.text, imageUrl, imageAlt, msgUnsubUrl_(ctx, d.address)) : msgHtml_(ctx.user.id, full) }); }
   catch (sendErr) { msgMarkBounce_(d.c.id, to, sendErr && sendErr.message); throw sendErr; }
   var row = msgLogRow_({ userId: ctx.user.id, clientId: d.c.id, channel: 'email', method: 'email_connector', address: d.address, subject: d.subject.text, body: d.body.text, status: 'sent', extId: res.id || '', sentAt: nowIso_() });
   msgActivity_(ctx, d.c, 'email', 'sent', d.subject.text, d.body.text);
@@ -533,7 +543,7 @@ MSG_ACTIONS.msgPreview = function (ctx) {
 };
 function msgCamp_(ctx, id) {
   var c = get_('MsgCampaigns', String(id || ''));
-  if (!c || c.userId !== ctx.user.id) fail_('Campaign not found.', 'NOT_FOUND');
+  if (!c || c.userId !== ctx.user.id || (typeof crmWsMatch_ === 'function' && !crmWsMatch_(c))) fail_('Campaign not found.', 'NOT_FOUND');
   return c;
 }
 MSG_ACTIONS.msgSaveCampaign = function (ctx) {
@@ -545,7 +555,7 @@ MSG_ACTIONS.msgSaveCampaign = function (ctx) {
     all_('MsgRecipients').forEach(function (r) { if (r.campaignId === c.id && r.status === 'pending') update_('MsgRecipients', r, { status: 'canceled' }); });
   }
   var row = { name: crmLine_(b.name || 'Campaign').slice(0, 80) || 'Campaign', channel: b.channel === 'email' ? 'email' : 'sms', provider: b.channel === 'email' ? 'email_connector' : (b.provider === 'twilio_byo' ? 'twilio_byo' : 'native_device'), subject: b.subject || '', body: b.body || '', fallbacks: b.fallbacks || {}, filter: { groupIds: b.groupIds || [], types: b.types || [], statuses: b.statuses || [], tags: b.tags || [], includeIds: b.includeIds || [], excludeIds: b.excludeIds || [], perContact: b.perContact === true }, updatedAt: nowIso_() };
-  if (!c) c = insert_('MsgCampaigns', Object.assign({ id: newId_('MC'), userId: ctx.user.id, status: 'draft', createdAt: nowIso_() }, row));
+  if (!c) c = insert_('MsgCampaigns', Object.assign({ id: newId_('MC'), userId: ctx.user.id, status: 'draft', createdAt: nowIso_(), workspace: typeof crmWsNow_ === 'function' && crmWsNow_() !== 'personal' ? crmWsNow_() : '' }, row));
   else update_('MsgCampaigns', c, row);
   return { campaign: c };
 };
@@ -999,11 +1009,65 @@ function msgSigHtml_(sig) {
   var img = sig.imageUrl ? '<div style="margin-top:8px"><img src="' + msgEsc_(sig.imageUrl) + '" alt="' + msgEsc_(e.name || '') + '" style="display:block;max-width:300px;height:auto;border:0"></div>' : '';
   return '<div style="border-left:3px solid #D5BE87;padding-left:10px;margin:4px 0">' + bits.join('<br>') + img + '</div>';
 }
+function msgCampaignImage_(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (!/^https:\/\/[^\s]+$/i.test(s) || /["'<>]/.test(s)) fail_('Use an https image address.');
+  return s;
+}
+function msgSafeSigHtml_(html) {
+  var s = String(html == null ? '' : html);
+  s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta)[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+  s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta)[^>]*>/gi, '');
+  s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/javascript:/gi, '');
+  return s;
+}
+function msgStoredSigHtml_(userId) {
+  var row = msgSigRow_(userId);
+  if (row && typeof row.emailSig === 'string' && /<[a-z]/i.test(row.emailSig)) return msgSafeSigHtml_(row.emailSig);
+  return '';
+}
+function msgSigBlockHtml_(userId) {
+  return msgStoredSigHtml_(userId) || msgSigHtml_(msgSignature_(userId));
+}
+/* Campaign HTML: escaped body, then the step image, then the signature, then the unsubscribe footer. */
+function msgHtmlCampaign_(userId, bodyText, imageUrl, imageAlt, unsubUrl) {
+  var body = msgEsc_(bodyText).replace(/\n/g, '<br>');
+  var img = imageUrl ? '<img src="' + msgEsc_(imageUrl) + '" alt="' + msgEsc_(imageAlt || '') + '" width="560" style="max-width:560px;width:100%;height:auto;border-radius:8px;display:block;margin:16px 0 6px 0">' : '';
+  var logo = '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:8px 0 6px 0">';
+  var unsub = unsubUrl ? '<a href="' + msgEsc_(unsubUrl) + '" style="font-size:12px;color:#888888;text-decoration:underline">Unsubscribe</a>' : '';
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' + body + img + msgSigBlockHtml_(userId) + '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>' + logo + unsub + '</div>';
+}
+/* One mailbox send used by campaign steps and by Send test. testTo skips the CRM client and does not write a client note. */
+function msgSendCampaignMail_(user, mail) {
+  mail = mail || {};
+  var ctx = { user: user, body: {}, cache: {} };
+  msgReady_(); msgPhase_('email');
+  var conn = msgConn_(user.id, 'email');
+  if (!conn || !msgOn_(conn.enabled)) fail_('Connect your mailbox first.');
+  if (msgBlockedSender_(conn.sender)) fail_('This personal address cannot be used for a business mailbox. Connect your business email instead.');
+  var to = msgSoloEmail_(mail.to);
+  if (!to) fail_('Enter one valid email address.');
+  var subject = String(mail.subject || '').trim();
+  if (!subject) fail_('Add a subject first.');
+  if (mail.test && subject.indexOf('[TEST]') !== 0) subject = '[TEST] ' + subject;
+  var imageUrl = msgCampaignImage_(mail.imageUrl);
+  var imageAlt = String(mail.imageAlt || '').slice(0, 160);
+  var body = String(mail.body || '');
+  if (!body.trim()) fail_('Write a message first.');
+  msgCapCheck_(user.id, conn.config || {});
+  var unsub = msgUnsubUrl_(ctx, to);
+  var full = msgWithSig_(user.id, body + (imageUrl ? '\n\n' + imageUrl : '')) + msgFooter_(unsub, user.id);
+  var html = msgHtmlCampaign_(user.id, body, imageUrl, imageAlt, unsub);
+  var res = msgRelaySend_(conn, msgSecret_(conn), { to: to, from: conn.sender, fromName: (conn.config && conn.config.fromName) || '', subject: subject, text: full, html: html });
+  return { id: res && res.id || '', to: to, subject: subject, html: html, text: full };
+}
 function msgHtml_(userId, text) {
   text = String(text == null ? '' : text);
   var sig = msgSignature_(userId), lines = msgSigLines_(sig), i = lines ? text.lastIndexOf(lines) : -1;
   function br(x) { return msgEsc_(x).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#555">$1</a>'); }
-  var html = i >= 0 ? br(text.slice(0, i)) + msgSigHtml_(sig) + br(text.slice(i + lines.length)) : br(text);
+  var html = i >= 0 ? br(text.slice(0, i)) + msgSigBlockHtml_(userId) + br(text.slice(i + lines.length)) : br(text);
   var brand = '<br>' + msgEsc_(MSG_OFFICE_.name) + '<br>Unsubscribe: <a href="', k = html.lastIndexOf(brand), m = k >= 0 ? /^(https:\/\/[^"<\s]+)" style="color:#555">[^<]*<\/a>$/.exec(html.slice(k + brand.length)) : null;   // footer: logo under the DRE# / signature, then masked Unsubscribe
   if (m) {
     var logo = '<img src="' + MSG_LOGO_URL_ + '" width="160" height="53" alt="' + msgEsc_(MSG_OFFICE_.name) + '" style="display:block;width:160px;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:8px 0 6px 0">';
