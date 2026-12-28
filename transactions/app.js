@@ -1695,6 +1695,32 @@ function addrLines(t) {
 }
 function addrHtml(t, tag, cls) { var a = addrLines(t); return '<' + tag + ' class="' + cls + '" title="' + h(a.join(', ')) + '">' + h(a[0]) + '</' + tag + '>' + (a[1] ? '<div class="addr2" title="' + h(a[1]) + '">' + h(a[1]) + '</div>' : ''); }
 function names(arr) { return (arr || []).map(function (x) { return x.name; }).join(', '); }
+function moneyAgent(n) {
+  n = Math.round(Number(n) * 100) / 100;
+  if (!(n > 0)) return '—';
+  var cents = Math.round(n * 100) % 100 !== 0;
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+}
+/* File owner, the assigned TC, and admins. Team read-only views stay off another agent's payout. */
+function canSeeAgentCommission(t) {
+  if (!S.user || !t) return false;
+  if (t.readOnly && !isAdmin()) return false;
+  if (isAdmin() || isTC()) return true;
+  return !t.agentId || t.agentId === S.user.id;
+}
+/* ENESMA agent share: executed/saved CDA agent line, else the same split math CDA uses (gross from % or $, minus the compliance fee). */
+function agentCommissionAmount(t) {
+  var M = window.TCCda, pack = S.txn && S.txn.cdaPack, agentId = (t && t.agentId) || '', lines, books, i, hit, pri;
+  if (!M || !pack || !agentId) return null;
+  if (pack.executed && pack.executed.lines && pack.executed.lines.length) lines = pack.executed.lines;
+  else lines = M.linesForEdit(pack);
+  books = M.booksLines(lines || []);
+  for (i = 0; i < books.length; i++) if (books[i].agentId === agentId && books[i].amount > 0) hit = books[i];
+  if (hit) return hit.amount;
+  pri = (lines || []).filter(function (l) { return l && l.kind === 'primary'; })[0];
+  if (pri && pri.amount !== '' && pri.amount != null && M.num(pri.amount) > 0 && (!pri.agentId || pri.agentId === agentId)) return M.round2(M.num(pri.amount));
+  return null;
+}
 /* Summary card on every transaction page (Side, Price, parties, agents, escrow, and whatever else that card shows). */
 function txnCardFields(t) {
   var i = t.intake || {};
@@ -1714,6 +1740,7 @@ function txnCardFields(t) {
   if (i.escrowNumber) who.push(['Escrow #', i.escrowNumber]);
   if ((isAdmin() || isTC() || t.readOnly) && t.agentName) who.push([agentRole(t), t.agentName]);
   if (t.tcName) who.push(['TC', t.tcName]);
+  if (canSeeAgentCommission(t)) who.push(['Agent Commission', moneyAgent(agentCommissionAmount(t))]);
   return who;
 }
 /* Details tab, same labels and values as the on-screen card. */
