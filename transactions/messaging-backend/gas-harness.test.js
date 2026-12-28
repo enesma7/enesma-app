@@ -328,8 +328,13 @@ call(adminTok, { action: 'msgSaveClient', clientId: 'CQ', extra: { emailOptOut: 
 var emailBlocked = failCall(adminTok, { action: 'msgLog', clientId: 'CQ', channel: 'email', body: 'Hello', subject: 'Hi', confirmed: true });
 assert.ok(/connected mailbox/i.test(emailBlocked.message), emailBlocked.message);   // email never logs as a phone/mail-app send
 var wide = call(adminTok, { action: 'msgPreview', channel: 'sms', bulk: true, body: 'Hi', groupIds: [] });
-assert.ok(wide.data.excludedCount >= 600);
-assert.ok(wide.data.rows.every(function (r) { return r.id !== 'B0' && r.id !== 'CX'; }));
+assert.ok(wide.data.rows.some(function (r) { return r.id === 'B0'; }), 'Unknown text consent is included in a mass text');
+assert.ok(wide.data.rows.every(function (r) { return r.id !== 'CX'; }));
+call(adminTok, { action: 'msgSaveClient', clientId: 'B0', extra: { smsConsent: 'no' } });
+var refusedSms = call(adminTok, { action: 'msgPreview', channel: 'sms', bulk: true, countsOnly: true, body: 'Hi', includeIds: ['B0'] });
+assert.strictEqual(refusedSms.data.count, 0);
+assert.ok(refusedSms.data.excluded.some(function (x) { return x.id === 'B0' && x.reason === 'No consent'; }));
+call(adminTok, { action: 'msgSaveClient', clientId: 'B0', extra: { smsConsent: 'unknown' } });
 
 
 /* Mailbox test goes to the address typed, else the signed-in user. */
