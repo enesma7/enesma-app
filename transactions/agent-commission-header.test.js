@@ -11,7 +11,7 @@ assert.ok(app.indexOf('function canSeeAgentCommission') >= 0);
 assert.ok(app.indexOf('function agentCommissionAmount') >= 0);
 assert.ok(app.indexOf('t.readOnly && !isAdmin()') >= 0);
 assert.ok(app.indexOf("return '—'") >= 0);
-assert.ok(html.indexOf('app.js?v=96') >= 0);
+assert.ok(html.indexOf('app.js?v=97') >= 0);
 assert.ok(app.indexOf('Our commission') < 0);
 
 var window = {};

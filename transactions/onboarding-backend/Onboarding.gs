@@ -18,7 +18,7 @@
  * All folders are owner-only. Test files (isTest) live under Agent Roster & Profiles / _Test and never touch Users,
  * EB_Agents, AgentProfiles or the public rosters (every publish/disable step is a dry run).
  */
-TC.VERSION = '1.13.22';   // 1.13.22: agent headshot uploads are PNG only (image/png and PNG signature). 1.13.21: public profile links, id/email match, and intake headshot, bio, languages, and title. 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
+TC.VERSION = '1.13.23';   // 1.13.23: Prorate Cap on Start Onboarding. First calendar year can be annual cap x months remaining / 12. Existing agents are unchanged. 1.13.22: agent headshot uploads are PNG only (image/png and PNG signature). 1.13.21: public profile links, id/email match, and intake headshot, bio, languages, and title. 1.13.20: one agent DRE transfer reminder, on day 5 after a welcome sent by this version (blank dreTransferRemind is never mailed). 1.13.19: staff offboard keeps a remaining agent login on top of 1.13.13 (deployment version 58). The one-off 1.13.12 delete allowlist (OB5C4715B146) is removed; otherwise identical to 1.13.11. 1.13.11: Exhibit B marker copy keeps the Other Terms cell height (same page flow as the clean PDF). 1.13.10: obIntakeTokenHook: E-Sign sends the packet after an admin / signed-in Submit
 // 1.13.8:   // official Exhibit B template is cached once; intake stamp does not copy a Doc
 
 var OB = {
@@ -70,7 +70,8 @@ TABLES.AgentFile = ['id', 'userId', 'agentType', 'teamId', 'teamRole', 'status',
   'agentReferral', 'agentSignedAt',
   'onboardRole', 'intakeTokenHash', 'intakeTokenExpires', 'taxClass', 'businessName',
   'linkedExisting', 'rolesBefore', 'loginWasActive', 'dreTransferRemind',
-  'title', 'bio', 'languages', 'photoUrl', 'photoFileId'];   // 1.13.21: intake profile fields, appended. 1.13.20: open, then open 5. Blank = welcome predates the agent reminder. 1.13.17: whether the linked login was active at start. 1.13.15: link metadata, appended  // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
+  'title', 'bio', 'languages', 'photoUrl', 'photoFileId',
+  'capProrate', 'capAnnual', 'capFirstYear', 'capJoinDate'];   // 1.13.23: prorate fields appended. 1.13.21: intake profile fields, appended. 1.13.20: open, then open 5. Blank = welcome predates the agent reminder. 1.13.17: whether the linked login was active at start. 1.13.15: link metadata, appended  // 1.13.10: W-9 tax classification   // 1.13.3: no-login invite token  // 1.12.0: onboardRole  // 1.11.0: appended (existing columns keep their positions)
 NEW_TABLES_170_.AgentFile = true;            // sheet_ creates the tab on first use
 JSON_COLS.socials = true; JSON_COLS.checklist = true;
 
@@ -876,6 +877,7 @@ function obOut_(f, full) {
     agentType: f.agentType || 'individual', teamId: f.teamId || '', teamRole: f.teamRole || '',
     name: obName_(f), displayName: obShortName_(f), firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email,
     planMode: f.planMode || 'standard', splitPct: f.splitPct, capBase: f.capBase, capEffective: f.capEffective,
+    capProrate: f.capProrate === '1', capAnnual: f.capAnnual || f.capBase, capFirstYear: f.capFirstYear || f.capEffective || f.capBase, capJoinDate: f.capJoinDate || f.effectiveDate || '',
     referredById: f.referredById, referredByName: obUserName_(f.referredById), referralTier: f.referralTier, referralActive: f.referralActive === '1',
     agentReferral: f.agentReferral || '', teamName: obTeamName_(f.teamId), dre: f.dre, dreLookupUrl: obDreUrl_(f.dre), licenseVerifiedAt: f.licenseVerifiedAt,
     agentSignedAt: f.agentSignedAt || '', termsLocked: obTermsLocked_(f), brokerNotes: f.brokerNotes || '', intakeSubmittedAt: f.intakeSubmittedAt,
@@ -953,7 +955,7 @@ ACTIONS.obStart = function (ctx) {
     teamId: terms.teamId, referredById: terms.referredById, referralTier: terms.referralTier, effectiveDate: terms.effectiveDate, brokerNotes: terms.brokerNotes,
     licenseVerifiedAt: b.licenseVerified && !staff ? obNow_() : '', socials: {}, checklist: {}, createdAt: obNow_(), createdBy: ctx.user.id, updatedAt: obNow_() });
   if (userId && terms.referredById === userId) fail_('An agent cannot refer themselves.');
-  if (!staff) update_('AgentFile', f, { capEffective: String(Number(f.capBase) || 0) });
+  if (!staff) update_('AgentFile', f, obCapFields_(f, b, ctx));
   obFolders_(f);
   obWriteUserIdentity_(f);
   audit_('ob_started', '', '', { file: f.id, test: test, role: role, dre: f.dre, splitPct: f.splitPct, capBase: f.capBase, teamId: f.teamId, referredById: f.referredById, effectiveDate: f.effectiveDate });
@@ -991,6 +993,30 @@ function obSendTcWelcome_(f) {
   return { sent: !!ok };
 }
 /** Broker terms (Start Onboarding and later edits). required=true on start: DRE#, split, cap and effective date. */
+function obTruthy_(v) { return v === true || v === 1 || v === '1' || v === 'true'; }
+/** Prorate Cap is accepted only from an admin or the owner. Anyone else is ignored. */
+function obProrateWanted_(b, ctx) {
+  if (!ctx || (!obIsAdmin_(ctx) && !obIsOwner_(ctx))) return false;
+  return obTruthy_(b && b.capProrate);
+}
+function obPacificToday_() {
+  return Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd');
+}
+function obProrateAmount_(annual, joinDate) {
+  var cap = Number(annual) || 0, s = String(joinDate || obPacificToday_()).slice(0, 10);
+  var month = Number(s.slice(5, 7));
+  if (!(month >= 1 && month <= 12)) month = Number(obPacificToday_().slice(5, 7));
+  return Math.round(cap * (12 - month + 1) / 12);
+}
+/** capBase stays the annual cap printed on Exhibit B. First-year amount is stored separately. */
+function obCapFields_(f, b, ctx) {
+  var annual = Number(f.capBase) || 0;
+  var join = obDate_(f.effectiveDate) || obPacificToday_();
+  var prorate = b && b.capProrate !== undefined ? obProrateWanted_(b, ctx) : f.capProrate === '1';
+  if (b && b.capProrate !== undefined && !obIsAdmin_(ctx) && !(typeof obIsOwner_ === 'function' && obIsOwner_(ctx))) prorate = f.capProrate === '1';
+  var first = prorate ? obProrateAmount_(annual, join) : annual;
+  return { capAnnual: String(annual), capFirstYear: String(first), capProrate: prorate ? '1' : '', capJoinDate: prorate ? join : '', capEffective: String(first) };
+}
 function obTermsFrom_(b, f, required) {
   var t = {}, has = function (k) { return b[k] !== undefined && b[k] !== null; };
   if (has('dre') || required) { t.dre = obDre_(b.dre); if (required && !t.dre) fail_('Enter the agent’s 8-digit DRE license #.'); }
@@ -1206,7 +1232,7 @@ ACTIONS.obIntakeHeadshot = function (ctx) { return obApplyHeadshot_(obFileByInta
 /* ------------------------------ admin: plan / split / cap / referral ------------------------------ */
 ACTIONS.obSaveAdmin = function (ctx) {
   var b = ctx.body, f = obFile_(b.id), p = { updatedAt: obNow_() };
-  var termKeys = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate'];
+  var termKeys = ['dre', 'splitPct', 'capBase', 'planMode', 'referredById', 'referralTier', 'teamId', 'effectiveDate', 'capProrate'];
   var touching = termKeys.filter(function (k) { return b[k] !== undefined; });
   if (touching.length && obTermsLocked_(f)) fail_(f.agentSignedAt ? 'The agent already signed. Split, cap, referral, team and effective date are locked.' : 'This onboarding is ' + (OB_STATUS[f.status] || f.status) + '; the terms are locked.', 'LOCKED');
   if (b.planMode === 'standard') { b.splitPct = OB.STANDARD.splitPct; if (b.capBase === undefined) b.capBase = OB.STANDARD.capBase; }
@@ -1216,7 +1242,7 @@ ACTIONS.obSaveAdmin = function (ctx) {
   if (p.dre !== undefined && p.dre !== f.dre) p.licenseVerifiedAt = b.licenseVerified ? obNow_() : '';   // a new DRE# needs a fresh lookup
   var before = obPacketTerms_(f);
   update_('AgentFile', f, p);
-  update_('AgentFile', f, { capEffective: String(Number(f.capBase) || 0) });
+  update_('AgentFile', f, obCapFields_(f, b, ctx));
   var changed = obPacketTerms_(f) !== before;
   audit_('ob_admin_saved', '', '', { file: f.id, planMode: f.planMode, splitPct: f.splitPct, capBase: f.capBase, referredById: f.referredById, referralTier: f.referralTier, teamId: f.teamId, effectiveDate: f.effectiveDate, termsChanged: changed });
   return { file: obOut_(f, true), referrals: obReferralSummary_(), termsChanged: changed, regenerate: changed && f.status === 'packet_sent' && !f.agentSignedAt && !!f.packetEnvelopeId };
@@ -1606,7 +1632,10 @@ ACTIONS.obSignedHook = function (ctx) {
   var cap = null;
   if (!obIsTest_(f)) {
     if (f.userId && obIsOwnerUser_(get_('Users', f.userId))) audit_('ob_owner_split_kept', '', '', { file: f.id, userId: f.userId, splitPct: f.splitPct, capBase: f.capBase, note: 'Owner CDA split was not overwritten. The split on this file stays on the agreement only.' });
-    else if (f.userId) saveAgentSplit_(f.userId, String(f.splitPct), String(Number(f.capBase) || 0), '');
+    else if (f.userId) {
+      saveAgentSplit_(f.userId, String(f.splitPct), String(Number(f.capBase) || 0), '');
+      if (typeof capSavePlan_ === 'function') capSavePlan_(f.userId, Number(f.capAnnual || f.capBase) || 0, f.capProrate === '1', f.capJoinDate || f.effectiveDate);
+    }
     if (patch.referralActive) cap = obApplyReferrerCap_(f.referredById);
   }
   audit_('ob_signed', '', '', { file: f.id, envelope: b.envelopeId, referralCredit: !!patch.referralActive, test: obIsTest_(f) });
