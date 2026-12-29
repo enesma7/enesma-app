@@ -82,6 +82,70 @@ assert.strictEqual(sandbox.capForYear_({ capAmount: 10000 }, {}, 2026), 10000);
 assert.strictEqual(sandbox.capForYear_({ capAnnual: 10000, capFirstYear: 833, capProrate: '1', capJoinDate: '2026-12-04' }, {}, 2026), 833);
 assert.strictEqual(sandbox.capForYear_({ capAnnual: 10000, capFirstYear: 833, capProrate: '1', capJoinDate: '2026-12-04' }, {}, 2027), 10000);
 
+/* Not prorated: capAmount wins over a stale capAnnual, and a blank cap falls back to the onboarding cap. */
+assert.strictEqual(sandbox.capForYear_({ capAmount: 8000, capAnnual: 10000, capProrate: '' }, {}, 2026), 8000);
+assert.strictEqual(sandbox.capForYear_({ capAmount: '', capAnnual: 10000, capProrate: '' }, { capBase: 10000 }, 2026), 10000);
+assert.strictEqual(sandbox.capForYear_({ capAmount: '', capAnnual: '', capProrate: '' }, { capBase: 9000 }, 2026), 9000);
+
+/* Posted-cap sync. Forms show the applicable cap. */
+const rows = {};
+sandbox.get_ = function (table, id) { return table === 'EB_Agents' ? rows[id] || null : null; };
+sandbox.all_ = function () { return []; };
+sandbox.update_ = function (table, row, patch) { Object.keys(patch).forEach(function (k) { row[k] = patch[k]; }); return row; };
+sandbox.nowIso_ = function () { return '2026-07-15T00:00:00Z'; };
+sandbox.sheet_ = function () { return { getLastColumn: function () { return 8; }, getRange: function () { return { getValues: function () { return [['id', 'capAmount', 'capAnnual', 'capFirstYear', 'capProrate', 'capJoinDate']]; }, setValue: function () {} }; }, getMaxColumns: function () { return 12; }, insertColumnsAfter: function () {} }; };
+sandbox.capPacificYear_ = function () { return 2026; };
+sandbox.capPacificYmd_ = function () { return '2026-07-15'; };
+
+function seed(id, row) { rows[id] = Object.assign({ id: id }, row); }
+seed('plain', { capAmount: '10000', capAnnual: '10000', capFirstYear: '10000', capProrate: '', capJoinDate: '' });
+const plainBefore = Object.assign({}, rows.plain);
+rows.plain.capAmount = '8000';
+sandbox.capSyncPosted_('plain', '8000', plainBefore);
+assert.strictEqual(sandbox.capForYear_(rows.plain, {}, 2026), 8000, 'a non-prorated cap edit takes effect');
+const plainCleared = Object.assign({}, rows.plain);
+rows.plain.capAmount = '';
+sandbox.capSyncPosted_('plain', '', plainCleared);
+assert.strictEqual(rows.plain.capAmount, '');
+assert.strictEqual(sandbox.capForYear_(rows.plain, { capBase: 10000 }, 2026), 10000, 'clearing a non-prorated cap falls back to the onboarding cap');
+
+seed('july', { capAmount: '5000', capAnnual: '10000', capFirstYear: '5000', capProrate: '1', capJoinDate: '2026-07-15' });
+const julyBefore = Object.assign({}, rows.july);
+sandbox.capSyncPosted_('july', '5000', julyBefore);
+assert.strictEqual(rows.july.capAnnual, '10000', 'posting the displayed prorated cap does not change the annual cap');
+assert.strictEqual(rows.july.capFirstYear, '5000', 'posting the displayed prorated cap does not re-prorate');
+assert.strictEqual(rows.july.capAmount, '5000');
+
+sandbox.capSyncPosted_('july', '12000', Object.assign({}, rows.july));
+assert.strictEqual(rows.july.capAnnual, '12000', 'a prorated cap edit is the new annual cap');
+assert.strictEqual(Number(rows.july.capFirstYear), 6000, 'first year is recalculated from the stored July join date');
+assert.strictEqual(rows.july.capJoinDate, '2026-07-15');
+
+/* setAgentSplit, E-Books save, and user create/save all post capAmount. The same sync covers each. */
+seed('ebooks', { capAmount: '5000', capAnnual: '10000', capFirstYear: '5000', capProrate: '1', capJoinDate: '2026-07-15' });
+sandbox.capSyncPosted_('ebooks', 5000, Object.assign({}, rows.ebooks));
+assert.strictEqual(rows.ebooks.capAnnual, '10000');
+assert.strictEqual(rows.ebooks.capFirstYear, '5000');
+sandbox.capSyncPosted_('ebooks', '9000', Object.assign({}, rows.ebooks));
+assert.strictEqual(rows.ebooks.capAnnual, '9000');
+assert.strictEqual(Number(rows.ebooks.capFirstYear), 4500);
+
+/* Referring-agent save posts the annual base. That must not prorate an already prorated referrer again. */
+seed('referrer', { capAmount: '5000', capAnnual: '10000', capFirstYear: '5000', capProrate: '1', capJoinDate: '2026-07-15' });
+sandbox.capSyncPosted_('referrer', '10000', Object.assign({}, rows.referrer));
+assert.strictEqual(rows.referrer.capAnnual, '10000');
+assert.strictEqual(rows.referrer.capFirstYear, '5000');
+assert.strictEqual(rows.referrer.capAmount, '5000');
+sandbox.capSyncPosted_('referrer', '5000', Object.assign({}, rows.referrer));
+assert.strictEqual(rows.referrer.capAnnual, '10000');
+assert.strictEqual(rows.referrer.capFirstYear, '5000');
+
+const appSrc = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+assert.ok(appSrc.includes("prof.capAmount = qs('#pCap', m).value.trim()"), 'E-Books posts the displayed cap');
+assert.ok(appSrc.includes("capAmount: capRaw"), 'Edit User posts the displayed cap through setAgentSplit');
+assert.ok(gs.includes('saveAgentSplit_ = function'), 'Cap.gs wraps saveAgentSplit_ for user save and referrer updates');
+assert.ok(gs.includes('EB_ACTIONS.ebSaveAgentProfile'), 'Cap.gs wraps the E-Books agent save');
+
 const ob = fs.readFileSync(path.join(__dirname, 'onboarding-backend', 'Onboarding.gs'), 'utf8');
 assert.ok(ob.includes("capProrate"), 'onboarding stores the prorate flag');
 assert.ok(/function obProrateWanted_/.test(ob), 'non-admin prorate flag is ignored');

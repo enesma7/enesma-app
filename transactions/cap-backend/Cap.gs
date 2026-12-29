@@ -42,18 +42,71 @@ function capProrate_(annual, joinDate) {
   if (!(month >= 1 && month <= 12)) return '';
   return Math.round(cap * (12 - month + 1) / 12);
 }
+function capSameMoney_(a, b) {
+  var x = capMoney_(a), y = capMoney_(b);
+  if (x === '' && (y === '' || y === null)) return true;
+  if (x === '' || y === '' || y === null) return false;
+  return Number(x) === Number(y);
+}
 function capPlanOf_(p, file) {
   p = p || {}; file = file || {};
-  var annual = capMoney_(p.capAnnual);
-  if (annual === '') annual = capMoney_(p.capAmount);
-  if (annual === '') annual = capMoney_(file.capBase);
-  var prorate = capTruthy_(p.capProrate) || capTruthy_(file.capProrate);
+  var prorate = capTruthy_(p.capProrate);
   var join = capYmd_(p.capJoinDate) || capYmd_(file.capJoinDate) || capYmd_(file.effectiveDate);
+  var annual;
+  if (!prorate) {
+    /* Not prorated: capAmount is the source of truth, including a later edit or a clear.
+       Blank falls back to the onboarding file cap, same as before these columns existed. */
+    annual = capMoney_(p.capAmount);
+    if (annual === '') annual = capMoney_(file.capBase);
+  } else {
+    annual = capMoney_(p.capAnnual);
+    if (annual === '') annual = capMoney_(file.capAnnual);
+    if (annual === '') annual = capMoney_(file.capBase);
+  }
   var first = capMoney_(p.capFirstYear);
   if (first === '') first = capMoney_(file.capFirstYear);
   if (prorate && first === '' && annual !== '') first = capProrate_(annual, join || capPacificYmd_());
   if (!prorate) first = annual;
   return { capAnnual: annual, capFirstYear: first, capProrate: prorate, capJoinDate: join, capJoinYear: join ? Number(join.slice(0, 4)) : '' };
+}
+/** After any screen writes capAmount, keep the annual / first-year fields in step.
+ *  Prorated: the posted number is the new full annual cap, unless it is the same applicable
+ *  amount the form displayed. Posting 5000 back must leave annual 10000 and first year 5000.
+ *  A referrer save that posts the annual base is also left alone when that base is unchanged. */
+function capSyncPosted_(userId, posted, before) {
+  if (!userId || posted === undefined) return null;
+  before = before || {};
+  var file = capFileForUser_(userId);
+  var prorate = capTruthy_(before.capProrate);
+  var applicable = capForYear_(before, file, capPacificYear_());
+  var annualNow = capMoney_(before.capAnnual);
+  if (prorate && (capSameMoney_(posted, applicable) || (annualNow !== '' && capSameMoney_(posted, annualNow)))) return null;
+  capEnsureAgentCols_();
+  var a = get_('EB_Agents', userId);
+  if (!a) return null;
+  if (!prorate) {
+    var plain = capMoney_(posted);
+    update_('EB_Agents', a, { capAnnual: plain === '' ? '' : String(plain), capFirstYear: plain === '' ? '' : String(plain), updatedAt: nowIso_() });
+    return capPlanOf_(get_('EB_Agents', userId), file);
+  }
+  var join = capYmd_(before.capJoinDate) || capYmd_(file && file.capJoinDate) || capYmd_(file && file.effectiveDate) || capPacificYmd_();
+  if (capMoney_(posted) === '') {
+    update_('EB_Agents', a, { capAmount: '', capAnnual: '', capFirstYear: '', updatedAt: nowIso_() });
+    return capPlanOf_(get_('EB_Agents', userId), file);
+  }
+  var annual = capMoney_(posted);
+  var first = capProrate_(annual, join);
+  var year = capPacificYear_();
+  var shown = Number(String(join).slice(0, 4)) === year ? first : annual;
+  update_('EB_Agents', a, {
+    capAmount: String(shown),
+    capAnnual: String(annual),
+    capFirstYear: String(first),
+    capProrate: '1',
+    capJoinDate: join,
+    updatedAt: nowIso_()
+  });
+  return capPlanOf_(get_('EB_Agents', userId), file);
 }
 function capForYear_(p, file, year) {
   var plan = capPlanOf_(p, file);
@@ -219,23 +272,36 @@ function capSavePlan_(userId, annual, prorate, joinDate) {
       return out;
     };
   }
+  if (typeof saveAgentSplit_ === 'function') {
+    var baseSaveSplit = saveAgentSplit_;
+    saveAgentSplit_ = function (userId, splitPct, capAmount, capNote) {
+      var before = capProfile_(userId);
+      var out = baseSaveSplit(userId, splitPct, capAmount, capNote);
+      if (capAmount !== undefined) capSyncPosted_(userId, capAmount, before);
+      return out;
+    };
+  }
   if (typeof ACTIONS !== 'undefined' && ACTIONS.setAgentSplit) {
     var baseSet = ACTIONS.setAgentSplit;
     ACTIONS.setAgentSplit = function (ctx) {
       var out = baseSet(ctx);
       var uid = String((ctx.body && ctx.body.userId) || '');
-      var p = capProfile_(uid);
-      if (capTruthy_(p.capProrate) && ctx.body && ctx.body.capAmount !== undefined && ctx.body.capAmount !== '') {
-        capSavePlan_(uid, ctx.body.capAmount, true, p.capJoinDate);
-        p = capProfile_(uid);
-        out.capAmount = p.capAmount || '';
-      } else if (ctx.body && ctx.body.capAmount !== undefined) {
-        capEnsureAgentCols_();
-        var a = get_('EB_Agents', uid);
-        if (a && !capTruthy_(a.capProrate)) {
-          var annual = capMoney_(ctx.body.capAmount);
-          update_('EB_Agents', a, { capAnnual: annual === '' ? '' : String(annual), capFirstYear: annual === '' ? '' : String(annual), capProrate: '', updatedAt: nowIso_() });
-        }
+      var cap = capApplicable_(uid, capPacificYear_());
+      if (out && cap !== '') out.capAmount = cap;
+      return out;
+    };
+  }
+  if (typeof EB_ACTIONS !== 'undefined' && EB_ACTIONS.ebSaveAgentProfile) {
+    var baseEbSave = EB_ACTIONS.ebSaveAgentProfile;
+    EB_ACTIONS.ebSaveAgentProfile = function (ctx) {
+      var prof = (ctx.body && ctx.body.profile) || {};
+      var uid = String(prof.userId || '');
+      var before = capProfile_(uid);
+      var out = baseEbSave(ctx);
+      if (prof.capAmount !== undefined) capSyncPosted_(uid, prof.capAmount, before);
+      if (out && out.agent) {
+        var cap = capApplicable_(uid, capPacificYear_());
+        if (cap !== '') out.agent.capAmount = cap;
       }
       return out;
     };
