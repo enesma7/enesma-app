@@ -180,7 +180,9 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       T.verified = h('input', { type: 'checkbox', checked: !!f.licenseVerifiedAt, disabled: locked });
       var showSplit = adminNow();
       T.split = showSplit ? inp(f.splitPct != null && f.splitPct !== '' ? f.splitPct : 80, { type: 'number', min: 1, max: 100, step: '0.5', disabled: locked }) : null;
-      T.cap = showSplit ? inp(f.capBase != null && f.capBase !== '' ? f.capBase : 10000, { type: 'number', min: 0, step: 50, disabled: locked }) : null;
+      T.cap = showSplit ? inp(f.capAnnual != null && f.capAnnual !== '' ? f.capAnnual : (f.capBase != null && f.capBase !== '' ? f.capBase : 10000), { type: 'number', min: 0, step: 50, disabled: locked }) : null;
+      T.prorate = showSplit ? h('input', { type: 'checkbox', checked: !!f.capProrate, disabled: locked }) : null;
+      T.prorateAmt = showSplit ? h('span', { class: 'obcapamt' }) : null;
       T.team = teamSelect(d.teams, d.agents, f.teamId, locked);
       T.eff = inp(f.effectiveDate || today(), { type: 'date', disabled: locked });
       T.ref = h('select', { disabled: locked }, h('option', { value: '' }, 'None'), (d.agents || []).filter(function (a) { return a.id !== f.userId; }).map(function (a) { return h('option', { value: a.id, selected: a.id === f.referredById }, a.name); }));
@@ -192,7 +194,7 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
       T.values = function () {
         var v = { dre: T.dre.value.replace(/[\s-]/g, ''), licenseVerified: T.verified.checked, teamId: T.team.dataset.v || '', effectiveDate: T.eff.value,
           referredById: T.ref.value, referralTier: T.ref.value ? (T.t750.checked ? '750' : T.t1500.checked ? '1500' : '') : '', brokerNotes: T.notes.value };
-        if (showSplit) { v.splitPct = T.split.value; v.capBase = T.cap.value; }
+        if (showSplit) { v.splitPct = T.split.value; v.capBase = T.cap.value; v.capProrate = !!(T.prorate && T.prorate.checked); }
         return v;
       };
       T.check = function (test) {
@@ -208,9 +210,23 @@ var ROLES = [['agent', 'Agent'], ['team_leader', 'Team Leader'], ['tc', 'TC'], [
         h('div', { class: 'obdre-box' }, fld('Agent DRE license #', T.dre),
           h('div', { class: 'obdre-row' }, look, h('label', { class: 'check' }, T.verified, h('span', null, 'Verified')))),
         showSplit ? h('div', { class: 'row2' }, fld('Agent split %', T.split), fld('Annual cap ($)', T.cap)) : null,
+        showSplit ? h('div', { class: 'obcaprow' }, h('label', { class: 'check' }, T.prorate, ' Prorate Cap'), T.prorateAmt) : null,
         h('div', { class: 'row2' }, fld('Team (optional)', T.team), fld('Effective date', T.eff)),
         h('div', { class: 'obref' }, fld('Referred by (optional)', T.ref), tiers),
         fld('Other Terms', T.notes)];
+      if (showSplit) {
+        function showCap() {
+          var annual = Number(T.cap.value);
+          var join = T.eff.value || today();
+          var amt = T.prorate.checked && window.TCCapYear ? window.TCCapYear.prorateCap(annual, join) : annual;
+          T.prorateAmt.textContent = isFinite(amt) && T.cap.value !== '' ? money(amt) : '';
+        }
+        T.cap.addEventListener('input', showCap);
+        T.prorate.addEventListener('change', showCap);
+        T.eff.addEventListener('change', showCap);
+        T.eff.addEventListener('input', showCap);
+        showCap();
+      }
       return T;
     }
     function startModal(d) {

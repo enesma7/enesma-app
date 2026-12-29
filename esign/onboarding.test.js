@@ -4,8 +4,8 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding.gs'), tc = R('transactions/onboarding-backend/Onboarding.gs');
 [js, es, tc].forEach(src => new Function(src));   // all three parse
-assert(/TC\.VERSION = '1\.13\.22'/.test(tc) && /ES\.VERSION = '1\.7\.32'/.test(es), 'versions');
-assert(R('esign/index.html').includes('onboarding.js?v=29') && R('esign/index.html').includes('onboarding.css?v=9'), 'cache bust');
+assert(/TC\.VERSION = '1\.13\.23'/.test(tc) && /ES\.VERSION = '1\.7\.32'/.test(es), 'versions');
+assert(R('esign/index.html').includes('onboarding.js?v=30') && R('esign/index.html').includes('onboarding.css?v=10') && R('esign/index.html').includes('/shared/cap-year.js?v=1'), 'cache bust');
 assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
 assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
@@ -40,7 +40,8 @@ assert(js.includes('https://www2.dre.ca.gov/PublicASP/pplinfo.asp?License_id=') 
 ['Agent DRE license #', 'Agent split %', 'Annual cap ($)', 'Team (optional)', 'Effective date', 'Referred by (optional)', 'Other Terms', 'None / No team', '+ Add a team…'].forEach(t => assert(js.includes(t), 'setup form: ' + t));
 assert(/function adminNow\(\)/.test(js) && /adminNow\(\) \? \['Plan'\]/.test(js) && /adminNow\(\) \? h\('td', \{ 'data-l': 'Plan' \}, planText\(f\)\)/.test(js), 'plan column renders only for an admin');
 assert(/var showSplit = adminNow\(\)/.test(js) && /showSplit \? h\('div', \{ class: 'row2' \}, fld\('Agent split %', T\.split\), fld\('Annual cap \(\$\)', T\.cap\)\)/.test(js), 'split and cap fields render only for an admin');
-assert(/if \(showSplit\) \{ v\.splitPct = T\.split\.value; v\.capBase = T\.cap\.value; \}/.test(js), 'a non-admin save does not send a blank split');
+assert(/showSplit \? h\('div', \{ class: 'obcaprow' \}/.test(js) && js.includes("' Prorate Cap'"), 'Prorate Cap renders only for an admin');
+assert(/if \(showSplit\) \{ v\.splitPct = T\.split\.value; v\.capBase = T\.cap\.value; v\.capProrate = !!\(T\.prorate && T\.prorate\.checked\); \}/.test(js), 'a non-admin save does not send a blank split');
 // Intake: referral only when the broker left it blank; DRE read-only
 assert(/!f\.referredById \? section\('Who referred you\? \(optional\)'/.test(js), 'intake referral question');
 assert(tc.includes("if (v.agentReferral !== undefined && !f.referredById)"), 'referral saved only when blank');
