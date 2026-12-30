@@ -17,6 +17,6 @@ assert.ok(R('esign/connections-backend/GoogleConnect.gs').includes('gmail.send')
 assert.ok(R('esign/onboarding-backend/Onboarding.gs').includes('ACTIONS.ob') || R('esign/onboarding-backend/Onboarding.gs').includes('obList'), 'onboarding backend stays');
 assert.ok(/--gold:linear-gradient\(135deg,#EAD59E 0%,#D5BE87 100%\)/.test(css));
 assert.ok(/--red:linear-gradient\(135deg,#EF0207 0%,#9A0007 100%\)/.test(css));
-assert.ok(html.includes('app.js?v=37') && html.includes('app.css?v=16'));
+assert.ok(html.includes('app.js?v=37') && html.includes('app.css?v=17'));
 assert.ok(app.includes("'Out For Signature'") && app.includes("'Declined / Voided'"));
 console.log('esign/phase2.test.js: all checks passed');

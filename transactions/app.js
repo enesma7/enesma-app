@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=61';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=62';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -832,6 +832,9 @@ function mebYears(d) {
 function mebHasAmount(c) {
   return !!(c && c.amount !== null && c.amount !== undefined && c.amount !== '' && isFinite(Number(c.amount)));
 }
+function mebClosedCount(com) {
+  return (com || []).filter(function (c) { return !!(c && c.txnId); }).length;
+}
 function mebLoadTxns(d) {
   var ids = [];
   ((d && d.commission) || []).forEach(function (c) { if (c.txnId && ids.indexOf(c.txnId) < 0) ids.push(c.txnId); });
@@ -849,6 +852,7 @@ function mebLoadTxns(d) {
   });
 }
 function mebAddrHtml(c) {
+  if (!c || !c.txnId) return '<div class="ebgrp-addr">' + h((c && c.title) || '') + '</div>';
   var t = (MEB.txns && MEB.txns[c.txnId]) || { title: c.title };
   return '<a class="ebgrp-addr" href="#/t/' + h(c.txnId) + '">' + ebPendAddrHtml(t) + '</a>';
 }
@@ -879,12 +883,13 @@ function mebRender() {
   var d = MEB.data, Y = MEB.year;
   var com = d.commission.filter(function (c) { return c.year === Y && mebHasAmount(c); }), ex = d.expenses.filter(function (e) { return String(e.date).slice(0, 4) === Y; });
   var tin = com.reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0), tout = ex.reduce(function (s, e) { return s + e.amount; }, 0);
+  var closed = mebClosedCount(com);
   var byCat = d.categories.map(function (c) { return { label: c, a: ex.filter(function (e) { return e.category === c; }).reduce(function (s, e) { return s + e.amount; }, 0), neg: true }; }).filter(function (r) { return r.a; });
   var basis = { paid: 'Paid by brokerage', split: 'Estimated from your split', pending: 'Not set yet', cda: 'Signed CDA', cda_pending: 'Signed CDA · Waiting for owner approval' };
   var html = '<div class="ebooks"><div class="ebhead"><h1>E-Books</h1>' + ebSwitch('agent') + '</div>' +
     '<div class="ebbar mebbar"><select id="mY" aria-label="Year">' + mebYears(d).map(function (y) { return '<option' + (y === Y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
     '<button class="btn red" id="mAdd">+ Expense</button><button class="ub" id="mYearSum">Year Summary</button><span class="hspace"></span><button class="ub" id="mCsv">Export CSV</button><button class="ub" id="mPrint">Print</button></div>' +
-    '<div class="ebsum"><div><small>Agent Commission</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed Files</small><b>' + com.length + '</b></div></div>' +
+    '<div class="ebsum"><div><small>Agent Commission</small><b>' + ebM(tin) + '</b></div><div><small>Expenses</small><b>' + ebM(tout) + '</b></div><div class="' + (tin - tout < 0 ? 'neg' : '') + '"><small>Net</small><b>' + ebM(tin - tout) + '</b></div><div><small>Closed Files</small><b>' + closed + '</b></div></div>' +
     '<h2 class="ebh2">Commission Earned</h2>' +
     (com.length ? '<div class="eblist">' + com.map(mebComCard).join('') + '</div>' : '<div class="empty">No closed transactions in ' + h(Y) + '.</div>') +
     '<h2 class="ebh2">My Expenses</h2>' +
@@ -896,7 +901,7 @@ function mebRender() {
     wireBooksSwitch();
     qs('#mY').onchange = function () { MEB.year = this.value; mebRender(); };
     qs('#mAdd').onclick = function () { mebModal(null); };
-    qs('#mYearSum').onclick = function () { mebYearSummary(Y, tin, tout, com.length); };
+    qs('#mYearSum').onclick = function () { mebYearSummary(Y, tin, tout, closed); };
     qs('#mCsv').onclick = function () {
       var r = [['My E-Books tax summary', Y], [], ['Section', 'Date', 'Item', 'Category', 'Amount']];
       com.forEach(function (c) { r.push(['Agent Commission', c.closedAt, c.title, basis[c.basis], Number(c.amount).toFixed(2)]); });
@@ -1888,6 +1893,32 @@ function addrLines(t) {
 }
 function addrHtml(t, tag, cls) { var a = addrLines(t); return '<' + tag + ' class="' + cls + '" title="' + h(a.join(', ')) + '">' + h(a[0]) + '</' + tag + '>' + (a[1] ? '<div class="addr2" title="' + h(a[1]) + '">' + h(a[1]) + '</div>' : ''); }
 function names(arr) { return (arr || []).map(function (x) { return x.name; }).join(', '); }
+function moneyAgent(n) {
+  n = Math.round(Number(n) * 100) / 100;
+  if (!(n > 0)) return '—';
+  var cents = Math.round(n * 100) % 100 !== 0;
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+}
+/* File owner, the assigned TC, and admins. Team read-only views stay off another agent's payout. */
+function canSeeAgentCommission(t) {
+  if (!S.user || !t) return false;
+  if (t.readOnly && !isAdmin()) return false;
+  if (isAdmin() || isTC()) return true;
+  return !t.agentId || t.agentId === S.user.id;
+}
+/* ENESMA agent share: executed/saved CDA agent line, else the same split math CDA uses (gross from % or $, minus the compliance fee). */
+function agentCommissionAmount(t) {
+  var M = window.TCCda, pack = S.txn && S.txn.cdaPack, agentId = (t && t.agentId) || '', lines, books, i, hit, pri;
+  if (!M || !pack || !agentId) return null;
+  if (pack.executed && pack.executed.lines && pack.executed.lines.length) lines = pack.executed.lines;
+  else lines = M.linesForEdit(pack);
+  books = M.booksLines(lines || []);
+  for (i = 0; i < books.length; i++) if (books[i].agentId === agentId && books[i].amount > 0) hit = books[i];
+  if (hit) return hit.amount;
+  pri = (lines || []).filter(function (l) { return l && l.kind === 'primary'; })[0];
+  if (pri && pri.amount !== '' && pri.amount != null && M.num(pri.amount) > 0 && (!pri.agentId || pri.agentId === agentId)) return M.round2(M.num(pri.amount));
+  return null;
+}
 /* Summary card on every transaction page (Side, Price, parties, agents, escrow, and whatever else that card shows). */
 function txnCardFields(t) {
   var i = t.intake || {};
@@ -1907,6 +1938,7 @@ function txnCardFields(t) {
   if (i.escrowNumber) who.push(['Escrow #', i.escrowNumber]);
   if ((isAdmin() || isTC() || t.readOnly) && t.agentName) who.push([agentRole(t), t.agentName]);
   if (t.tcName) who.push(['TC', t.tcName]);
+  if (canSeeAgentCommission(t)) who.push(['Agent Commission', moneyAgent(agentCommissionAmount(t))]);
   return who;
 }
 /* Details tab, same labels and values as the on-screen card. */
@@ -2534,6 +2566,27 @@ function modal(html, wide) {
   var close = function () { m.remove(); if (!qs('.modal')) document.body.style.overflow = ''; };
   qs('.close', m).onclick = close; m.addEventListener('click', function (e) { if (e.target === m) close(); });
   m.close = close; return m;
+}
+function fitClientFormModal(m) {
+  var box = qs('.box', m); if (!box) return;
+  function apply() {
+    var vv = window.visualViewport, h = Math.round(vv ? vv.height : window.innerHeight), top = Math.round(vv ? vv.offsetTop : 0);
+    m.style.top = top + 'px'; m.style.left = '0'; m.style.right = '0'; m.style.bottom = 'auto'; m.style.height = h + 'px';
+    if (window.matchMedia('(max-width:760px)').matches) {
+      box.style.height = h + 'px'; box.style.maxHeight = h + 'px'; box.style.minHeight = '0';
+    } else {
+      box.style.maxHeight = Math.max(280, h - 32) + 'px';
+    }
+  }
+  apply();
+  window.addEventListener('resize', apply);
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', apply); window.visualViewport.addEventListener('scroll', apply); }
+  var prev = m.close;
+  m.close = function () {
+    window.removeEventListener('resize', apply);
+    if (window.visualViewport) { window.visualViewport.removeEventListener('resize', apply); window.visualViewport.removeEventListener('scroll', apply); }
+    prev();
+  };
 }
 function afterChange() { if (S.txn && location.hash.indexOf('#/t/') === 0) refresh(); else route(); }
 function promptModal(title, help, btn, fn, single, val) {
@@ -3466,11 +3519,11 @@ function bdayLabel(b) {
 }
 function bdayFields(b) {
   var m = String(b || '').match(/^(?:(\d{4})-)?(\d{2})-(\d{2})$/) || [], cm = m[2] ? parseInt(m[2], 10) : 0, cd = m[3] ? parseInt(m[3], 10) : 0, i, o = '';
-  o += '<div class="f w3"><label for="cfBm">Birthday <small class="cmuted">(Optional, year optional)</small></label><div class="bday"><select id="cfBm" aria-label="Birthday month"><option value="">Month</option>';
+  o += '<div class="f w3"><label for="cfBm">Birthday</label><div class="bday"><select id="cfBm" aria-label="Birthday Month"><option value="">Month</option>';
   for (i = 1; i <= 12; i++) o += '<option value="' + i + '"' + (i === cm ? ' selected' : '') + '>' + BD_MONTHS[i - 1] + '</option>';
-  o += '</select><select id="cfBd" aria-label="Birthday day"><option value="">Day</option>';
+  o += '</select><select id="cfBd" aria-label="Birthday Day"><option value="">Day</option>';
   for (i = 1; i <= 31; i++) o += '<option value="' + i + '"' + (i === cd ? ' selected' : '') + '>' + i + '</option>';
-  o += '</select><input type="text" id="cfBy" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Birthday year" value="' + h(m[1] || '') + '"></div></div>';
+  o += '</select><input type="text" id="cfBy" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Birthday Year" value="' + h(m[1] || '') + '"></div></div>';
   return o;
 }
 function bdayValue(m) {
@@ -3492,24 +3545,42 @@ function clientForm(c, d, linked, curLender) {
   var ownerId = c.ownerId || (d.admin ? (CRM_UI.agentId || S.user.id) : S.user.id);
   var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
   var inp = function (id, l, v, type, extra) { return '<div class="f' + (extra || '') + '"><label for="' + id + '">' + l + '</label><input type="' + (type || 'text') + '" id="' + id + '" value="' + h(v || '') + '"' + (type === 'email' ? ' autocapitalize="none" spellcheck="false"' : '') + '></div>'; };
-  var m = modal('<h2>' + (isNew ? 'Add Client' : 'Edit Client') + '</h2><div id="ce"></div><form id="cf" novalidate><div class="fgrid">' +
-    inp('cfF', 'First name', c.firstName) + inp('cfL', 'Last name', c.lastName) + '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
-    '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' + inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '') +
-    '<div class="f"><label for="cfLang">Primary language</label><select id="cfLang">' + opt('en', 'English', c.language === 'es' ? 'es' : 'en') + opt('es', 'Spanish', c.language === 'es' ? 'es' : 'en') + '</select></div>' +
-    '<div class="f w3"><label id="cfCampL">Campaigns</label><div class="campicks" id="cfCamps"></div><p class="cmuted" id="cfCampHint">Holidays follows the primary language. Open Houses and Nurturing are added by hand. Opting out of email removes every campaign.</p></div>' +
-    '<div class="f w3"><h3 class="csub">Spouse/Partner</h3></div>' + inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) + '<div class="f"><label for="cfSP">Spouse/Partner Phone</label><input type="tel" id="cfSP" inputmode="tel" autocomplete="tel" placeholder="000-000-0000" maxlength="12" value="' + h(c.spousePhone || '') + '"></div>' +
-    '<div class="f w2"><label for="cfSE">Spouse/Partner Email</label><div class="emailine"><input type="email" id="cfSE" autocapitalize="none" spellcheck="false" value="' + h(c.spouseEmail || '') + '"><span class="ebad" id="cfSEbad" hidden aria-label="Bad email address">!</span></div></div>' +
-    '<div class="f"><label for="cfT">Client type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
-    '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
-    '<div class="f"><label for="cfSo">Lead Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + (d.sources || []).map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
-    '<div class="f w3"><label for="cfGq">Groups</label><div class="chips gchips" id="cfG"></div><div class="xpick"><input type="search" id="cfGq" placeholder="Type a group name" autocomplete="off" maxlength="40" aria-autocomplete="list" aria-controls="cfGr"><div class="xres" id="cfGr" role="listbox" hidden></div></div></div>' +
-    '<div class="f w3"><label for="cfTg">Tags (comma separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="VIP, first-time buyer"></div>' +
-    (d.admin && isNew ? '<div class="f w3"><label for="cfO">Agent</label><select id="cfO">' + opt(S.user.id, uName(S.user) + ' (me)', ownerId) + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, ownerId); }).join('') + '</select></div>' : '') +
-    (lendOn(d) ? '<div class="f w3"><label for="cfLq">Lender</label><div class="lpick" id="cfLp"><input type="search" id="cfLq" placeholder="Search this roster…" autocomplete="off" aria-label="Search lenders"><select id="cfLn" aria-label="Lender"></select>' +
-      '<div class="lbtns"><button type="button" class="ub" id="cfLa">+ Add new lender</button><button type="button" class="link" id="cfLx">Clear</button></div></div><div id="cfLnew"></div></div>' : '') +
-    '<div class="f w3"><label for="cfXq">Linked Transactions</label><div class="chips gchips" id="cfX"></div><div class="xpick"><input type="search" id="cfXq" placeholder="Search address or escrow #" autocomplete="off" aria-autocomplete="list" aria-controls="cfXr"><div class="xres" id="cfXr" role="listbox" hidden></div></div></div>' +
-    (isNew ? '<div class="f w3"><label for="cfN">First note</label><textarea id="cfN" maxlength="5000"></textarea></div>' : '') +
-    '</div><div class="actions"><button class="btn" id="cfB">' + (isNew ? 'Add Client' : 'Save') + '</button></div></form>', true);
+  var hasText = function (v) { return !!String(v || '').trim(); };
+  var cfSec = function (id, title, open, body) { return '<details class="cfsec" id="' + id + '"' + (open ? ' open' : '') + '><summary>' + title + '</summary><div class="fgrid">' + body + '</div></details>'; };
+  var openAddr = !isNew && (hasText(c.address) || hasText(c.birthday));
+  var addrTitle = S.crmBday ? 'Address & Birthday' : 'Address';
+  var openSpouse = !isNew && (hasText(c.spouseFirstName) || hasText(c.spouseLastName) || hasText(c.spousePhone) || hasText(c.spouseEmail));
+  var openLead = !isNew && ((c.status && c.status !== 'New Lead') || hasText(c.source) || (c.groups && c.groups.length) || (c.tags && c.tags.length));
+  var openCamp = !isNew && (c.language === 'es' || (c.campaignIds && c.campaignIds.length));
+  var openLinks = !isNew && ((c.txnIds && c.txnIds.length) || !!c.lenderId);
+  var m = modal('<h2>' + (isNew ? 'Add Client' : 'Edit Client') + '</h2><div id="ce"></div><form id="cf" class="cform" novalidate><div class="cfscroll">' +
+    '<section class="cfsec cfsec-req"><h3 class="cfsec-h">Client</h3><div class="fgrid">' +
+    '<div class="f w3"><label for="cfT">Client Type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
+    inp('cfF', 'First Name', c.firstName) + inp('cfL', 'Last Name', c.lastName) +
+    '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
+    '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' +
+    '</div></section>' +
+    cfSec('cfSecAddr', addrTitle, openAddr,
+      inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '')) +
+    cfSec('cfSecSpouse', 'Spouse/Partner', openSpouse,
+      inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) +
+      '<div class="f"><label for="cfSP">Spouse/Partner Phone</label><input type="tel" id="cfSP" inputmode="tel" autocomplete="tel" placeholder="000-000-0000" maxlength="12" value="' + h(c.spousePhone || '') + '"></div>' +
+      '<div class="f w2"><label for="cfSE">Spouse/Partner Email</label><div class="emailine"><input type="email" id="cfSE" autocapitalize="none" spellcheck="false" value="' + h(c.spouseEmail || '') + '"><span class="ebad" id="cfSEbad" hidden aria-label="Bad email address">!</span></div></div>') +
+    cfSec('cfSecLead', 'Lead', openLead,
+      '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
+      '<div class="f"><label for="cfSo">Lead Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + (d.sources || []).map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
+      '<div class="f w3"><label for="cfGq">Groups</label><div class="chips gchips" id="cfG"></div><div class="xpick"><input type="search" id="cfGq" placeholder="Type a group name" autocomplete="off" maxlength="40" aria-autocomplete="list" aria-controls="cfGr"><div class="xres" id="cfGr" role="listbox" hidden></div></div></div>' +
+      '<div class="f w3"><label for="cfTg">Tags (Comma Separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="VIP, first-time buyer"></div>') +
+    cfSec('cfSecCamp', 'Campaigns', openCamp,
+      '<div class="f"><label for="cfLang">Primary Language</label><select id="cfLang">' + opt('en', 'English', c.language === 'es' ? 'es' : 'en') + opt('es', 'Spanish', c.language === 'es' ? 'es' : 'en') + '</select></div>' +
+      '<div class="f w3"><label id="cfCampL">Campaigns</label><div class="campicks" id="cfCamps"></div></div>') +
+    cfSec('cfSecLinks', 'Links', openLinks,
+      (d.admin && isNew ? '<div class="f w3"><label for="cfO">Agent</label><select id="cfO">' + opt(S.user.id, uName(S.user) + ' (me)', ownerId) + (d.agents || []).filter(function (a) { return a.id !== S.user.id; }).map(function (a) { return opt(a.id, a.name, ownerId); }).join('') + '</select></div>' : '') +
+      (lendOn(d) ? '<div class="f w3"><label for="cfLq">Lender</label><div class="lpick" id="cfLp"><input type="search" id="cfLq" placeholder="Search this roster…" autocomplete="off" aria-label="Search Lenders"><select id="cfLn" aria-label="Lender"></select>' +
+        '<div class="lbtns"><button type="button" class="ub" id="cfLa">+ Add New Lender</button><button type="button" class="link" id="cfLx">Clear</button></div></div><div id="cfLnew"></div></div>' : '') +
+      '<div class="f w3"><label for="cfXq">Linked Transactions</label><div class="chips gchips" id="cfX"></div><div class="xpick"><input type="search" id="cfXq" placeholder="Search address or escrow #" autocomplete="off" aria-autocomplete="list" aria-controls="cfXr"><div class="xres" id="cfXr" role="listbox" hidden></div></div></div>') +
+    (isNew ? cfSec('cfSecNote', 'Note', false, '<div class="f w3"><label for="cfN">First Note</label><textarea id="cfN" maxlength="5000"></textarea></div>') : '') +
+    '</div><div class="actions cfact"><button class="btn" id="cfB">' + (isNew ? 'Add Client' : 'Save') + '</button></div></form>', true);
   var sel = { g: (c.groups || []).slice(), x: (c.txnIds || []).slice(), l: c.lenderId || '', camps: (c.campaignIds || []).slice() };
   var LO = lendOn(d);
   // The client's current lender is always pickable, even if this boot's roster view was narrowed to another agent.
@@ -3567,6 +3638,7 @@ function clientForm(c, d, linked, curLender) {
     m._tx = tx;
     qsa('#cfG [data-g]', m).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-g'), i = sel.g.indexOf(id); if (i >= 0) sel.g.splice(i, 1); else sel.g.push(id); drawPicks(); }; });
     drawCamps();
+    if (typeof markCfSecs === 'function') markCfSecs();
   }
   function campsFor(owner) { return (d.emailCampaigns || []).filter(function (x) { return x.ownerId === owner; }); }
   function holidayKey(lang) { return lang === 'es' ? 'holidays_es' : 'holidays_en'; }
@@ -3593,6 +3665,7 @@ function clientForm(c, d, linked, curLender) {
         drawCamps();
       };
     });
+    if (typeof markCfSecs === 'function') markCfSecs();
   }
   function syncHolidayChecks() {
     var lang = qs('#cfLang', m).value === 'es' ? 'es' : 'en';
@@ -3680,13 +3753,57 @@ function clientForm(c, d, linked, curLender) {
     qs('#cfLx', m).onclick = function () { sel.l = ''; qs('#cfLq', m).value = ''; drawLenders(); };
     qs('#cfLa', m).onclick = newLenderForm;
   }
+  function revealEl(el) {
+    if (!el) return;
+    var sec = el.closest('details'); if (sec) sec.open = true;
+    var sc = qs('.cfscroll', m);
+    if (sc) {
+      var er = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      if (er.top < sr.top + 8 || er.bottom > sr.bottom - 8) sc.scrollTop += er.top - sr.top - Math.max(8, (sr.height - er.height) / 2);
+    } else el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    try { el.focus(); } catch (e) { }
+  }
+  function revealCf(sel) { if (sel) revealEl(qs(sel, m)); }
+  function cfFilled(id) { var el = qs(id, m); return !!(el && String(el.value || '').trim()); }
+  function markCfSecs() {
+    var contact = qs('#cfSecAddr', m), spouse = qs('#cfSecSpouse', m), lead = qs('#cfSecLead', m), camp = qs('#cfSecCamp', m), links = qs('#cfSecLinks', m), note = qs('#cfSecNote', m);
+    var lang = qs('#cfLang', m) ? qs('#cfLang', m).value : 'en';
+    var status = qs('#cfS', m) ? qs('#cfS', m).value : '';
+    var bday = S.crmBday && (cfFilled('#cfBm') || cfFilled('#cfBd') || cfFilled('#cfBy'));
+    if (contact) contact.classList.toggle('has', cfFilled('#cfA') || bday);
+    if (spouse) spouse.classList.toggle('has', cfFilled('#cfSF') || cfFilled('#cfSL') || cfFilled('#cfSP') || cfFilled('#cfSE'));
+    if (lead) lead.classList.toggle('has', (status && status !== 'New Lead') || cfFilled('#cfSo') || cfFilled('#cfTg') || sel.g.length > 0);
+    if (camp) {
+      var holidayOnly = isNew && lang !== 'es' && sel.camps.length && sel.camps.every(function (id) {
+        return (d.emailCampaigns || []).some(function (x) { return x.id === id && x.templateKey === 'holidays_en'; });
+      });
+      var holidayEs = isNew && lang === 'es' && sel.camps.length && sel.camps.every(function (id) {
+        return (d.emailCampaigns || []).some(function (x) { return x.id === id && x.templateKey === 'holidays_es'; });
+      });
+      camp.classList.toggle('has', lang === 'es' || (!holidayOnly && !holidayEs && sel.camps.length > 0) || (!isNew && sel.camps.length > 0));
+    }
+    if (links) links.classList.toggle('has', sel.x.length > 0 || !!sel.l || (qs('#cfO', m) && qs('#cfO', m).value !== ownerId));
+    if (note) note.classList.toggle('has', cfFilled('#cfN'));
+  }
+  qs('#cf', m).addEventListener('input', markCfSecs);
+  qs('#cf', m).addEventListener('change', markCfSecs);
   function save(allowDup) {
     var v = function (id) { return qs(id, m) ? qs(id, m).value.trim() : ''; };
     var client = { firstName: v('#cfF'), lastName: v('#cfL'), phone: v('#cfP'), email: v('#cfE'), address: v('#cfA'), spouseFirstName: v('#cfSF'), spouseLastName: v('#cfSL'), spousePhone: v('#cfSP'), spouseEmail: v('#cfSE'), type: v('#cfT'), status: v('#cfS'), source: v('#cfSo'), language: v('#cfLang') || 'en', campaigns: sel.camps.slice(), tags: v('#cfTg'), groups: sel.g, txnIds: sel.x };
     if (LO) client.lenderId = sel.l;   // only sent when lenders are on, so older backends never see it
     var bdv = S.crmBday ? bdayValue(m) : null; if (bdv) client.birthday = bdv.v;
     var err = bdv && bdv.err ? bdv.err : !client.firstName && !client.lastName ? 'Enter a first or last name.' : !client.type ? 'Choose a client type.' : !phoneOk(client.phone) || !phoneOk(client.spousePhone) ? PHONE_ERR : (client.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) || (client.spouseEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.spouseEmail)) ? 'Email address is not valid.' : '';
-    if (err) { qs('#ce', m).innerHTML = '<div class="err">' + h(err) + '</div>'; return; }
+    if (err) {
+      qs('#ce', m).innerHTML = '<div class="err">' + h(err) + '</div>';
+      if (bdv && bdv.err) revealCf(!qs('#cfBm', m).value ? '#cfBm' : !qs('#cfBd', m).value ? '#cfBd' : '#cfBy');
+      else if (!client.firstName && !client.lastName) revealCf('#cfF');
+      else if (!client.type) revealCf('#cfT');
+      else if (!phoneOk(client.phone)) revealCf('#cfP');
+      else if (!phoneOk(client.spousePhone)) revealCf('#cfSP');
+      else if (client.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) revealCf('#cfE');
+      else revealCf('#cfSE');
+      return;
+    }
     if (isNew) client.note = v('#cfN');
     var b = qs('#cfB', m); b.disabled = true;
     var p = { client: client, allowDuplicate: !!allowDup }; if (!isNew) p.id = c.id; if (qs('#cfO', m)) p.ownerId = qs('#cfO', m).value;
@@ -3696,9 +3813,21 @@ function clientForm(c, d, linked, curLender) {
         qs('#ce', m).innerHTML = '<div class="err">' + h(e.message) + (e.code === 'DUPLICATE' ? ' <button type="button" class="link" id="cfDup">Save Anyway</button>' : '') + '</div>';
         var dup = qs('#cfDup', m); if (dup) dup.onclick = function () { save(true); };
         qs('.box', m).scrollTop = 0; m.scrollTop = 0;
+        var msg = String(e.message || '');
+        if (/spouse|partner/i.test(msg) && /phone/i.test(msg)) revealCf('#cfSP');
+        else if (/spouse|partner/i.test(msg) && /email/i.test(msg)) revealCf('#cfSE');
+        else if (/phone/i.test(msg)) revealCf('#cfP');
+        else if (/email/i.test(msg)) revealCf('#cfE');
+        else if (/birthday/i.test(msg)) revealCf('#cfBm');
       });
   }
   qs('#cf', m).onsubmit = function (e) { e.preventDefault(); save(false); };
+  m.addEventListener('focusin', function (e) {
+    var t = e.target; if (!t || !t.closest || !t.closest('.cfscroll')) return;
+    setTimeout(function () { if (document.activeElement === t) revealEl(t); }, 280);
+  });
+  fitClientFormModal(m);
+  markCfSecs();
 }
 
 function exportModal(d) {

@@ -582,7 +582,7 @@ A.changePassword = function (b, u) {
   Object.keys(DB.sessions).forEach(function (t) { if (DB.sessions[t] === u.id) delete DB.sessions[t]; }); // sign out everywhere
   var tok = nid('S') + nid('S'); DB.sessions[tok] = u.id; return { user: pub(u), token: tok };
 };
-A.listUsers = function (b, u) { needAdmin(u); return DB.users.map(function (x) { var p = (EBD.agents && EBD.agents[x.id]) || {}; return { id: x.id, username: x.username, name: x.name, firstName: x.firstName || '', lastName: x.lastName || '', email: x.email, phone: x.phone, role: x.role, owner: !!x.owner, active: x.active, mustChange: x.mustChange, lastLogin: x.lastLogin, locked: x.locked, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount }; }); };
+A.listUsers = function (b, u) { needAdmin(u); return DB.users.map(function (x) { var p = (EBD.agents && EBD.agents[x.id]) || {}; return { id: x.id, username: x.username, name: x.name, firstName: x.firstName || '', lastName: x.lastName || '', email: x.email, phone: x.phone, role: x.role, owner: !!x.owner, active: x.active, mustChange: x.mustChange, lastLogin: x.lastLogin, locked: x.locked, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: capShown(p) }; }); };
 A.createUser = function (b, u) {
   needAdmin(u); var em = String(b.email || b.username || '').trim().toLowerCase();
   var fn = mName(b.firstName, 'First name'), ln = mName(b.lastName, 'Last name');
@@ -919,7 +919,20 @@ function ebGrossM(t) {
 function ebTitle(t) { return [t.address, t.city].filter(Boolean).join(', ') || (t.intake && t.intake.clientName) || t.id; }
 function ebTin(v) { var d = String(v || '').replace(/\D/g, ''); if (d && d.length !== 9) Fail('A TIN (SSN or EIN) has 9 digits.'); return d; }
 function ebFmt(d) { return d ? d.slice(0, 3) + '-' + d.slice(3, 5) + '-' + d.slice(5) : ''; }
-function ebAgentsOut() { return DB.users.map(function (x) { var p = EBD.agents[x.id] || {}; return { id: x.id, name: x.name, email: x.email, phone: x.phone || '', active: !!x.active, owner: !!x.owner, address: p.address || '', tinLast4: p.tin ? p.tin.slice(-4) : '', hasTin: !!p.tin, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount, capNote: p.capNote || '' }; }); }
+function capYearNow() { return window.TCCapYear ? window.TCCapYear.pacificYear() : new Date().getFullYear(); }
+function capShown(p, year) {
+  if (!window.TCCapYear) return p && p.capAmount !== undefined && p.capAmount !== '' ? p.capAmount : '';
+  var cap = window.TCCapYear.capForYear(p || {}, year || capYearNow());
+  return cap === '' ? '' : cap;
+}
+function capDeals() {
+  return (DB.txns || []).map(function (t) {
+    var rec = (DB.cda || {})[t.id], lines = rec && rec.executed && rec.executed.lines || [];
+    var bro = 0; lines.forEach(function (l) { if (l && l.kind === 'brokerage') bro += Number(l.amount) || 0; });
+    return { id: t.id, txnId: t.id, agentId: t.agentId, status: t.status, closedAt: t.closedAt, type: t.type, brokerage: bro };
+  });
+}
+function ebAgentsOut() { return DB.users.map(function (x) { var p = EBD.agents[x.id] || {}; return { id: x.id, name: x.name, email: x.email, phone: x.phone || '', active: !!x.active, owner: !!x.owner, address: p.address || '', tinLast4: p.tin ? p.tin.slice(-4) : '', hasTin: !!p.tin, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: capShown(p), capNote: p.capNote || '', capAnnual: p.capAnnual || '', capFirstYear: p.capFirstYear || '', capProrate: p.capProrate || '', capJoinDate: p.capJoinDate || '' }; }); }
 function ebVOut(v) { return { id: v.id, name: v.name, email: v.email, phone: v.phone, address: v.address, tinLast4: v.tin ? v.tin.slice(-4) : '', hasTin: !!v.tin, is1099: v.is1099, archived: v.archived }; }
 A.ebLoad = function (b, u) {
   ebGate(u); cdaBackfillAdmin(); cdaBackfillApprovedIncome(); var keys = {}; ebLive().forEach(function (e) { if (e.importKey) keys[e.importKey] = 1; });
@@ -1011,8 +1024,16 @@ function saveSplit(id, p) {
   var cap = p.capAmount === '' || p.capAmount == null ? '' : ebNum(p.capAmount);
   if (cap !== '' && (isNaN(cap) || cap < 0)) Fail('Cap is a dollar amount, or leave it blank.');
   var a = EBD.agents[x.id] = EBD.agents[x.id] || { tin: '' };
-  a.splitPct = sp; a.capAmount = cap; a.capNote = String(p.capNote || '').slice(0, 240);
-  return { id: x.id, splitPct: sp, capAmount: cap, capNote: a.capNote };
+  a.splitPct = sp; a.capNote = String(p.capNote || '').slice(0, 240);
+  if (a.capProrate === '1' && cap !== '' && window.TCCapYear) {
+    a.capAnnual = cap;
+    a.capFirstYear = window.TCCapYear.prorateCap(cap, a.capJoinDate);
+    a.capAmount = window.TCCapYear.capForYear(a, window.TCCapYear.pacificYear());
+  } else {
+    a.capAmount = cap;
+    if (cap !== '') { a.capAnnual = cap; a.capFirstYear = cap; }
+  }
+  return { id: x.id, splitPct: sp, capAmount: capShown(a), capNote: a.capNote };
 }
 A.setAgentSplit = function (b, u) { needAdmin(u); return saveSplit(b.userId, b); };
 A.ebImport = function (b, u) {
@@ -1068,7 +1089,7 @@ function cdaAgentBrief() {
 function cdaAgentDetails(id) {
   var x = user(id); if (!x || !x.active) return null;
   var p = EBD.agents[x.id] || {}, addr = p.address || '';
-  return { id: x.id, name: x.name, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: p.capAmount === undefined || p.capAmount === '' ? '' : p.capAmount, address: addr, mailTo: addr, w9Address: addr };
+  return { id: x.id, name: x.name, splitPct: p.splitPct === undefined || p.splitPct === '' ? '' : p.splitPct, capAmount: capShown(p), address: addr, mailTo: addr, w9Address: addr };
 }
 function cdaPayeeIds(t, rec) {
   var ids = {};
@@ -1104,7 +1125,10 @@ function cdaPack(t, u) {
     agents: cdaAgentBrief(), agentDetails: details, fileAgent: fileAgent, escrowCheck: rec.escrowCheck || null, lineKinds: M.KINDS, eBooksKinds: M.EBOOKS_KINDS,
     splitMissing: missing, splitSource: missing ? 'missing' : (ag && ag.splitSource === 'override' ? 'override' : (sug.source || 'profile')),
     agentSplitPct: missing ? null : sug.split,
-    capAmount: ov && ov.capAmount !== undefined && ov.capAmount !== null && ov.capAmount !== '' ? ov.capAmount : (ag && ag.capAmount !== undefined && ag.capAmount !== null ? ag.capAmount : ''),
+    capAmount: ov && ov.capAmount !== undefined && ov.capAmount !== null && ov.capAmount !== '' ? ov.capAmount : capShown(EBD.agents[t.agentId] || ag || {}, window.TCCapYear ? window.TCCapYear.txnYear(t) : ''),
+    capYear: window.TCCapYear ? window.TCCapYear.txnYear(t) : '',
+    capPaid: window.TCCapYear ? window.TCCapYear.capProgress(EBD.agents[t.agentId] || {}, window.TCCapYear.txnYear(t), capDeals().filter(function (d) { return d.agentId === t.agentId; }), t.id).paid : '',
+    capReached: window.TCCapYear ? window.TCCapYear.capProgress(EBD.agents[t.agentId] || {}, window.TCCapYear.txnYear(t), capDeals().filter(function (d) { return d.agentId === t.agentId; }), t.id).reached : false,
     overrides: ov, canOverride: !!(u && u.role === 'admin')
   };
 }

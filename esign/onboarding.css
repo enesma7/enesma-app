@@ -78,6 +78,9 @@ main#app.obwelcome-wrap{max-width:none!important;width:100%!important;margin:0!i
 .urec-search input[type=search]{min-width:0;max-width:none;width:100%}
 
 .obdre-box .f{margin:0 0 4px}.obdre-row{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:2px 0 4px}
+.obcaprow{display:flex;align-items:center;gap:12px;flex-wrap:nowrap;margin:0 0 10px}
+.obcaprow .check{border:1px solid #EAD59E;border-radius:8px;padding:8px 12px;font-weight:600;background:#fffbf1;flex:1;min-width:0}
+.obcapamt{font-weight:700;color:#000007;font-variant-numeric:tabular-nums;white-space:nowrap}
 .arec{padding:12px 0;border-top:1px solid rgba(0,0,7,.08)}.arec:first-child{border-top:0;padding-top:0}
 
 .obt .obt-act{white-space:nowrap;text-align:right}
