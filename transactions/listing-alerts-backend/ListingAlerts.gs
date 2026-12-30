@@ -529,6 +529,20 @@ function laUnsub_(ctx) {
   return { ok: true };
 }
 
+function laChannelAllowed_(client, channel) {
+  if (!client) return false;
+  if (typeof msgExtra_ !== 'function') return true;
+  var x = msgExtra_(client.id) || {};
+  var on = typeof msgOn_ === 'function' ? msgOn_ : function (v) { return v === true || v === '1' || v === 1; };
+  if (channel === 'email') {
+    if (on(x.emailOptOut)) return false;
+    if (String(x.emailConsent || '') === 'no') return false;
+    return !!String(client.email || '').trim();
+  }
+  if (on(x.smsOptOut)) return false;
+  if (String(x.smsConsent || '') !== 'yes') return false;
+  return !!String(client.phone || '').trim();
+}
 function laSendOne_(row, now) {
   var L = laLogic_();
   var client = laClient_(row.clientId);
@@ -553,6 +567,9 @@ function laSendOne_(row, now) {
   if (!fresh.length) {
     update_('CRM_Listing_Alerts', row, { lastSentMlsIds: nextIds, lastSentListings: nextListings, updatedAt: laNow_() });
     return { skipped: true, reason: 'nonew' };
+  }
+  if (!(laOn_(row.emailOn) && laChannelAllowed_(client, 'email')) && !(laOn_(row.smsOn) && laChannelAllowed_(client, 'sms'))) {
+    return { skipped: true, reason: 'consent' };
   }
   var agent = laAgent_(owner);
   laEnsureUnsubToken_(row);
@@ -581,7 +598,7 @@ function laSendOne_(row, now) {
   L.assertNoLeak(html); L.assertNoLeak(sms);
   var ctx = { user: owner, body: {} };
   var sentEmail = false, sentSms = false;
-  if (laOn_(row.emailOn)) {
+  if (laOn_(row.emailOn) && laChannelAllowed_(client, 'email')) {
     var em = typeof msgConn_ === 'function' ? msgConn_(owner.id, 'email') : null;
     if (!em || !msgOn_(em.enabled)) fail_('Connect Your Email Connector First.');
     var secret = typeof msgSecret_ === 'function' ? msgSecret_(em) : '';
@@ -589,7 +606,7 @@ function laSendOne_(row, now) {
     insert_('CRM_Listing_Alert_Sends', { id: emailSendId, alertId: row.id, ownerId: row.ownerId, clientId: client.id, buyerName: buyerName, channel: 'email', sentAt: laNow_(), listingIds: listingIds, listingCount: listingIds.length, status: 'sent', openedAt: '', openCount: '', clickedAt: '', clickCount: '', twilioStatus: '', extId: '' });
     sentEmail = true;
   }
-  if (laOn_(row.smsOn)) {
+  if (laOn_(row.smsOn) && laChannelAllowed_(client, 'sms')) {
     var tw = typeof msgConn_ === 'function' ? msgConn_(owner.id, 'twilio') : null;
     if (!tw || !msgOn_(tw.enabled)) fail_('Connect Twilio First.');
     var tok = typeof msgSecret_ === 'function' ? msgSecret_(tw) : '';
@@ -676,6 +693,17 @@ function laInstall_() {
     CRM_ACTIONS.getListingFavorites = function (ctx) { return laGetFavorites_(ctx); };
     CRM_ACTIONS.markListingFavoritesRead = function (ctx) { return laMarkFavoritesRead_(ctx); };
     CRM_ACTIONS.removeListingFavorite = function (ctx) { return laRemoveFavorite_(ctx); };
+    if (typeof PUBLIC_ACTIONS !== 'undefined') {
+      PUBLIC_ACTIONS.listingAlertUnsubscribe = true;
+      PUBLIC_ACTIONS.recordListingFavorite = true;
+      PUBLIC_ACTIONS.removeListingFavorite = true;
+      PUBLIC_ACTIONS.trackListingAlertOpen = true;
+      PUBLIC_ACTIONS.trackListingAlertClick = true;
+      PUBLIC_ACTIONS.listingAlertTwilioStatus = true;
+      PUBLIC_ACTIONS.captureWebsiteLead = true;
+      PUBLIC_ACTIONS.captureSoldLead = true;
+      PUBLIC_ACTIONS.captureOpenHouseLead = true;
+    }
     if (typeof ACTIONS !== 'undefined') {
       ACTIONS.trackListingAlertOpen = function (ctx) { return laTrackOpen_(ctx); };
       ACTIONS.trackListingAlertClick = function (ctx) { return laTrackClick_(ctx); };
@@ -711,6 +739,43 @@ function laInstall_() {
   }
 }
 
+function laSafeDest_(url) {
+  var dest = String(url || '');
+  if (dest.indexOf('https://www.enesmarealty.com/') === 0) return dest;
+  return 'https://www.enesmarealty.com/';
+}
+function laGif_() {
+  var html = typeof HtmlService !== 'undefined' ? HtmlService.createHtmlOutput('<img alt="" width="1" height="1" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">') : null;
+  return html || ContentService.createTextOutput('').setMimeType(ContentService.MimeType.TEXT);
+}
 (function laBoot_() {
   try { if (typeof CRM_ACTIONS !== 'undefined') laInstall_(); } catch (e) { }
+  if (typeof doGet === 'function' && !doGet._listingAlerts) {
+    var baseGet = doGet;
+    doGet = function (e) {
+      var p = (e && e.parameter) || {};
+      var action = String(p.action || '');
+      var pub = { listingAlertUnsubscribe: 1, trackListingAlertOpen: 1, trackListingAlertClick: 1, listingAlertTwilioStatus: 1, recordListingFavorite: 1, removeListingFavorite: 1 };
+      if (!pub[action]) return baseGet(e);
+      try {
+        laInstall_();
+        var ctx = { body: p, user: null };
+        if (action === 'trackListingAlertOpen') { laTrackOpen_(ctx); return laGif_(); }
+        if (action === 'trackListingAlertClick') {
+          laTrackClick_(ctx);
+          var dest = laSafeDest_(p.url);
+          return HtmlService.createHtmlOutput('<meta http-equiv="refresh" content="0;url=' + dest.replace(/"/g, '') + '"><a href="' + dest.replace(/"/g, '') + '">Continue</a>');
+        }
+        if (action === 'listingAlertUnsubscribe') {
+          laUnsub_(ctx);
+          return HtmlService.createHtmlOutput('<p>You Are Unsubscribed From This Listing Alert.</p>');
+        }
+        var fn = action === 'listingAlertTwilioStatus' ? laTwilioStatus_ : action === 'recordListingFavorite' ? laRecordFavorite_ : laRemoveFavorite_;
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, data: fn(ctx) })).setMimeType(ContentService.MimeType.JSON);
+      } catch (err) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err && err.message || 'This link is not valid.') })).setMimeType(ContentService.MimeType.JSON);
+      }
+    };
+    doGet._listingAlerts = 1;
+  }
 })();

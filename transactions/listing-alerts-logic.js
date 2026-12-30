@@ -443,6 +443,11 @@
     return (n === 1 ? '1 New Home' : n + ' New Homes') + ' In ' + area;
   }
 
+  var EMAIL_ASSET = 'https://app.enesmarealty.com/transactions/assets/email/';
+  function emailButton(href, file, alt, width, height) {
+    return '<a href="' + esc(href) + '" style="text-decoration:none"><img src="' + EMAIL_ASSET + file + '" alt="' + esc(alt) + '" width="' + width + '" height="' + height + '" style="display:inline-block;border:0;outline:none;text-decoration:none"></a>';
+  }
+
   function emailHtml(opts) {
     opts = opts || {};
     var agent = opts.agent || {};
@@ -481,12 +486,12 @@
         (facts ? '<div style="margin-top:8px;font-size:14px;color:#000007">' + esc(facts) + '</div>' : '') +
         '<div style="margin-top:8px">' + badgeHtml + '</div>' +
         (attr ? '<div style="margin-top:8px;font-size:13px;font-weight:400;color:#000007">' + esc(attr) + '</div>' : '') +
-        '<div style="margin-top:14px"><a href="' + esc(href) + '" style="display:inline-block;padding:10px 18px;border-radius:8px;background:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);color:#FBFBFB;text-decoration:none;font-weight:700">View Property</a> <a href="' + esc(heart) + '" style="display:inline-block;margin-left:8px;padding:8px 16px;border-radius:8px;border:2px solid #EF0207;color:#9A0007;text-decoration:none;font-weight:700;background:#FBFBFB">&#9829; Heart</a></div>' +
+        '<div style="margin-top:14px">' + emailButton(href, 'view-property.png', 'View Property', 148, 40) + ' ' + emailButton(heart, 'heart.png', 'Heart', 101, 40) + '</div>' +
         '</td></tr></table></td></tr>';
     }).join('');
     var btns = '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr>' +
-      '<td style="padding:0 6px 0 0"><a href="' + esc(list) + '" style="display:inline-block;padding:12px 16px;border-radius:8px;background:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);color:#FBFBFB;text-decoration:none;font-weight:700">View All Matches (List View)</a></td>' +
-      '<td style="padding:0 0 0 6px"><a href="' + esc(map) + '" style="display:inline-block;padding:12px 16px;border-radius:8px;background:#000007;color:#FBFBFB;text-decoration:none;font-weight:700;border:2px solid #D5BE87">View on Map</a></td>' +
+      '<td style="padding:0 6px 0 0">' + emailButton(list, 'view-list.png', 'View All Matches (List View)', 255, 44) + '</td>' +
+      '<td style="padding:0 0 0 6px">' + emailButton(map, 'view-map.png', 'View on Map', 138, 44) + '</td>' +
       '</tr></table>';
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(emailSubject(opts)) + '</title></head>' +
       '<body style="margin:0;padding:0;background:#FBFBFB;color:#000007;font-family:Helvetica,Arial,sans-serif">' +

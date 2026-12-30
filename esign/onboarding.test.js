@@ -6,7 +6,7 @@ const js = R('esign/onboarding.js'), es = R('esign/onboarding-backend/Onboarding
 [js, es, tc].forEach(src => new Function(src));   // all three parse
 assert(/TC\.VERSION = '1\.13\.23'/.test(tc) && /ES\.VERSION = '1\.7\.32'/.test(es), 'versions');
 assert(R('esign/index.html').includes('onboarding.js?v=30') && R('esign/index.html').includes('onboarding.css?v=11') && R('esign/index.html').includes('/shared/cap-year.js?v=1'), 'cache bust');
-assert(R('esign/index.html').includes('agent-records.js?v=5'), 'user records cache bust');
+assert(R('esign/index.html').includes('agent-records.js?v=6'), 'user records cache bust');
 assert(R('esign/index.html').includes('roles.js?v=2'), 'role helper cache bust');
 const rec = R('esign/agent-records.js');
 new Function(rec);
@@ -15,7 +15,7 @@ assert(rec.includes("['agent', 'Agent'], ['team', 'Team'], ['tc', 'TC'], ['admin
 assert(rec.includes('shownName(a).localeCompare(shownName(b)'), 'alphabetical within the selected role');
 assert(rec.includes("'aria-expanded': 'false'") && rec.includes('arec-chev'), 'rows start collapsed');
 assert(rec.includes("(shownName(g) + ' ' + (g.email || '')).toLowerCase()"), 'search matches name and email inside the role');
-assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=37'), 'sign open cache bust');
+assert(R('esign/index.html').includes('config.js?v=4') && R('esign/index.html').includes('app.js?v=38'), 'sign open cache bust');
 // Start & Send Invite: a sent invite or packet returns to the E-Sign home. An unsent packet still opens the record.
 assert(/function done\(msg\) \{ A\.closeModal\(\); toast\(msg\); A\.go\('#\/'\); \}/.test(js), 'successful start returns home');
 assert(js.includes("toast('Started. The packet is not sent yet: ' + e.message); A.go('#/onboarding/' + r.file.id)"), 'unsent packet stays on the record');

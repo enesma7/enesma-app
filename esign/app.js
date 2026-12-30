@@ -211,6 +211,8 @@
     e.stopPropagation(); var old = document.querySelector('.menu'); if (old) return old.remove();
     var m = h('div', { class: 'menu' }, h('div', { class: 'me' }, h('b', null, S.user.name), S.user.email, h('div', null, h('span', { class: 'pill' + (isAdmin() ? ' dark' : '') }, isAdmin() ? 'Admin' : 'Agent'))),
       h('button', { type: 'button', onclick: function () { m.remove(); go('#/profile'); } }, 'Profile & Email Connector' + (S.gmail && !S.gmail.connected ? ' · Not Connected' : '')),
+      isAdmin() ? h('button', { type: 'button', onclick: function () { m.remove(); go('#/onboarding'); } }, 'Onboarding') : null,
+      isAdmin() ? h('button', { type: 'button', onclick: function () { m.remove(); go('#/records'); } }, 'User Records') : null,
       h('button', { type: 'button', onclick: function () { m.remove(); api('logout').catch(function () { }); setSession(null); go('#/login'); } }, 'Sign Out'));
     document.body.appendChild(m); setTimeout(function () { document.addEventListener('click', function z(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', z); } }); });
   });
@@ -240,7 +242,7 @@
       if (!S.token && intakePdfWaiting()) S.afterLogin = '#/new';
       S.section = ''; S.route = 'login'; chrome(); if (S.token && r.name === 'login') return go('#/'); return ROUTES.login(r);
     }
-    if (r.name === 'onboarding' || r.name === 'records') { S.section = 'envelopes'; chrome(); return go('#/'); }
+    if ((r.name === 'onboarding' || r.name === 'records') && !isAdmin()) { S.section = 'envelopes'; chrome(); return go('#/'); }
     if (S.gmail === null && (r.name === 'new' || r.name === 'connect' || r.name === 'profile')) { loading(); return refreshMe().then(render, function (er) { fatal(er, render); }); }
     if (r.name === 'new' && S.gmail && !S.gmail.connected) { S.section = 'envelopes'; S.afterConnect = location.hash; chrome(); return ROUTES.connect({ q: { blocked: '1' } }); }
     var fn = ROUTES[r.name || 'envelopes'] || ROUTES.envelopes;
@@ -802,8 +804,8 @@
   };
 
   /* ---------- onboarding: see onboarding.js (window.ES_ONB) ---------- */
-  ROUTES.onboarding = function () { go('#/'); };
-  ROUTES.records = function () { go('#/'); };
+  ROUTES.onboarding = function () { if (!isAdmin()) go('#/'); };
+  ROUTES.records = function () { if (!isAdmin()) go('#/'); };
 
   /* ---------- documents ---------- */
   ROUTES.documents = function () {

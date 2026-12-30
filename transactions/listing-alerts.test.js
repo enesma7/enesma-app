@@ -19,7 +19,7 @@ var gs = fs.readFileSync(__dirname + '/listing-alerts-backend/ListingAlerts.gs',
 assert.ok(html.indexOf('listing-alerts.js?v=14') >= 0);
 assert.ok(ui.indexOf('data-unfav') >= 0 && ui.indexOf('Remove') >= 0);
 assert.ok(gs.indexOf('removeListingFavorite') >= 0);
-assert.ok(html.indexOf('listing-alerts-logic.js?v=6') >= 0);
+assert.ok(html.indexOf('listing-alerts-logic.js?v=7') >= 0);
 assert.ok(html.indexOf('listing-alerts-server.js?v=6') >= 0);
 assert.ok(html.indexOf('listing-alerts.css?v=15') >= 0);
 var laCss = fs.readFileSync(__dirname + '/listing-alerts.css', 'utf8');
@@ -81,12 +81,14 @@ assert.ok(L.lockedOk(L.mapUrl(filters, agent)));
 
 var email = L.emailHtml({ buyerFirstName: 'Jordan', listings: [listing, listing, listing], count: 3, filters: filters, agent: agent, unsubscribeUrl: 'https://example.test/unsub' });
 assert.ok(email.indexOf('#000007') >= 0 && email.indexOf('#FBFBFB') >= 0);
-assert.ok(email.indexOf('#EAD59E') >= 0 && email.indexOf('#EF0207') >= 0);
+assert.ok(email.indexOf('#EAD59E') >= 0 && email.indexOf('assets/email/view-property.png') >= 0);
 assert.ok(email.indexOf('Listed by Maclons Capital Realty') >= 0);
 assert.ok(email.indexOf('Courtesy of') < 0);
 assert.ok(email.indexOf('02452262') < 0);
-assert.ok(email.indexOf('View Property') >= 0);
-assert.ok(email.indexOf('Heart') >= 0);
+assert.ok(email.indexOf('assets/email/view-property.png') >= 0 && email.indexOf('alt="View Property"') >= 0);
+assert.ok(email.indexOf('assets/email/heart.png') >= 0 && email.indexOf('alt="Heart"') >= 0);
+assert.ok(email.indexOf('assets/email/view-list.png') >= 0 && email.indexOf('assets/email/view-map.png') >= 0);
+assert.ok(email.indexOf('font-weight:400') >= 0 && email.indexOf('Listed by Maclons Capital Realty') >= 0);
 assert.ok(L.favoriteUrl(listing, agent, 'LA1', 'C1', 'tok-1').indexOf('favorite=1&alert=LA1&buyer=C1&token=tok-1') >= 0);
 assert.ok(L.tokenOk('tok-1', 'tok-1'));
 assert.ok(!L.tokenOk('tok-1', 'tok-2'));
