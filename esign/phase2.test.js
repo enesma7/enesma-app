@@ -1,0 +1,23 @@
+/* Platform v2 Phase 2: E Sign is document signing only, with the unified Email Connector. */
+'use strict';
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const R = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const html = R('esign/index.html'), app = R('esign/app.js'), css = R('esign/app.css');
+assert.ok(!html.includes('data-r="onboarding"'), 'Onboarding tab removed from E Sign nav');
+assert.ok(!html.includes('>Onboarding</a>'), 'Onboarding label removed from E Sign nav');
+assert.ok(html.includes('>Envelopes</a>') && html.includes('>Templates</a>') && html.includes('>Documents</a>'));
+assert.ok(app.includes("if ((r.name === 'onboarding' || r.name === 'records') && !isAdmin())"), 'non-admins leave onboarding routes');
+assert.ok(app.includes("go('#/onboarding')") && app.includes("go('#/records')"), 'admins can open Onboarding and User Records');
+assert.ok(app.includes("h('h1', null, 'Email Connector')"), 'Email Connector heading');
+assert.ok(app.includes('https://agent.enesmarealty.com/?open=connections'), 'direct Connections link');
+assert.ok(!app.includes('Your Google Email'), 'Google-only prompt removed');
+assert.ok(!app.includes('Connect Your Email to Send'), 'Google-only send prompt removed');
+assert.ok(app.includes("gmail || { connected: true, legacy: true }"), 'legacy Google sessions stay connected');
+assert.ok(R('esign/connections-backend/EmailConnect.gs').includes('source: \'mailbox\''), 'mailbox fallback');
+assert.ok(R('esign/connections-backend/GoogleConnect.gs').includes('gmail.send'), 'Google OAuth path kept');
+assert.ok(R('esign/onboarding-backend/Onboarding.gs').includes('ACTIONS.ob') || R('esign/onboarding-backend/Onboarding.gs').includes('obList'), 'onboarding backend stays');
+assert.ok(/--gold:linear-gradient\(135deg,#EAD59E 0%,#D5BE87 100%\)/.test(css));
+assert.ok(/--red:linear-gradient\(135deg,#EF0207 0%,#9A0007 100%\)/.test(css));
+assert.ok(html.includes('app.js?v=38') && html.includes('app.css?v=17'));
+assert.ok(app.includes("'Out For Signature'") && app.includes("'Declined / Voided'"));
+console.log('esign/phase2.test.js: all checks passed');

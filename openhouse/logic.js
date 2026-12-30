@@ -281,7 +281,7 @@
           address: match.address || addressLine(house),
           type: match.type,
           status: match.status || 'New Lead',
-          source: match.source || 'Open House',
+          source: 'Open House',
           tags: merged.join(', '),
           groups: match.groups || [],
           txnIds: match.txnIds || []

@@ -1,7 +1,7 @@
 /* ENESMA Realty · Open House Dashboard */
 @font-face{font-family:Inter;src:url(../transactions/assets/Inter.ttf) format('truetype');font-weight:100 900;font-display:swap}
 @font-face{font-family:Michroma;src:url(../transactions/assets/Michroma.ttf) format('truetype');font-weight:400;font-display:swap}
-:root{--k:#000007;--w:#FBFBFB;--gold-a:#EAD59E;--gold-b:#D5BE87;--gold:linear-gradient(135deg,#EAD59E,#D5BE87);--red:linear-gradient(135deg,#EF0207,#9A0007);--line:rgba(0,0,7,.12);--soft:rgba(0,0,7,.62);--max:1120px}
+:root{--k:#000007;--w:#FBFBFB;--black:#000007;--white:#FBFBFB;--gold-a:#EAD59E;--gold-b:#D5BE87;--gold:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);--red-a:#EF0207;--red-b:#9A0007;--red:linear-gradient(135deg,#EF0207 0%,#9A0007 100%);--line:rgba(0,0,7,.12);--soft:rgba(0,0,7,.62);--max:1120px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--w);color:var(--k);font-family:Inter,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45}
@@ -16,7 +16,7 @@ h3{font-size:18px;margin:0}
 .opt{color:var(--soft);font-weight:500;text-transform:none;letter-spacing:0}
 .gb{border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;border-radius:8px}
 .btn,.ub{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;text-decoration:none;cursor:pointer;font-weight:700}
-.btn{border:0;padding:11px 18px;background:var(--gold);color:var(--k)}
+.btn{border:0;padding:11px 18px;background:linear-gradient(135deg,#EAD59E 0%,#D5BE87 100%);color:var(--k)}
 .btn.xl{width:100%;min-height:56px;font-size:18px;margin-top:8px}
 .btn:disabled{opacity:.55;cursor:default}
 .ub{padding:8px 14px;border:2px solid transparent;background:linear-gradient(var(--w),var(--w)) padding-box,var(--gold) border-box;font-weight:650}

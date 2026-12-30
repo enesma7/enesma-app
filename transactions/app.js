@@ -4,7 +4,7 @@
 var CFG = window.TC_CONFIG || {};
 var DEMO = /[?&]demo=1\b/.test(location.search) || sessionStorage.getItem('tc_demo') === '1';
 var $app = document.getElementById('app');
-var S = { token: null, user: null, scope: 'personal', filter: '', dash: null, txn: null, tab: 'checklist', badges: { review: 0 }, tcApi: undefined, crmApi: false, crm: null, asRole: sessionStorage.getItem('tc_role') || '' };
+var S = { token: null, user: null, scope: 'personal', filter: '', dash: null, txn: null, tab: 'checklist', badges: { review: 0 }, tcApi: undefined, crmApi: false, crm: null, asRole: sessionStorage.getItem('tc_role') || '', preferredPartners: null };
 
 /* ---------------- utilities ---------------- */
 function h(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -89,7 +89,7 @@ var mockP = null;
 function loadMock() {
   if (window.TC_MOCK) return Promise.resolve(window.TC_MOCK);
   if (!mockP) mockP = new Promise(function (res, rej) {
-    var sc = document.createElement('script'); sc.src = 'mock.js?v=50';
+    var sc = document.createElement('script'); sc.src = 'mock.js?v=62';
     sc.onload = function () { res(window.TC_MOCK); }; sc.onerror = function () { mockP = null; rej(new Error('Could not load the demo.')); };
     document.head.appendChild(sc);
   });
@@ -98,7 +98,7 @@ function loadMock() {
 window.TCLoadMock = loadMock;
 /* Calls that only read. Any other call (a save, delete, send ...) clears this user's cached pages when it finishes,
    whether it worked or not, so the next page view never starts from pre-save data. Unknown calls count as saves. */
-var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
+var READ_CALLS = { ping: 1, me: 1, dashboard: 1, search: 1, getTransaction: 1, getPreferredPartners: 1, cdaGet: 1, cdaLookupAgent: 1, reviewQueue: 1, purgeQueue: 1, listUsers: 1, listPeople: 1, listTeams: 1, getGoals: 1, crmBoot: 1, crmGetClient: 1, crmImportPreview: 1, crmCampaignBoot: 1, crmCampaignGet: 1, crmCampaignMembers: 1, msgBoot: 1, msgClient: 1, msgPreview: 1, msgCampaign: 1, getListingAlerts: 1, searchListingAlertMatches: 1, previewListingAlert: 1, getListingFavorites: 1, ebLoad: 1, mebLoad: 1, getFile: 1, getFileChunk: 1, ebGetReceipt: 1, mebGetReceipt: 1, ebCdaPending: 1, ebDeposits: 1 };
 function afterCall(action, p) {
   if (READ_CALLS[action]) return p;
   LC.wrote();
@@ -207,6 +207,25 @@ function setCookie(n, v, maxAge) {
 function clearCookie(n) {
   document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
 }
+var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+function getDeviceToken() {
+  var tok = getCookie('enesma_dt') || '';
+  if (tok) return tok;
+  try { tok = localStorage.getItem('enesma_dt') || ''; } catch (e) { tok = ''; }
+  if (tok) setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+  return tok;
+}
+function saveDeviceToken(tok) {
+  tok = String(tok || '').trim();
+  if (!tok) return;
+  setCookie('enesma_dt', tok, DEVICE_TOKEN_TTL);
+  try { localStorage.setItem('enesma_dt', tok); } catch (e) { }
+}
+function refreshDeviceToken() {
+  var tok = getDeviceToken();
+  if (tok) saveDeviceToken(tok);
+  return tok;
+}
 function storeToken(tok) {
   S.token = tok;
   sessionStorage.removeItem('tc_t');
@@ -216,7 +235,8 @@ function storeToken(tok) {
 }
 function finishLogin(d) {
   if (!d || !d.token) throw new Error('Sign-in did not complete. Please try again.');
-  if (d.deviceToken) setCookie('enesma_dt', d.deviceToken, 30 * 24 * 60 * 60);
+  if (d.deviceToken) saveDeviceToken(d.deviceToken);
+  else refreshDeviceToken();
   storeToken(d.token); S.user = d.user; BOOT.set(d.user, S.pingData); render();
 }
 function signOutLocal() { LC.clear(); STALE.off(); storeToken(null); S.user = null; S.crm = null; CRM_UI.agentId = null; S.dash = null; S.txn = null; S.asRole = ''; sessionStorage.removeItem('tc_role'); }
@@ -385,7 +405,101 @@ function fieldHtml(f, v, pre, all) {
     var t = f.t === 'money' ? 'text' : (f.t || 'text');
     inner = '<input id="' + id + '" type="' + t + '"' + (f.t === 'money' ? ' inputmode="decimal" placeholder="$"' : '') + (f.ph ? ' placeholder="' + h(f.ph) + '"' : '') + ' value="' + h(v) + '"' + (f.k === 'zip' ? ' inputmode="numeric" maxlength="10"' : '') + '>';
   }
+  if (f.k === 'escrowCompany' || f.k === 'lender' || f.k === 'loanOfficerName') {
+    inner = inner.replace('<input ', '<input autocomplete="off" ');
+    inner = '<div class="acwrap">' + inner + (f.k === 'lender' ? '<div class="lend-picks">' + partnerPills('lender') + '</div>' : '') + '<div class="acdrop hidden" role="listbox"></div></div>';
+  }
+  if (f.k === 'escrowCompany') inner = '<div class="escrow-pick"><div class="escrow-picks">' + partnerPills('escrow') + '</div>' + inner + '</div>';
   return '<div class="' + cls + '" data-k="' + f.k + '" data-r="' + (f.r ? 1 : '') + '"' + (f.oa ? ' data-oa="1"' : '') + '><label for="' + id + '">' + h(f.l) + req + '</label>' + inner + '</div>';
+}
+var DEFAULT_PARTNERS = [
+  { id: 'escrow-safeguard', type: 'escrow', company: 'Safeguard Escrow', contact_name: '', phone: '(909) 966-4488', email: 'team@safeguardescrowinc.com', nmls: '', aliases: 'safeguard,safe guard,sage guard,safeguardescrow', active: true },
+  { id: 'lender-eileen-mirabal', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Eileen Mirabal', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', aliases: 'eileen,mirabal,yourlendingteam', active: true },
+  { id: 'lender-mike-berrios', type: 'lender', company: 'Integrity Home Finance', contact_name: 'Mike Berrios', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '155795', aliases: 'mike,berrios,integrity,ihfloans', active: true },
+  { id: 'lender-enrique-esparza', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Enrique Esparza', phone: '', email: 'loansbyenrique@gmail.com', nmls: '', aliases: 'enrique,esparza,loansbyenrique', active: true }
+];
+function partnerActive(p) {
+  if (!p) return false;
+  if (p.active === false || p.active === 0 || p.active === '0' || p.active === 'false') return false;
+  return true;
+}
+function partnerList() {
+  var list = Array.isArray(S.preferredPartners) ? S.preferredPartners : DEFAULT_PARTNERS;
+  return list.filter(partnerActive);
+}
+function partnersOf(type) {
+  return partnerList().filter(function (p) { return String(p.type || '').toLowerCase() === type; });
+}
+function partnerPills(type) {
+  return partnersOf(type).map(function (p) {
+    var label = type === 'lender' ? (p.contact_name || p.company) : p.company;
+    return '<button type="button" class="ub ' + (type === 'escrow' ? 'sgEsc' : 'lendPick') + '" data-partner="' + h(p.id) + '">' + h(label) + '</button>';
+  }).join('');
+}
+function loadPreferredPartners() {
+  return api('getPreferredPartners').then(function (d) {
+    S.preferredPartners = d && Array.isArray(d.partners) ? d.partners : DEFAULT_PARTNERS.slice();
+    return S.preferredPartners;
+  }, function () {
+    S.preferredPartners = DEFAULT_PARTNERS.slice();
+    return S.preferredPartners;
+  });
+}
+function partnerById(id) {
+  return partnerList().filter(function (p) { return p.id === id; })[0] || null;
+}
+function setFieldInput(root, key, value) {
+  var el = root.querySelector('.f[data-k="' + key + '"] input');
+  if (el) el.value = value;
+}
+function fillEscrowPartner(root, id) {
+  var p = partnerById(id);
+  if (!p) return;
+  setFieldInput(root, 'escrowCompany', p.company || '');
+  setFieldInput(root, 'escrowPhone', p.phone || '');
+  setFieldInput(root, 'escrowEmail', p.email || '');
+  if (p.contact_name) setFieldInput(root, 'escrowOfficerName', p.contact_name);
+}
+function fillLenderPartner(root, id) {
+  var p = partnerById(id);
+  if (!p) return;
+  setFieldInput(root, 'lender', p.company || '');
+  setFieldInput(root, 'loanOfficerName', p.contact_name || '');
+  if (p.phone) setFieldInput(root, 'lenderPhone', p.phone);
+  if (p.email) setFieldInput(root, 'lenderEmail', p.email);
+}
+function partnerHay(p) {
+  return [p.company, p.contact_name, p.email, p.phone, p.aliases, p.nmls].join(' ').toLowerCase();
+}
+function partnerMatches(type, q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return [];
+  return partnersOf(type).filter(function (p) { return partnerHay(p).indexOf(q) >= 0; });
+}
+function closeAc(root) {
+  qsa('.acdrop', root).forEach(function (d) { d.classList.add('hidden'); d.innerHTML = ''; });
+}
+function showAc(input, html) {
+  var wrap = input.closest('.acwrap');
+  var drop = wrap && wrap.querySelector('.acdrop');
+  if (!drop) return;
+  if (!html) { drop.classList.add('hidden'); drop.innerHTML = ''; return; }
+  drop.innerHTML = html;
+  drop.classList.remove('hidden');
+}
+function refreshAc(root, input) {
+  var field = input.closest('.f'), key = field && field.getAttribute('data-k');
+  if (key === 'escrowCompany') {
+    showAc(input, partnerMatches('escrow', input.value).map(function (p, i) {
+      return '<button type="button" class="acitem' + (i === 0 ? ' on' : '') + '" data-partner="' + h(p.id) + '" data-kind="escrow"><b>' + h(p.company) + '</b><small>' + h([p.phone, p.email].filter(Boolean).join(' · ')) + '</small></button>';
+    }).join(''));
+    return;
+  }
+  if (key === 'lender' || key === 'loanOfficerName') {
+    showAc(input, partnerMatches('lender', input.value).map(function (p, i) {
+      return '<button type="button" class="acitem' + (i === 0 ? ' on' : '') + '" data-partner="' + h(p.id) + '" data-kind="lender"><b>' + h(p.contact_name || p.company) + '</b><small>' + h([p.company, p.phone, p.email].filter(Boolean).join(' · ')) + '</small></button>';
+    }).join(''));
+  }
 }
 function personRow(p) {
   p = p || {};
@@ -408,6 +522,50 @@ function wireForm(root) {
   root.addEventListener('click', function (e) {
     if (e.target.classList.contains('addp')) { var l = e.target.closest('.people').querySelector('.plist'); l.insertAdjacentHTML('beforeend', personRow()); }
     if (e.target.classList.contains('x') && e.target.closest('.prow')) { var pl = e.target.closest('.plist'); if (pl.children.length > 1) e.target.closest('.prow').remove(); else qsa('input', e.target.closest('.prow')).forEach(function (i) { i.value = ''; }); }
+    var pick = e.target.closest('.sgEsc,.lendPick');
+    if (pick) {
+      if (pick.classList.contains('sgEsc')) fillEscrowPartner(root, pick.getAttribute('data-partner'));
+      else fillLenderPartner(root, pick.getAttribute('data-partner'));
+      closeAc(root);
+    }
+    var ac = e.target.closest('.acitem');
+    if (ac) {
+      if (ac.getAttribute('data-kind') === 'escrow') fillEscrowPartner(root, ac.getAttribute('data-partner'));
+      else fillLenderPartner(root, ac.getAttribute('data-partner'));
+      closeAc(root);
+    }
+  });
+  function acInput(el) {
+    if (!el || el.tagName !== 'INPUT') return false;
+    var field = el.closest('.f'), key = field && field.getAttribute('data-k');
+    return key === 'escrowCompany' || key === 'lender' || key === 'loanOfficerName';
+  }
+  root.addEventListener('input', function (e) {
+    if (acInput(e.target)) refreshAc(root, e.target);
+  });
+  root.addEventListener('keydown', function (e) {
+    if (!acInput(e.target)) return;
+    var drop = e.target.closest('.acwrap') && e.target.closest('.acwrap').querySelector('.acdrop');
+    if (!drop || drop.classList.contains('hidden')) return;
+    var items = qsa('.acitem', drop), on = drop.querySelector('.acitem.on') || items[0], idx = items.indexOf(on);
+    if (e.key === 'Escape') { closeAc(root); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!items.length) return;
+      idx = e.key === 'ArrowDown' ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1);
+      items.forEach(function (x) { x.classList.remove('on'); });
+      items[idx].classList.add('on');
+      return;
+    }
+    if (e.key === 'Enter' && on) {
+      e.preventDefault();
+      if (on.getAttribute('data-kind') === 'escrow') fillEscrowPartner(root, on.getAttribute('data-partner'));
+      else fillLenderPartner(root, on.getAttribute('data-partner'));
+      closeAc(root);
+    }
+  });
+  root.addEventListener('focusout', function (e) {
+    setTimeout(function () { if (!root.contains(document.activeElement)) closeAc(root); }, 120);
   });
   root.addEventListener('change', function (e) {
     if (e.target.type === 'radio') qsa('label', e.target.closest('.radios,.seg')).forEach(function (l) { l.classList.toggle('on', l.contains(e.target)); });
@@ -594,9 +752,7 @@ function shell(active, inner) {
   // No '+ New' tab: My Transactions has the '+ New Transaction' button; the new-transaction screen lights up Transactions.
   var nav = '<a href="#/" class="' + (active === 'dash' || active === 'new' ? 'on' : '') + '">Transactions</a>';
   if (isAdmin()) nav += '<a href="#/review" class="' + (active === 'review' ? 'on' : '') + '">Review' + (S.badges.review ? '<span class="cnt">' + S.badges.review + '</span>' : '') + '</a><a href="#/users" class="' + (active === 'users' ? 'on' : '') + '">Users</a><a href="#/archive" class="' + (active === 'archive' ? 'on' : '') + '">Archive</a>';
-  // CRM sits last, set apart from the transaction tabs (gold tab, divider before it).
-  if (canCrm()) nav += '<a href="#/crm" class="crmtab' + (active === 'crm' ? ' on' : '') + '"' + (active === 'crm' ? ' aria-current="page"' : '') + '>CRM</a>';
-  if (canEbooks() || canMyEbooks()) nav += '<a href="#/ebooks" class="crmtab ebtab' + (active === 'ebooks' || active === 'mybooks' ? ' on' : '') + '"' + (active === 'ebooks' || active === 'mybooks' ? ' aria-current="page"' : '') + '>E-Books</a>';
+  nav += '<a href="#/office-documents" class="restab' + (active === 'office' ? ' on' : '') + '">Office Documents</a>';
   var tog = isDual() ? '<div class="rtog seg" role="group" aria-label="View as">' + [['agent', 'My Files'], ['tc', 'TC View']].map(function (x) { return '<button type="button" data-role="' + x[0] + '" class="' + (activeRole() === x[0] ? 'on' : '') + '" aria-pressed="' + (activeRole() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' : '';
   return (DEMO ? '<div class="demo"><b>DEMO PREVIEW</b> · Sample data only, nothing is saved · <a href="#" id="exitDemo" style="color:#FBFBFB">Exit demo</a></div>' : '') +
     '<header id="hdr"><button class="nbtn" id="nbtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><span></span><span></span><span></span></button>' +
@@ -639,7 +795,7 @@ function wireShell() {
   qsa('.rtog button').forEach(function (b) { b.onclick = function () { if (b.getAttribute('data-role') !== activeRole()) setRole(b.getAttribute('data-role')); }; });
   var gl = qs('#goalsLnk'); if (gl) gl.onclick = function (e) { e.preventDefault(); qs('#udrop').classList.add('hidden'); goalsModal(); };
   var so = qs('#signout'); if (so) so.onclick = function () { api('logout').catch(function () { }); signOutLocal(); location.hash = '#/'; render(); };
-  var ex = qs('#exitDemo'); if (ex) ex.onclick = function (e) { e.preventDefault(); sessionStorage.removeItem('tc_demo'); signOutLocal(); location.href = location.pathname; };
+  var ex = qs('#exitDemo'); if (ex) ex.onclick = function (e) { e.preventDefault(); sessionStorage.removeItem('tc_demo'); try { sessionStorage.removeItem('tc_demo_state'); localStorage.removeItem('tc_demo_state'); } catch (err) { } signOutLocal(); location.href = location.pathname; };
 }
 /* Which page the current URL should show; a slow response for a page the user already left is dropped. */
 function expectedPage() {
@@ -652,6 +808,7 @@ function expectedPage() {
   if ((/^\/ebooks(\/|$)/.test(hs) || /^\/mybooks\/?$/.test(hs)) && (canEbooks() || canMyEbooks())) return 'ebooks';
   if (/^\/(review|users|archive)$/.test(hs) && isAdmin()) return hs.slice(1);
   if (/^\/review\/[A-Za-z0-9_-]+$/.test(hs) && isAdmin() && S.batchReview) return 'review';
+  if (window.TCResources) { var rp = TCResources.pageFor(hs); if (rp) return rp; }
   return 'dash';
 }
 function page(active, inner, after) { if (S.user && !S.user.mustChange && active !== expectedPage()) return; STALE.off(); $app.innerHTML = shell(active, inner); wireShell(); if (!page.keepScroll) window.scrollTo(0, 0); page.keepScroll = false; if (after) after(); }
@@ -1439,7 +1596,7 @@ function loginView(msg) {
   qs('#lc').onclick = function (e) { e.preventDefault(); codeView(qs('#lu').value.trim()); };
   qs('#lf').onsubmit = function (e) {
     e.preventDefault(); var b = qs('#lb'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Signing in…';
-    api('login', { email: qs('#lu').value.trim().toLowerCase(), username: qs('#lu').value.trim().toLowerCase(), password: qs('#lp').value, deviceToken: getCookie('enesma_dt') || '' }).then(function (d) {
+    api('login', { email: qs('#lu').value.trim().toLowerCase(), username: qs('#lu').value.trim().toLowerCase(), password: qs('#lp').value, deviceToken: getDeviceToken() || '' }).then(function (d) {
       if (d && d.needsOtp) return otpView(d);
       finishLogin(d);
     }).catch(function (err) { var em = qs('#lu').value; loginView(err.message); qs('#lu').value = em; qs('#lp').focus(); });
@@ -1586,7 +1743,7 @@ function newView(type) {
   var tcMode = isTC();
   var agentsP = isAdmin() ? api('listUsers') : Promise.resolve(null);
   var peopleP = (S.tcApi && !isAdmin()) ? api('listPeople') : Promise.resolve(null);
-  Promise.all([agentsP, peopleP]).then(function (res) {
+  Promise.all([agentsP, peopleP, loadPreferredPartners()]).then(function (res) {
     var users = res[0], ppl = res[1], me = S.user.id;
     var tcOpts = function (list) { return '<option value="">None</option>' + list.map(function (u) { return '<option value="' + h(u.id) + '">' + h(uName(u)) + '</option>'; }).join(''); };
     var people = '';
@@ -1638,6 +1795,42 @@ function checklistMissingOnly() {
 function setChecklistMissingOnly(on) {
   S.missingOnly = !!on;
   try { localStorage.setItem(MISS_ONLY_KEY, S.missingOnly ? '1' : '0'); } catch (e) { /* private mode keeps the choice for this visit */ }
+}
+function invText(v) {
+  var s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  if (!s || s === 'undefined' || s === 'null' || s === 'NaN') return '';
+  return s;
+}
+function invNames(arr) {
+  if (!arr) return '';
+  if (typeof arr === 'string') return invText(arr);
+  if (!Array.isArray(arr)) return invText(arr.name || arr);
+  return arr.map(function (x) { return invText(x && (typeof x === 'string' ? x : x.name)); }).filter(Boolean).join(', ');
+}
+function invoiceDate() {
+  var d = new Date();
+  return String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '/' + d.getFullYear();
+}
+function invoiceUrl(t) {
+  t = t || {};
+  var a = addrLines(t), i = t.intake || {};
+  var q = [];
+  function add(k, v) { v = invText(v); if (v) q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }
+  add('address1', a[0] || i.location || t.title);
+  add('address2', a[1] || (t.type === 'referral' ? i.location : ''));
+  add('agent', t.agentName || uName(S.user));
+  add('escrow', i.escrowNumber || t.escrowNumber || '');
+  add('client', invNames(i.buyers) || invNames(i.sellers) || i.clientName || [invNames(i.tenants), invNames(i.landlords)].filter(Boolean).join(', ') || '');
+  add('date', invoiceDate());
+  add('txnId', t.id);
+  add('back', location.pathname + location.search + '#/t/' + invText(t.id));
+  return '../forms/invoice.html' + (q.length ? '?' + q.join('&') : '');
+}
+function invoiceBtn() {
+  return '<button type="button" class="ub invBtn" id="invBtn">Invoice</button>';
+}
+function openInvoice(t) {
+  location.href = invoiceUrl(t);
 }
 function missingOnlySwitch() {
   var on = checklistMissingOnly();
@@ -1876,7 +2069,7 @@ function drawTxn() {
   var docCount = d.documents.filter(function (x) { return !x.removed; }).length;
   var inner = '<div class="top"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + statusPill(t.status) + '<span class="pill p-pend">' + h(t.typeLabel) + '</span>' + (t.convertedFrom ? '<span class="pill p-miss">' + (t.convertedFrom === 'listing' ? 'Accepted Contract · From Listing' : 'Converted from ' + h(TYPE_LABEL[t.convertedFrom] || t.convertedFrom)) + '</span>' : '') + '</div>' + addrHtml(t, 'h1', 'taddr') + '' +
     (who.length ? '<dl class="tmeta gb">' + who.map(function (x) { return '<div><dt>' + h(x[0]) + '</dt><dd>' + h(x[1]) + '</dd></div>'; }).join('') + '</dl>' : '') + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">' + acts + '</div></div>' + banner +
-    '<div class="tabs"><div class="tabbtns">' + [['checklist', 'Checklist'], ['storage', 'Document Storage (' + docCount + ')'], ['details', 'Details'], ['activity', 'Notes & Activity']].map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + missingOnlySwitch() + '</div><div id="tabc"></div>' +
+    '<div class="tabs"><div class="tabbtns">' + [['checklist', 'Checklist'], ['storage', 'Document Storage (' + docCount + ')'], ['details', 'Details'], ['activity', 'Notes & Activity']].map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + invoiceBtn(t) + missingOnlySwitch() + '</div><div id="tabc"></div>' +
     '<div class="pbar"><div class="in"><b>' + p.approved + ' of ' + p.required + ' required approved</b><div class="bar"><i style="width:' + pct + '%"></i></div><b class="gt">' + pct + '%</b></div></div>';
   page('dash', inner, function () {
     qsa('.tabbtns button').forEach(function (b) { b.onclick = function () { S.tab = b.getAttribute('data-tab'); qsa('.tabbtns button').forEach(function (x) { x.classList.toggle('on', x === b); }); drawTab(); }; });
@@ -1886,6 +2079,7 @@ function drawTxn() {
     if (qs('#aCancel')) qs('#aCancel').onclick = cancelModal;
     if (qs('#aStatus')) qs('#aStatus').onclick = statusModal;
     if (qs('#aPrint')) qs('#aPrint').onclick = printTxn;
+    if (qs('#invBtn')) qs('#invBtn').onclick = function () { openInvoice(t); };
     if (qs('#aCloseOk')) qs('#aCloseOk').onclick = function () { var b = this; b.disabled = true; api('approveClose', { id: t.id }).then(function () { toast('Closed and archived.'); refresh(); }).catch(function (e) { b.disabled = false; toast(e.message, 1); }); };
     if (qs('#aCloseNo')) qs('#aCloseNo').onclick = function () { declineCloseModal(t); };
     drawTab();
@@ -1976,11 +2170,13 @@ function drawTab() {
       (canEdit() || canTc() ? '<div class="actions">' + (canTc() ? '<button class="ub' + (tcRemoveOnly() ? ' red' : '') + '" id="editTc">' + (tcRemoveOnly() ? 'Remove TC' : t.tcId || t.tcName ? 'Change TC' : 'Add TC') + '</button>' : '') + (canEdit() ? '<button class="ub" id="editI">Edit Intake</button>' : '') + '</div>' : '') + '</div>';
     if (qs('#editTc')) qs('#editTc').onclick = tcModal;
     if (qs('#editI')) qs('#editI').onclick = function () {
+      loadPreferredPartners().then(function () {
       c.innerHTML = '<form id="ef" novalidate><div id="ee"></div>' + formHtml(t.type, withSideCommission(partyIntake(t.intake), t.side, t.type), 'e', { side: 1 }) + '<div class="actions"><button type="button" class="ub" id="ecan">Cancel</button><button class="btn">Save Intake</button></div></form>';
       var f = qs('#ef'); f.setAttribute('data-side', t.side || ''); f.setAttribute('data-type', t.type); wireForm(f); qs('#ecan').onclick = drawTab;
       qsa('.f[data-oa]', f).forEach(function (el) { var x = qs('input', el); if (x && !x.value) el.classList.add('bad'); });
       f.onsubmit = function (e) { e.preventDefault(); var r = readForm(f); if (r.missing.length) { qs('#ee').innerHTML = '<div class="err">Please complete: ' + h(r.missing.join(', ')) + '</div>'; return; }
         api('updateIntake', { id: t.id, intake: r.intake }).then(function () { toast('Saved.'); refresh(); }).catch(function (err) { qs('#ee').innerHTML = '<div class="err">' + h(err.message) + '</div>'; }); };
+      });
     };
   } else {
     c.innerHTML = '<div class="split" style="grid-template-columns:1fr 1fr"><div class="card gb"><h3>Notes</h3><textarea id="nt" placeholder="Add a note for this file"></textarea><div class="actions" style="margin-top:8px"><button class="btn sm" id="ntb">Add Note</button></div><div class="feed">' +
@@ -2468,6 +2664,10 @@ function splitModal(existingDocId) {
   }
 }
 function convertModal() {
+  if (!convertModal.ready) {
+    loadPreferredPartners().then(function () { convertModal.ready = true; convertModal(); convertModal.ready = false; });
+    return;
+  }
   var t = S.txn.txn, to = t.type === 'listing' ? 'purchase' : 'lease';
   var pre = withSideCommission(Object.assign({}, t.intake), to === 'purchase' ? 'seller' : 'landlord', t.type);
   pre.side = to === 'purchase' ? 'seller' : 'landlord';
@@ -2929,8 +3129,25 @@ document.addEventListener('click', function (e) {
 });
 // Every CRM (admins too) opens on the user's own clients; only admins can switch to another agent or All agents.
 function crmAg() { if (CRM_UI.agentId === null) CRM_UI.agentId = S.user ? S.user.id : ''; return CRM_UI.agentId; }
-var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', campaign: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
-function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group', 'campaign'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
+var CRM_UI = { q: '', status: '', type: '', tag: '', group: '', campaign: '', source: '', hot: '', agentId: null, remTab: 'overdue', remPick: '', shown: 100, filOpen: false, open: {}, sel: {} };
+function crmFilCount() { return ['q', 'status', 'type', 'tag', 'group', 'campaign', 'source', 'hot'].filter(function (k) { return String(CRM_UI[k] || '').trim(); }).length; }
+function crmHotMark(c) { return c && c.hot ? '<span class="crm-hot" title="' + h(c.hotTip || 'Hot Buyer') + '" aria-label="' + h(c.hotTip || 'Hot Buyer') + '">🔥</span>' : ''; }
+function crmDotPhone(v) {
+  var d = String(v || '').replace(/\D/g, '');
+  if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
+  if (d.length === 10) return d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6);
+  return String(v || '').trim();
+}
+function crmListContact(c) {
+  var phone = c.phone ? crmDotPhone(c.phone) : '';
+  var email = String(c.email || '').trim();
+  var bad = email && (emailIsBounced(c) || !emailLooksValid(email));
+  var why = bad ? (emailLooksValid(email) ? 'This email bounced' : 'This email address is not valid') : '';
+  var bits = [];
+  if (phone) bits.push('<span class="crline">' + h(phone) + '</span>');
+  if (email) bits.push('<span class="cremail"><span class="crline' + (bad ? ' crm-email-bad' : '') + '"' + (bad ? ' title="' + why + '"' : '') + '>' + h(email) + '</span></span>');
+  return bits.length ? bits.join('<span class="crm-contact-sep">|</span>') : '—';
+}
 function crmLangLabel(v) { return v === 'es' ? 'Spanish' : 'English'; }
 function dayPT(d) { return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
 function remBucket(r) { var now = Date.now(), t = new Date(r.dueAt).getTime(); if (t < now) return 'overdue'; return dayPT(t) === dayPT(now) ? 'due' : 'upcoming'; }
@@ -3087,7 +3304,7 @@ function crmHome() {
     CRM_UI.remTab = CRM_UI.remPick || (buckets.overdue.length ? 'overdue' : buckets.due.length ? 'due' : 'upcoming');
     var opt = function (v, l, cur) { return '<option value="' + h(v) + '"' + (v === cur ? ' selected' : '') + '>' + h(l) + '</option>'; };
     var inner = '<div class="top"><div><h1 class="crmh">CRM</h1>' + crmWsBar() + '</div>' +
-      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add client</button><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
+      '<div class="cbar"><div class="cact cact1"><button class="btn" id="cAdd">+ Add Client</button><a class="btn" href="#/crm/listing-alerts">Listing Alerts</a><a class="btn" href="#/crm/messages/campaigns">Messages</a><a class="btn" href="#/crm/campaigns">Campaigns</a><a class="btn" href="#/crm/messages/templates">Templates</a></div>' +
       '<div class="cact cact2"><button class="ub" id="cGrp">Groups</button>' + (LO ? '<a class="ub" id="cLen" href="#/crm/lenders">Lenders</a>' : '') + (crmScope() === 'office' ? '<button class="ub" id="cRoster">Import ENESMA Agents</button>' : '') + '<button class="ub" id="cImp">Import</button><button class="ub" id="cExp">Export</button></div></div></div>' +
       (d.admin && crmScope() === 'personal' ? '<div class="cagent f"><label for="cAg">Agent</label><select id="cAg">' + opt(d.me, 'My clients', CRM_UI.agentId) + opt('', 'All agents', CRM_UI.agentId) + (d.agents || []).filter(function (a) { return a.id !== d.me; }).map(function (a) { return opt(a.id, a.name, CRM_UI.agentId); }).join('') + '</select></div>' : '') +
       '<div class="card gb crems"><div class="ush"><h2>Follow-Ups</h2></div><div class="seg" role="group" aria-label="Follow-Ups">' +
@@ -3099,7 +3316,9 @@ function crmHome() {
       '<div class="f"><label for="cTy">Type</label><select id="cTy">' + opt('', 'All', CRM_UI.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], CRM_UI.type); }).join('') + '</select></div>' +
       '<div class="f"><label for="cTg">Tag</label><select id="cTg">' + opt('', 'All', CRM_UI.tag) + tagList.map(function (t) { return opt(t.toLowerCase(), t, CRM_UI.tag); }).join('') + '</select></div>' +
       '<div class="f"><label for="cGr">Group</label><select id="cGr">' + opt('', 'All', CRM_UI.group) + d.groups.filter(function (g) { var who = d.admin ? CRM_UI.agentId : d.me || (S.user && S.user.id); return !who || !g.ownerId || g.ownerId === who; }).map(function (g) { return opt(g.id, g.name + (d.admin && !CRM_UI.agentId ? ' · ' + (g.ownerName || '') : '') + ' (' + g.count + ')', CRM_UI.group); }).join('') + '</select></div>' +
-      '<div class="f ccamp"><label for="cCamp">Campaign</label><select id="cCamp">' + opt('', 'All', CRM_UI.campaign) + (d.emailCampaigns || []).filter(function (c) { var who = d.admin ? CRM_UI.agentId : (d.me || (S.user && S.user.id)); return !who || c.ownerId === who; }).map(function (c) { return opt(c.id, c.name, CRM_UI.campaign); }).join('') + '</select></div></div>' +
+      '<div class="f ccamp"><label for="cCamp">Campaign</label><select id="cCamp">' + opt('', 'All', CRM_UI.campaign) + (d.emailCampaigns || []).filter(function (c) { var who = d.admin ? CRM_UI.agentId : (d.me || (S.user && S.user.id)); return !who || c.ownerId === who; }).map(function (c) { return opt(c.id, c.name, CRM_UI.campaign); }).join('') + '</select></div>' +
+      '<div class="f"><label for="cSo">Source</label><select id="cSo">' + opt('', 'All', CRM_UI.source) + (d.sources || []).map(function (s) { return opt(s, s, CRM_UI.source); }).join('') + '</select></div>' +
+      '<div class="f"><label for="cHot">Hot Buyers</label><select id="cHot">' + opt('', 'All', CRM_UI.hot) + opt('hot', 'Hot Buyers', CRM_UI.hot) + '</select></div></div>' +
       '<div class="cfa"><button type="button" class="link" id="cFc"' + (crmFilCount() ? '' : ' hidden') + '>Clear filters</button></div></details>' +
       '<div class="card gb clist' + (LO ? ' wl' : '') + (d.admin ? ' wa' : '') + '"><div id="cRows"></div></div>' +
       '<div class="cbulk" id="cBulk" hidden><span id="cBulkN"></span><button type="button" class="btn" id="cEmAll">Email All</button><button type="button" class="btn" id="cTxAll">Text All</button><button type="button" class="ub" id="cCampAdd">Add to campaign</button><button type="button" class="link" id="cBulkX">Clear</button></div>';
@@ -3123,27 +3342,29 @@ function crmHome() {
           if (CRM_UI.tag && !(c.tags || []).some(function (t) { return t.toLowerCase() === CRM_UI.tag; })) return false;
           if (CRM_UI.group && (c.groups || []).indexOf(CRM_UI.group) < 0) return false;
           if (CRM_UI.campaign && (c.campaignIds || []).indexOf(CRM_UI.campaign) < 0) return false;
+          if (CRM_UI.source && String(c.source || '') !== CRM_UI.source) return false;
+          if (CRM_UI.hot === 'hot' && !c.hot) return false;
           return !q || q.split(/\s+/).every(function (w) { return c._s.indexOf(w) >= 0; }) || (qd.length >= 3 && c._s.indexOf(qd) >= 0);
-        }).sort(function (a, b) { return cName(a).localeCompare(cName(b)); });
+        }).sort(function (a, b) { if (!!b.hot !== !!a.hot) return a.hot ? -1 : 1; return cName(a).localeCompare(cName(b)); });
         var shown = list.slice(0, CRM_UI.shown);
         var showAg = !!d.admin && CRM_UI.agentId !== d.me;   // Agent line only when an admin views all agents or another agent
         var kvr = function (l, v) { return v ? '<div><span>' + h(l) + '</span><b>' + v + '</b></div>' : ''; };
         var pickable = list.filter(function (c) { return c.ownerId === d.me; });
         var allOn = bulkOk && pickable.length && pickable.every(function (c) { return CRM_UI.sel[c.id]; });
         qs('#cRows').innerHTML = (list.length && bulkOk && pickable.length ? '<div class="cselall"><label><input type="checkbox" id="cAll"' + (allOn ? ' checked' : '') + '> Select all' + (list.length < d.clients.length ? ' (' + pickable.length + ' shown by the filter)' : '') + '</label></div>' : '') +
-          (list.length ? '<ul class="crl' + (bulkOk ? ' wpick' : '') + '">' + shown.map(function (c) {
+          (list.length ? '<div class="crhead" aria-hidden="true"><span></span><span>Client</span><span>Status</span><span>Source</span><span></span></div><ul class="crl' + (bulkOk ? ' wpick' : '') + '">' + shown.map(function (c) {
             var open = !!CRM_UI.open[c.id], late = c.nextDue && new Date(c.nextDue).getTime() < Date.now();
-            var showMail = !c.phone && !!c.email;
-            var contactBit = c.phone ? h(c.phone) : (showMail ? h(c.email) : '');
-            var campBit = (c.campaignNames || []).length ? (c.campaignNames || []).join(', ') : '';
-            var line = '<span class="crline">' + [h(c.status), contactBit, campBit].filter(Boolean).join(' · ') + (late ? ' · <span class="rt">Follow-up due</span>' : '') + '</span>' + (showMail ? emailMarked(c.email, emailIsBounced(c)).replace(h(c.email), '') : '');
             var canPick = bulkOk && c.ownerId === d.me;
-            return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : (bulkOk ? '<span class="cpick"></span>' : '')) + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
-              '<span class="crn"><b>' + h(cName(c)) + '</b><small>' + line + '</small></span><span class="crc" aria-hidden="true"></span></button>' +
+            return '<li class="crow' + (open ? ' open' : '') + (CRM_UI.sel[c.id] ? ' picked' : '') + '" data-cid="' + h(c.id) + '">' + (canPick ? '<label class="cpick"><input type="checkbox" data-pick="' + h(c.id) + '"' + (CRM_UI.sel[c.id] ? ' checked' : '') + ' aria-label="Select ' + h(cName(c)) + '"></label>' : '<span class="cpick"></span>') + '<button type="button" class="crh" aria-expanded="' + open + '" aria-controls="cb_' + h(c.id) + '">' +
+              '<span class="crn"><b>' + h(cName(c)) + crmHotMark(c) + '</b><small class="crcontact">' + crmListContact(c) + '</small></span>' +
+              '<span class="crst">' + crmStatusPill(c.status) + '</span>' +
+              '<span class="crsrc">' + (c.source ? '<span class="ctag">' + h(c.source) + '</span>' : '<span class="crmuted">—</span>') + '</span>' +
+              '<span class="crc" aria-hidden="true"></span></button>' +
               '<div class="crb" id="cb_' + h(c.id) + '"' + (open ? '' : ' hidden') + '><div class="kv">' +
               kvr('Status', crmStatusPill(c.status)) + kvr('Type', h(d.types[c.type] || c.type)) +
               kvr('Phone', c.phone ? '<a href="tel:' + h(String(c.phone).replace(/[^\d+]/g, '')) + '">' + h(c.phone) + '</a>' : '') + kvr('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') +
               (showAg ? kvr('Agent', h(c.ownerName)) : '') + (LO && c.lenderId ? kvr('Lender', lenderLabel(c.lenderName, c.lenderCompany)) : '') +
+              kvr('Lead Source', c.source ? '<span class="ctag">' + h(c.source) + '</span>' : '') +
               kvr('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
               kvr('Primary language', h(crmLangLabel(c.language))) +
               kvr('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
@@ -3167,8 +3388,8 @@ function crmHome() {
       var badge = function () { var n = crmFilCount(); qs('#cFn').textContent = n; qs('#cFn').hidden = !n; qs('#cFc').hidden = !n; };
       qs('#cFd').addEventListener('toggle', function () { CRM_UI.filOpen = this.open; });
       qs('#cQ').addEventListener('input', debounce(function () { CRM_UI.q = qs('#cQ').value; CRM_UI.shown = 100; badge(); draw(); }, 120));
-      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group'], ['#cCamp', 'campaign']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
-      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = CRM_UI.campaign = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr', '#cCamp'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
+      [['#cSt', 'status'], ['#cTy', 'type'], ['#cTg', 'tag'], ['#cGr', 'group'], ['#cCamp', 'campaign'], ['#cSo', 'source'], ['#cHot', 'hot']].forEach(function (x) { qs(x[0]).onchange = function () { CRM_UI[x[1]] = this.value; CRM_UI.shown = 100; badge(); draw(); }; });
+      qs('#cFc').onclick = function () { CRM_UI.q = CRM_UI.status = CRM_UI.type = CRM_UI.tag = CRM_UI.group = CRM_UI.campaign = CRM_UI.source = CRM_UI.hot = ''; ['#cQ', '#cSt', '#cTy', '#cTg', '#cGr', '#cCamp', '#cSo', '#cHot'].forEach(function (k) { qs(k).value = ''; }); CRM_UI.shown = 100; badge(); draw(); };
       var ag = qs('#cAg'); if (ag) ag.onchange = function () { CRM_UI.agentId = this.value; CRM_UI.group = ''; CRM_UI.campaign = ''; crmHome(); };
       qsa('[data-rt]').forEach(function (b) { b.onclick = function () { CRM_UI.remPick = b.getAttribute('data-rt'); page.keepScroll = true; crmHome(); }; });
       wireRems(qs('#remList'), d.reminders, byId, function () { page.keepScroll = true; crmHome(); });
@@ -3205,9 +3426,9 @@ function clientView(id) {
     var gName = {}; d.groups.forEach(function (x) { gName[x.id] = x.name; });
     var by = {}; by[c.id] = c;
     var kv = function (l, v) { return '<div><span>' + h(l) + '</span><b>' + (v || '—') + '</b></div>'; };
-    var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + '</h1></div>' +
+    var inner = '<a class="link cback" href="#/crm">← All Clients</a><div class="top"><div><div class="pills">' + crmStatusPill(c.status) + '<span class="pill p-pend">' + h(d.types[c.type] || c.type) + '</span></div><h1>' + h(cName(c)) + crmHotMark(c) + '</h1></div>' +
       '<div class="cact">' + (c.ownerId === S.user.id ? '<button class="btn" id="cText">Text</button><button class="ub" id="cEmail">Email</button>' : '') + '<button class="ub" id="cEdit">Edit</button><button class="ub red" id="cDel">Delete</button></div></div>' +
-      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + kv('Primary language', h(crmLangLabel(c.language))) + kv('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('') || '—') + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Source', h(c.source)) +
+      '<div class="card gb"><div class="kv">' + kv('Phone', h(c.phone)) + kv('Email', c.email ? emailMarked(c.email, emailIsBounced(c)) : '') + kv('Address', h(c.address)) + kv('Primary language', h(crmLangLabel(c.language))) + kv('Campaigns', (c.campaignNames || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('') || '—') + (S.crmBday ? kv('Birthday', h(bdayLabel(c.birthday))) : '') + kv('Lead Source', h(c.source)) +
       kv('Groups', (c.groups || []).map(function (x) { return h(gName[x] || ''); }).filter(Boolean).join(', ')) + kv('Tags', (c.tags || []).map(function (t) { return '<span class="ctag">' + h(t) + '</span>'; }).join('')) +
       (c.ownerName !== undefined ? kv('Agent', h(c.ownerName)) : '') +
       (lendOn(d) ? kv('Lender', g.lender ? lenderLabel(g.lender.name, g.lender.company) + ([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).length ? '<small class="lco">' + h([g.lender.phone, g.lender.email, g.lender.nmls ? 'NMLS #' + g.lender.nmls : ''].filter(Boolean).join(' · ')) + '</small>' : '') : '') : '') +
@@ -3231,6 +3452,7 @@ function clientView(id) {
         var ebtn = qs('#cEmail'); if (ebtn) ebtn.onclick = function () { focus('email'); };
         TCMsg.mountClient(c);
       }
+      if (window.TCListingAlertsUi) TCListingAlertsUi.mountClient(c);
       qs('#cEdit').onclick = function () { clientForm(c, d, g.txns, g.lender); };
       qs('#cDel').onclick = function () { if (!confirm('Delete ' + cName(c) + ' from the CRM?')) return; api('crmDeleteClient', { id: c.id }).then(function () { toast('Client deleted.'); S.crm = null; location.hash = '#/crm'; }).catch(function (e) { toast(e.message, 1); }); };
       wireRems(qs('#rl'), g.reminders, by, function () { S.crm = null; again(); });
@@ -3346,7 +3568,7 @@ function clientForm(c, d, linked, curLender) {
       '<div class="f w2"><label for="cfSE">Spouse/Partner Email</label><div class="emailine"><input type="email" id="cfSE" autocapitalize="none" spellcheck="false" value="' + h(c.spouseEmail || '') + '"><span class="ebad" id="cfSEbad" hidden aria-label="Bad email address">!</span></div></div>') +
     cfSec('cfSecLead', 'Lead', openLead,
       '<div class="f"><label for="cfS">Status</label><select id="cfS">' + d.statuses.map(function (s) { return opt(s, s, c.status); }).join('') + '</select></div>' +
-      '<div class="f"><label for="cfSo">Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + d.sources.map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
+      '<div class="f"><label for="cfSo">Lead Source</label><input type="text" id="cfSo" list="cfSoL" maxlength="60" value="' + h(c.source || '') + '"><datalist id="cfSoL">' + (d.sources || []).map(function (s) { return '<option value="' + h(s) + '">'; }).join('') + '</datalist></div>' +
       '<div class="f w3"><label for="cfGq">Groups</label><div class="chips gchips" id="cfG"></div><div class="xpick"><input type="search" id="cfGq" placeholder="Type a group name" autocomplete="off" maxlength="40" aria-autocomplete="list" aria-controls="cfGr"><div class="xres" id="cfGr" role="listbox" hidden></div></div></div>' +
       '<div class="f w3"><label for="cfTg">Tags (Comma Separated)</label><input type="text" id="cfTg" value="' + h((c.tags || []).join(', ')) + '" placeholder="VIP, first-time buyer"></div>') +
     cfSec('cfSecCamp', 'Campaigns', openCamp,
@@ -3965,6 +4187,7 @@ function route() {
   if (me || /^\/mybooks\/?$/.test(hs)) { location.hash = '#/'; return; }
   if (hs.indexOf('/crm/messages') === 0 && canCrm()) return window.TCMsg ? TCMsg.route(hs) : crmHome();
   if (hs.indexOf('/crm/campaigns') === 0 && canCrm()) return window.TCCamp ? TCCamp.route(hs) : crmHome();
+  if (hs.indexOf('/crm/listing-alerts') === 0 && canCrm()) return window.TCListingAlertsUi ? TCListingAlertsUi.route(hs) : crmHome();
   var mc = hs.match(/^\/crm\/c\/([A-Za-z0-9_-]+)$/);
   if (mc && canCrm()) return clientView(mc[1]);
   if (/^\/crm\/?$/.test(hs) && canCrm()) { CRM_UI.remPick = ''; return crmHome(); }
@@ -3974,6 +4197,7 @@ function route() {
   if (mr && isAdmin() && S.batchReview) return batchReviewView(mr[1]);
   if (hs === '/users' && isAdmin()) return usersView();
   if (hs === '/archive' && isAdmin()) return archiveView();
+  if (window.TCResources) { var routed = TCResources.route(hs); if (routed !== false) return routed; }
   return dashView();
 }
 function applyFeatures(d) { S.pingData = d || null; S.tcApi = !!(d && d.features && d.features.indexOf('tc') >= 0); S.crmApi = !!(d && d.features && d.features.indexOf('crm') >= 0); S.crmWsApi = !!(d && d.features && d.features.indexOf('crm_workspace') >= 0); S.crmTc = !!(d && d.features && d.features.indexOf('crm_tc') >= 0); S.crmLender = !!(d && d.features && d.features.indexOf('crm_lender') >= 0); S.crmLenderAll = !!(d && d.features && d.features.indexOf('crm_lender_all') >= 0); S.crmBday = !!(d && d.features && d.features.indexOf('crm_birthday') >= 0); S.batchReview = !!(d && d.features && d.features.indexOf('batch_review') >= 0); S.v150 = !!(d && d.features && d.features.indexOf('v150') >= 0); S.ebooks = !!(d && d.features && d.features.indexOf('ebooks') >= 0); S.myEbooks = !!(d && d.features && d.features.indexOf('my_ebooks') >= 0); S.msgApi = !!(d && d.features && d.features.indexOf('messaging') >= 0); S.largeUpload = !!(d && d.features && d.features.indexOf('large_upload') >= 0); }
@@ -4020,6 +4244,7 @@ if (DEMO) sessionStorage.setItem('tc_demo', '1');
 S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
 if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
 try { localStorage.removeItem('tc_t'); } catch (e) { }
+refreshDeviceToken();
 window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, confirmModal: confirmModal, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, crmScope: crmScope, crmWsBar: crmWsBar, wireCrmWs: wireCrmWs, get DEMO() { return DEMO; } };
 render();
 })();

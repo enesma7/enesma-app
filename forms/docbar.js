@@ -1,4 +1,4 @@
-export const OFFICE_DOCS_URL = "https://agent.enesmarealty.com/#/compliance/office-documents";
+export const OFFICE_DOCS_URL = "https://app.enesmarealty.com/transactions/#/office-documents";
 
 export function shouldUseHistoryBack(referrer, historyLength) {
   if (!(historyLength > 1) || !referrer) return false;
@@ -10,7 +10,7 @@ export function shouldUseHistoryBack(referrer, historyLength) {
   }
   if (url.hostname === "agent.enesmarealty.com") return true;
   if (url.hostname === "app.enesmarealty.com") {
-    return url.pathname === "/hub" || url.pathname.startsWith("/hub/");
+    return url.pathname === "/hub" || url.pathname.startsWith("/hub/") || url.pathname === "/transactions" || url.pathname.startsWith("/transactions/");
   }
   return false;
 }

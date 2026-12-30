@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { OFFICE_DOCS_URL, pageShareUrl, shouldUseHistoryBack } from "./docbar.js";
 
-test("office documents fallback is the Agent Hub route", () => {
-  assert.equal(OFFICE_DOCS_URL, "https://agent.enesmarealty.com/#/compliance/office-documents");
+test("office documents fallback is the Transaction Center route", () => {
+  assert.equal(OFFICE_DOCS_URL, "https://app.enesmarealty.com/transactions/#/office-documents");
 });
 
 test("history.back only when this tab came from a Hub page", () => {
@@ -15,7 +15,8 @@ test("history.back only when this tab came from a Hub page", () => {
   assert.equal(shouldUseHistoryBack("", 4), false);
   assert.equal(shouldUseHistoryBack("https://example.com/", 4), false);
   assert.equal(shouldUseHistoryBack("https://app.enesmarealty.com/forms/cda.html", 4), false);
-  assert.equal(shouldUseHistoryBack("https://app.enesmarealty.com/transactions/", 4), false);
+  assert.equal(shouldUseHistoryBack("https://app.enesmarealty.com/transactions/", 4), true);
+  assert.equal(shouldUseHistoryBack("https://app.enesmarealty.com/transactions/#/office-documents", 4), true);
   assert.equal(shouldUseHistoryBack("not a url", 4), false);
 });
 

@@ -432,11 +432,122 @@ function P(n, ph, em) { return { name: n, phone: ph || '', email: em || '' }; }
   blank.closeRequest = { state: 'pending', closeDate: day(2), finalPrice: '400000', requestedBy: 'U4', requestedByName: 'Casey Blank', requestedAt: daysAgo(0) };
   DB.txns.forEach(function (t, k) { t.updatedAt = daysAgo(k); audit(t.id, (user(t.agentId) || {}).username, 'transaction_created'); });
 })();
+var DEMO_STATE_KEY = 'tc_demo_state';
+function saveDemoState() {
+  var raw = JSON.stringify({ seq: seq, DB: DB });
+  try { sessionStorage.setItem(DEMO_STATE_KEY, raw); } catch (e) { /* private mode keeps the sample data for this page only */ }
+  try { localStorage.setItem(DEMO_STATE_KEY, raw); } catch (e2) { /* ignore quota or private mode */ }
+}
+function restoreDemoState() {
+  try {
+    var saved = JSON.parse(sessionStorage.getItem(DEMO_STATE_KEY) || localStorage.getItem(DEMO_STATE_KEY) || 'null');
+    if (!saved || !saved.DB || !Array.isArray(saved.DB.txns) || !saved.DB.txns.length || !saved.DB.sessions) return;
+    seq = Number(saved.seq) || seq;
+    DB = saved.DB;
+  } catch (e) { /* start from the seeded sample data */ }
+}
+restoreDemoState();
+if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
+saveDemoState();
 function access(u, id) { var t = txn(id); if (!t || (u.role !== 'admin' && t.agentId !== u.id)) Fail('Transaction not found.'); return t; }
 function needAdmin(u) { if (u.role !== 'admin') Fail('Admins only.', 'FORBIDDEN'); }
+function seedPreferredPartners() {
+  var ts = now();
+  return [
+    { id: 'escrow-safeguard', type: 'escrow', company: 'Safeguard Escrow', contact_name: '', phone: '(909) 966-4488', email: 'team@safeguardescrowinc.com', nmls: '', aliases: 'safeguard,safe guard,sage guard,safeguardescrow', active: true, created_at: ts, updated_at: ts },
+    { id: 'lender-eileen-mirabal', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Eileen Mirabal', phone: '714-362-6087', email: 'eileen@yourlendingteam.net', nmls: '1587467', aliases: 'eileen,mirabal,yourlendingteam', active: true, created_at: ts, updated_at: ts },
+    { id: 'lender-mike-berrios', type: 'lender', company: 'Integrity Home Finance', contact_name: 'Mike Berrios', phone: '909-841-3843', email: 'berriosteam@ihfloans.com', nmls: '155795', aliases: 'mike,berrios,integrity,ihfloans', active: true, created_at: ts, updated_at: ts },
+    { id: 'lender-enrique-esparza', type: 'lender', company: 'Exclusive Mortgage Company', contact_name: 'Enrique Esparza', phone: '', email: 'loansbyenrique@gmail.com', nmls: '', aliases: 'enrique,esparza,loansbyenrique', active: true, created_at: ts, updated_at: ts }
+  ];
+}
+function partnerText(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
+function partnerAliases(p) {
+  var bits = [];
+  function add(raw) { String(raw || '').toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && bits.indexOf(w) < 0) bits.push(w); }); }
+  add(p.company); add(p.contact_name);
+  var email = String(p.email || '').toLowerCase();
+  if (email) { add(email.split('@')[0]); add(email); }
+  return bits.join(',');
+}
+function partnerOut(p) {
+  return { id: partnerText(p.id), type: partnerText(p.type).toLowerCase(), company: partnerText(p.company), contact_name: partnerText(p.contact_name), phone: partnerText(p.phone), email: partnerText(p.email), nmls: partnerText(p.nmls), aliases: partnerText(p.aliases).toLowerCase(), active: p.active !== false && p.active !== 'false' && p.active !== 0 && p.active !== '0', created_at: partnerText(p.created_at), updated_at: partnerText(p.updated_at) };
+}
 function touch(t) { t.updatedAt = now(); }
 var A = {};
-A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150'] }; };
+A.ping = function () { return { pong: true, features: ['crm', 'crm_note_delete', 'close_approval', 'crm_spouse', 'crm_campaigns', 'crm_workspace', 'crm_listing_alerts', 'messaging', 'messaging_bulk', 'messaging_twilio', 'messaging_email', 'batch_review', 'large_upload', 'v150', 'hub_files'] }; };
+A.getPreferredPartners = function () {
+  if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
+  return { partners: DB.partners.map(partnerOut) };
+};
+A.savePreferredPartner = function (b, u) {
+  needAdmin(u);
+  if (!Array.isArray(DB.partners)) DB.partners = seedPreferredPartners();
+  var raw = (b && b.partner) || {};
+  var type = partnerText(raw.type).toLowerCase();
+  if (type !== 'escrow' && type !== 'lender') Fail('Partner type must be escrow or lender.');
+  var company = partnerText(raw.company);
+  if (!company) Fail('Company is required.');
+  var id = partnerText(raw.id);
+  var idx = id ? DB.partners.map(function (p) { return p.id; }).indexOf(id) : -1;
+  var existing = idx >= 0 ? DB.partners[idx] : null;
+  var partner = {
+    id: id, type: type, company: company,
+    contact_name: partnerText(raw.contact_name != null ? raw.contact_name : raw.contactName),
+    phone: partnerText(raw.phone), email: partnerText(raw.email), nmls: partnerText(raw.nmls),
+    aliases: partnerText(raw.aliases).toLowerCase(),
+    active: raw.active == null ? true : !(raw.active === false || raw.active === 'false' || raw.active === 0 || raw.active === '0'),
+    created_at: existing ? existing.created_at : now(), updated_at: now()
+  };
+  if (!partner.aliases) partner.aliases = partnerAliases(partner);
+  if (!partner.id) {
+    var base = (type === 'lender' ? 'lender' : 'escrow') + '-' + String(partner.contact_name || partner.company).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    partner.id = base; var n = 2;
+    while (DB.partners.some(function (p) { return p.id === partner.id; })) partner.id = base + '-' + (n++);
+  }
+  if (idx >= 0) DB.partners[idx] = partner; else DB.partners.push(partner);
+  return { partner: partnerOut(partner), partners: DB.partners.map(partnerOut) };
+};
+A.deletePreferredPartner = function (b, u) {
+  needAdmin(u);
+  var id = partnerText(b && b.id);
+  if (!id) Fail('Partner id is required.');
+  var before = (DB.partners || []).length;
+  DB.partners = (DB.partners || []).filter(function (p) { return p.id !== id; });
+  if (DB.partners.length === before) Fail('Partner not found.', 'NOT_FOUND');
+  return { partners: DB.partners.map(partnerOut) };
+};
+var DEMO_PDF = 'JVBERi0xLjEKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDMwMCA0MDBdL1BhcmVudCAyIDAgUj4+CmVuZG9iagp0cmFpbGVyCjw8L1Jvb3QgMSAwIFI+PgpzdGFydHhyZWYKMjAKJSVFT0YK';
+A.hubPrivate = function () {
+  return { content: {
+    'site.checklists': [
+      { title: 'Residential Listing', href: '#/file/checklist-listing' },
+      { title: 'Residential Purchase', href: '#/file/checklist-purchase' },
+      { title: 'Lease', href: '#/file/checklist-lease' }
+    ],
+    'site.officeDocs': [
+      { title: 'CDA', href: 'https://app.enesmarealty.com/forms/cda.html', ext: true },
+      { title: 'Invoice', href: 'https://app.enesmarealty.com/forms/invoice.html', ext: true },
+      { title: 'W-9', href: '#/w9' }
+    ],
+    legal: {
+      title: 'Member Legal Services',
+      tel: '(213) 739-8282',
+      brokerTel: '(213) 739-8350',
+      revised: 'Revised 2026',
+      items: [
+        { q: 'Who May Call?', a: '<p>C.A.R. members in good standing.</p>' },
+        { q: 'What Does The Hotline Cover?', a: '<p>California real estate forms and practice questions.</p>' }
+      ]
+    },
+    policies: '<p class="tag">UNDERPROMISE &amp; OVERDELIVER</p><h1>Policies &amp; Procedures</h1><p>ENESMA Realty brokerage manual.</p>',
+    policiesPdfHref: '#/file/policies'
+  } };
+};
+A.hubFile = function (b) {
+  var key = String(b.key || 'document');
+  return { name: key + '.pdf', mime: 'application/pdf', base64: DEMO_PDF };
+};
+A.hubW9 = function () { return { base64: DEMO_PDF }; };
 A.login = function (b) {
   var e = String(b.email || b.username || '').trim().toLowerCase(); if (e === 'admin' || e === 'agent') e += '@demo.test';
   var u = DB.users.filter(function (x) { return x.username === e; })[0];
@@ -1383,7 +1494,13 @@ A.crmBoot = function (b, u) {
   crmGate(u); crmWsBegin(b, u);
   if (CRM_WS_NOW !== 'personal') b.agentId = u.id;
   var clients = DB.crmClients.filter(function (c) { return crmSee(u, c); }).map(crmClientOut);
-  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: ['Website', 'Referral', 'Open House', 'Sphere'], agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [], workspace: CRM_WS_NOW, brokerage: CRM_WS_NOW !== 'personal' };
+  var la = window.TCListingAlertApi ? window.TCListingAlertApi.getListingAlerts({}, u) : { favorites: [], sends: [] };
+  clients.forEach(function (c) {
+    var sig = window.TCListingAlerts ? window.TCListingAlerts.hotBuyerSignal(c.id, la.favorites, la.sends, new Date()) : { hot: false, hearts: 0, clicks: 0, tip: '' };
+    c.hot = sig.hot; c.hotHearts = sig.hearts; c.hotClicks = sig.clicks; c.hotTip = sig.tip;
+  });
+  var sources = window.TCListingAlerts ? window.TCListingAlerts.leadSourceList(clients.map(function (c) { return c.source; })) : ['Website', 'Open House', 'SOLD.com', 'Referral', 'Sphere', 'Social Media', 'Other'];
+  var res = { admin: u.role === 'admin', me: u.id, lendersReady: false, lenders: [], statuses: ['New Lead', 'Active', 'Under Contract', 'Closed', 'Past Client', 'Inactive'], types: { buyer: 'Buyer', seller: 'Seller', landlord: 'Landlord', tenant: 'Tenant' }, sources: sources, agents: DB.users.filter(function (x) { return (x.role === 'agent' || x.role === 'admin') && x.active; }).map(function (x) { return { id: x.id, name: x.name }; }), groups: crmGroupsOut(b, u), txns: [], reminders: [], clients: clients, emailCampaigns: [], workspace: CRM_WS_NOW, brokerage: CRM_WS_NOW !== 'personal' };
   if (window.TCCampHooks) window.TCCampHooks.decorateBoot(b, u, res);
   return res;
 };
@@ -1392,7 +1509,11 @@ A.crmGetClient = function (b, u) {
   var c = DB.crmClients.filter(function (x) { return x.id === b.id; })[0];
   if (!crmSee(u, c)) Fail('Client not found.', 'NOT_FOUND');
   var notes = DB.crmNotes.filter(function (n) { return n.clientId === c.id && !n.deleted; }).sort(function (a, d) { return String(d.createdAt).localeCompare(String(a.createdAt)); }).map(function (n) { return crmNoteOut(n, u); });
-  return { client: crmClientOut(c), notes: notes, txns: [], reminders: [], lender: null };
+  var out = crmClientOut(c);
+  var la = window.TCListingAlertApi ? window.TCListingAlertApi.getListingAlerts({ clientId: c.id }, u) : { favorites: [], sends: [] };
+  var sig = window.TCListingAlerts ? window.TCListingAlerts.hotBuyerSignal(c.id, la.favorites, la.sends, new Date()) : { hot: false, hearts: 0, clicks: 0, tip: '' };
+  out.hot = sig.hot; out.hotHearts = sig.hearts; out.hotClicks = sig.clicks; out.hotTip = sig.tip;
+  return { client: out, notes: notes, txns: [], reminders: [], lender: null };
 };
 function crmLang(v) {
   if (window.TCCampLogic) return window.TCCampLogic.normLang(v);
@@ -1659,7 +1780,54 @@ if (window.TCCampServer) {
     A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCCampApi[name](b, u); };
   });
 }
-var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1 };
+if (window.TCListingAlertsServer) {
+  window.TCListingAlertApi = window.TCListingAlertsServer.create({
+    Fail: Fail, nid: nid, now: now, db: function () { return DB; },
+    getClient: function (id) { return DB.crmClients.filter(function (c) { return c.id === id; })[0] || null; },
+    allClients: function () { return DB.crmClients; },
+    canSee: function (u, c) { return crmSee(u, c); },
+    isAdmin: function (u) { return u.role === 'admin'; },
+    msgStore: function () { return msgStore(); },
+    userById: function (id) { return user(id); },
+    users: function () { return DB.users; },
+    addNote: function (actor, client, text) {
+      DB.crmNotes.push({ id: nid('CN'), clientId: client.id, userId: actor.id, text: text, createdAt: now(), deleted: false });
+    }
+  });
+  ['getListingAlerts', 'saveListingAlert', 'deleteListingAlert', 'toggleListingAlert', 'searchListingAlertMatches', 'previewListingAlert', 'runListingAlertsBatch', 'getListingFavorites', 'markListingFavoritesRead'].forEach(function (name) {
+    A[name] = function (b, u) { crmGate(u); crmWsBegin(b, u); return window.TCListingAlertApi[name](b, u); };
+  });
+  A.listingAlertUnsubscribe = function (b) { return window.TCListingAlertApi.listingAlertUnsubscribe(b); };
+  A.recordListingFavorite = function (b) { return window.TCListingAlertApi.recordListingFavorite(b); };
+  A.removeListingFavorite = function (b, u) { return window.TCListingAlertApi.removeListingFavorite(b, u); };
+  A.trackListingAlertOpen = function (b) { return window.TCListingAlertApi.trackListingAlertOpen(b); };
+  A.trackListingAlertClick = function (b) { return window.TCListingAlertApi.trackListingAlertClick(b); };
+  A.listingAlertTwilioStatus = function (b) { return window.TCListingAlertApi.listingAlertTwilioStatus(b); };
+}
+function crmCaptureLead(b, u, source) {
+  crmGate(u); crmWsBegin(b, u);
+  var ownerId = (u.role === 'admin' && b.agentId) ? b.agentId : u.id;
+  var email = crmEmail(b.email), phone = crmPhone(b.phone);
+  var match = DB.crmClients.filter(function (c) {
+    if (c.deleted || c.ownerId !== ownerId) return false;
+    return (email && String(c.email || '').toLowerCase() === String(email).toLowerCase()) || (phone && c.phone && crmPhone(c.phone) === phone);
+  })[0];
+  var client = {
+    firstName: String(b.firstName || (match && match.firstName) || '').trim(),
+    lastName: String(b.lastName || (match && match.lastName) || '').trim(),
+    phone: phone || (match && match.phone) || '',
+    email: email || (match && match.email) || '',
+    address: String(b.address || (match && match.address) || '').trim(),
+    type: b.type || (match && match.type) || 'buyer',
+    status: (match && match.status) || 'New Lead',
+    source: source
+  };
+  return A.crmSaveClient({ id: match ? match.id : '', ownerId: ownerId, client: client }, u);
+}
+A.captureWebsiteLead = function (b, u) { return crmCaptureLead(b, u, 'Website'); };
+A.captureSoldLead = function (b, u) { return crmCaptureLead(b, u, 'SOLD.com'); };
+A.captureOpenHouseLead = function (b, u) { return crmCaptureLead(b, u, 'Open House'); };
+var OPEN = { ping: 1, login: 1, requestPasswordCode: 1, resetPasswordWithCode: 1, msgUnsubscribe: 1, listingAlertUnsubscribe: 1, recordListingFavorite: 1, removeListingFavorite: 1, trackListingAlertOpen: 1, trackListingAlertClick: 1, listingAlertTwilioStatus: 1 };
 window.TC_MOCK = {
   call: function (body) {
     return new Promise(function (res) {
@@ -1670,9 +1838,12 @@ window.TC_MOCK = {
           if (!OPEN[body.action]) {
             u = user(DB.sessions[body.token]); if (!u || !u.active) Fail('Please sign in again.', 'AUTH');
             if (u.mustChange && ['me', 'changePassword', 'logout'].indexOf(body.action) < 0) Fail('Choose a new password first.', 'MUST_CHANGE');
+          } else if (body.token && DB.sessions[body.token]) {
+            u = user(DB.sessions[body.token]);
           }
           CRM_WS_NOW = 'personal';
           var data = fn(JSON.parse(JSON.stringify(body)), u);
+          saveDemoState();
           res({ ok: true, data: JSON.parse(JSON.stringify(data)) });
         } catch (e) { if (!e.tc) console.error(e); res({ ok: false, error: e.message, code: e.code || 'ERR' }); }
       }, 120);

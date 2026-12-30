@@ -90,6 +90,10 @@
       A.api('agentRecords').then(function (d) { data = d; draw(); }).catch(function (e) { clear(listEl).appendChild(errBox(e.message)); });
       return h('section', { class: 'card obs urec' }, h('h2', null, 'User Records'), box);
     };
-    A.ROUTES.records = function () { A.go('#/onboarding'); };
+    A.ROUTES.records = function () {
+      if (!A.isAdmin()) return A.go('#/');
+      A.clear($app);
+      A.add($app, [h('div', { class: 'head' }, h('div', null, h('span', { class: 'rule' }), h('h1', null, 'User Records'))), A.renderAgentRecords()]);
+    };
   };
 })();

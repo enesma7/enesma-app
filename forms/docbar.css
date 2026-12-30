@@ -17,6 +17,7 @@ header h1{margin:0;flex:1 1 8rem;min-width:0;font-size:15px;font-weight:600;whit
 .actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
 .actions button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;min-height:44px;padding:9px 12px;font-weight:700;font-size:14px;line-height:1.1;white-space:nowrap;cursor:pointer;background:var(--gold);color:var(--black);-webkit-tap-highlight-color:transparent}
 .actions button.ghost{background:var(--black);color:var(--white);border:1px solid var(--gold-line)}
+.actions button.hidden,.actions button[hidden]{display:none}
 .actions button:focus{outline:none}
 .actions button:focus-visible{outline:2px solid var(--gold-line);outline-offset:2px}
 .stage{position:relative;flex:1;min-height:0}
