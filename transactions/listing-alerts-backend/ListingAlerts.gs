@@ -700,9 +700,6 @@ function laInstall_() {
       PUBLIC_ACTIONS.trackListingAlertOpen = true;
       PUBLIC_ACTIONS.trackListingAlertClick = true;
       PUBLIC_ACTIONS.listingAlertTwilioStatus = true;
-      PUBLIC_ACTIONS.captureWebsiteLead = true;
-      PUBLIC_ACTIONS.captureSoldLead = true;
-      PUBLIC_ACTIONS.captureOpenHouseLead = true;
     }
     if (typeof ACTIONS !== 'undefined') {
       ACTIONS.trackListingAlertOpen = function (ctx) { return laTrackOpen_(ctx); };
