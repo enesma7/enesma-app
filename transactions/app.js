@@ -2366,6 +2366,27 @@ function modal(html, wide) {
   qs('.close', m).onclick = close; m.addEventListener('click', function (e) { if (e.target === m) close(); });
   m.close = close; return m;
 }
+function fitClientFormModal(m) {
+  var box = qs('.box', m); if (!box) return;
+  function apply() {
+    var vv = window.visualViewport, h = Math.round(vv ? vv.height : window.innerHeight), top = Math.round(vv ? vv.offsetTop : 0);
+    m.style.top = top + 'px'; m.style.left = '0'; m.style.right = '0'; m.style.bottom = 'auto'; m.style.height = h + 'px';
+    if (window.matchMedia('(max-width:760px)').matches) {
+      box.style.height = h + 'px'; box.style.maxHeight = h + 'px'; box.style.minHeight = '0';
+    } else {
+      box.style.maxHeight = Math.max(280, h - 32) + 'px';
+    }
+  }
+  apply();
+  window.addEventListener('resize', apply);
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', apply); window.visualViewport.addEventListener('scroll', apply); }
+  var prev = m.close;
+  m.close = function () {
+    window.removeEventListener('resize', apply);
+    if (window.visualViewport) { window.visualViewport.removeEventListener('resize', apply); window.visualViewport.removeEventListener('scroll', apply); }
+    prev();
+  };
+}
 function afterChange() { if (S.txn && location.hash.indexOf('#/t/') === 0) refresh(); else route(); }
 function promptModal(title, help, btn, fn, single, val) {
   var m = modal('<h2>' + h(title) + '</h2><p class="sub">' + h(help) + '</p><div id="me"></div>' + (single ? '<input type="text" id="mt" maxlength="80" value="' + h(val || '') + '">' : '<textarea id="mt"></textarea>') + '<div class="actions"><button class="btn" id="mb">' + h(btn) + '</button></div>');
@@ -3299,19 +3320,20 @@ function clientForm(c, d, linked, curLender) {
   var inp = function (id, l, v, type, extra) { return '<div class="f' + (extra || '') + '"><label for="' + id + '">' + l + '</label><input type="' + (type || 'text') + '" id="' + id + '" value="' + h(v || '') + '"' + (type === 'email' ? ' autocapitalize="none" spellcheck="false"' : '') + '></div>'; };
   var hasText = function (v) { return !!String(v || '').trim(); };
   var cfSec = function (id, title, open, body) { return '<details class="cfsec" id="' + id + '"' + (open ? ' open' : '') + '><summary>' + title + '</summary><div class="fgrid">' + body + '</div></details>'; };
-  var openContact = !isNew && (hasText(c.phone) || hasText(c.email) || hasText(c.address) || hasText(c.birthday));
+  var openAddr = !isNew && (hasText(c.address) || hasText(c.birthday));
+  var addrTitle = S.crmBday ? 'Address & Birthday' : 'Address';
   var openSpouse = !isNew && (hasText(c.spouseFirstName) || hasText(c.spouseLastName) || hasText(c.spousePhone) || hasText(c.spouseEmail));
   var openLead = !isNew && ((c.status && c.status !== 'New Lead') || hasText(c.source) || (c.groups && c.groups.length) || (c.tags && c.tags.length));
   var openCamp = !isNew && (c.language === 'es' || (c.campaignIds && c.campaignIds.length));
   var openLinks = !isNew && ((c.txnIds && c.txnIds.length) || !!c.lenderId);
   var m = modal('<h2>' + (isNew ? 'Add Client' : 'Edit Client') + '</h2><div id="ce"></div><form id="cf" class="cform" novalidate><div class="cfscroll">' +
-    '<section class="cfsec cfsec-req"><h3 class="cfsec-h">Required</h3><div class="fgrid">' +
+    '<section class="cfsec cfsec-req"><h3 class="cfsec-h">Client</h3><div class="fgrid">' +
     '<div class="f w3"><label for="cfT">Client Type <span class="req">*</span></label><select id="cfT">' + opt('', 'Choose…', c.type) + Object.keys(d.types).map(function (k) { return opt(k, d.types[k], c.type); }).join('') + '</select></div>' +
     inp('cfF', 'First Name', c.firstName) + inp('cfL', 'Last Name', c.lastName) +
+    '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
+    '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' +
     '</div></section>' +
-    cfSec('cfSecContact', 'Contact', openContact,
-      '<div class="f"><label for="cfP">Phone</label><input type="tel" id="cfP" inputmode="tel" autocomplete="tel-national" placeholder="000-000-0000" maxlength="12" value="' + h(c.phone || '') + '"></div>' +
-      '<div class="f w2"><label for="cfE">Email</label><div class="emailine"><input type="email" id="cfE" autocapitalize="none" spellcheck="false" value="' + h(c.email || '') + '"><span class="ebad" id="cfEbad" hidden aria-label="Bad email address">!</span></div></div>' +
+    cfSec('cfSecAddr', addrTitle, openAddr,
       inp('cfA', 'Address', c.address, 'text', ' w3') + (S.crmBday ? bdayFields(c.birthday) : '')) +
     cfSec('cfSecSpouse', 'Spouse/Partner', openSpouse,
       inp('cfSF', 'Spouse/Partner First Name', c.spouseFirstName) + inp('cfSL', 'Spouse/Partner Last Name', c.spouseLastName) +
@@ -3504,19 +3526,24 @@ function clientForm(c, d, linked, curLender) {
     qs('#cfLx', m).onclick = function () { sel.l = ''; qs('#cfLq', m).value = ''; drawLenders(); };
     qs('#cfLa', m).onclick = newLenderForm;
   }
-  function revealCf(sel) {
-    var el = qs(sel, m); if (!el) return;
+  function revealEl(el) {
+    if (!el) return;
     var sec = el.closest('details'); if (sec) sec.open = true;
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    var sc = qs('.cfscroll', m);
+    if (sc) {
+      var er = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      if (er.top < sr.top + 8 || er.bottom > sr.bottom - 8) sc.scrollTop += er.top - sr.top - Math.max(8, (sr.height - er.height) / 2);
+    } else el.scrollIntoView({ block: 'center', inline: 'nearest' });
     try { el.focus(); } catch (e) { }
   }
+  function revealCf(sel) { if (sel) revealEl(qs(sel, m)); }
   function cfFilled(id) { var el = qs(id, m); return !!(el && String(el.value || '').trim()); }
   function markCfSecs() {
-    var contact = qs('#cfSecContact', m), spouse = qs('#cfSecSpouse', m), lead = qs('#cfSecLead', m), camp = qs('#cfSecCamp', m), links = qs('#cfSecLinks', m), note = qs('#cfSecNote', m);
+    var contact = qs('#cfSecAddr', m), spouse = qs('#cfSecSpouse', m), lead = qs('#cfSecLead', m), camp = qs('#cfSecCamp', m), links = qs('#cfSecLinks', m), note = qs('#cfSecNote', m);
     var lang = qs('#cfLang', m) ? qs('#cfLang', m).value : 'en';
     var status = qs('#cfS', m) ? qs('#cfS', m).value : '';
     var bday = S.crmBday && (cfFilled('#cfBm') || cfFilled('#cfBd') || cfFilled('#cfBy'));
-    if (contact) contact.classList.toggle('has', cfFilled('#cfP') || cfFilled('#cfE') || cfFilled('#cfA') || bday);
+    if (contact) contact.classList.toggle('has', cfFilled('#cfA') || bday);
     if (spouse) spouse.classList.toggle('has', cfFilled('#cfSF') || cfFilled('#cfSL') || cfFilled('#cfSP') || cfFilled('#cfSE'));
     if (lead) lead.classList.toggle('has', (status && status !== 'New Lead') || cfFilled('#cfSo') || cfFilled('#cfTg') || sel.g.length > 0);
     if (camp) {
@@ -3568,6 +3595,11 @@ function clientForm(c, d, linked, curLender) {
       });
   }
   qs('#cf', m).onsubmit = function (e) { e.preventDefault(); save(false); };
+  m.addEventListener('focusin', function (e) {
+    var t = e.target; if (!t || !t.closest || !t.closest('.cfscroll')) return;
+    setTimeout(function () { if (document.activeElement === t) revealEl(t); }, 280);
+  });
+  fitClientFormModal(m);
   markCfSecs();
 }
 

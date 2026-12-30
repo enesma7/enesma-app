@@ -113,7 +113,7 @@ a.tile{display:flex;flex-direction:column;padding:20px 22px;text-decoration:none
 .cfsec.has>summary:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none}
 .cfsec .fgrid{padding:0 16px 16px}
 .cfsec-req .fgrid{padding:0 16px 16px}
-.modal .box:has(#cf){display:flex;flex-direction:column;max-height:90vh;overflow:hidden}
+.modal .box:has(#cf){display:flex;flex-direction:column;max-height:90vh;max-height:90dvh;overflow:hidden}
 .modal .box:has(#cf) #ce{flex:none}
 .modal .box:has(#cf) #cf{display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
 .cfscroll{flex:1;min-height:0;overflow:auto;padding-bottom:4px}
@@ -268,7 +268,8 @@ h1.taddr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100
   .split{grid-template-columns:1fr}.split iframe{height:40vh}
   .pbar{padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
   .modal{padding:0}.modal .box{border-radius:0;min-height:100vh;padding:20px max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-  .modal .box:has(#cf){height:100vh;max-height:100vh;min-height:100vh}
+  .modal:has(#cf){height:100vh;height:100dvh;bottom:auto;overflow:hidden}
+  .modal .box:has(#cf){height:100%;max-height:100%;min-height:0}
   .modal .close{width:44px;height:44px;right:6px;top:6px}
   .rng{grid-template-columns:1fr 1fr;}.rng>*:nth-child(3){grid-column:1/-1}
   .login .box{padding:28px 20px}
