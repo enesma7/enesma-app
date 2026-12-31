@@ -16,7 +16,7 @@ assert.ok(uiSrc.indexOf('No split is saved') < 0);
 assert.ok(uiSrc.indexOf('Standard per-transaction admin fee') < 0);
 assert.ok(uiSrc.indexOf('M.adminFeeNote(l.note)') >= 0, 'admin fee mail-to uses the office-address note');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
-assert.ok(html.indexOf('cda-math.js?v=15') >= 0);
+assert.ok(html.indexOf('cda-math.js?v=16') >= 0);
 assert.strictEqual(M.enesmaPayable([
   { kind: 'brokerage', amount: 250, name: 'ENESMA Realty' },
   { kind: 'primary', amount: 4750, name: 'Lilia Amador', agentId: 'U2' },
@@ -28,7 +28,7 @@ assert.strictEqual(M.enesmaPayable([
   { kind: 'other', amount: 40, name: 'ENESMA Realty' },
   { kind: 'tc_fee', amount: 300, name: 'TC Desk' }
 ]), 640);
-assert.ok(html.indexOf('cda-ui.js?v=26') >= 0);
+assert.ok(html.indexOf('cda-ui.js?v=27') >= 0);
 assert.ok(html.indexOf('mock.js') < 0, 'demo data is lazy-loaded, not in index.html');
 assert.ok(fs.readFileSync(__dirname + '/app.js', 'utf8').indexOf("'mock.js?v=62'") >= 0, 'app.js loads mock.js v54 in demo mode');
 assert.ok(html.indexOf('app.js?v=114') >= 0);
@@ -669,7 +669,20 @@ call({ action: 'login', email: 'admin@demo.test', password: 'demo' }).then(funct
           }).then(function (blocked) {
             assert.strictEqual(blocked.ok, false);
             assert.strictEqual(blocked.code, 'SPLIT_MISSING');
-            console.log('cda-math and demo API checks passed');
+            
+/* Multi-line mailing addresses normalize cleanly for the CDA PDF. */
+assert.strictEqual(M.mailToText('181 W. Columbine Ave\nRialto, CA 92377'), '181 W. Columbine Ave, Rialto, CA 92377');
+assert.strictEqual(M.mailToText('181 W. Columbine Ave,\nApt 4B\nRialto, CA 92377'), '181 W. Columbine Ave, Apt 4B, Rialto, CA 92377');
+var mlPdf = M.pdfFields({ totalGross: 5000, agentName: 'Lilia Amador' }, [
+  { kind: 'brokerage', amount: 250, name: 'ENESMA Realty', note: '8311 Haven Ave #150\nRancho Cucamonga, CA 91730' },
+  { kind: 'primary', amount: 4550, name: 'Lilia Amador', note: '181 W. Columbine Ave\nRialto, CA 92377' },
+  { kind: 'admin_fee', amount: 200, name: 'ENESMA Realty', note: '' }
+]);
+assert.strictEqual(mlPdf.payee1_mail_to, '8311 Haven Ave #150, Rancho Cucamonga, CA 91730');
+assert.strictEqual(mlPdf.agent_mail_to, '181 W. Columbine Ave, Rialto, CA 92377');
+assert.strictEqual(mlPdf.admin_fee_mail_to, M.OFFICE_MAIL);
+assert.strictEqual(M.LABELS.admin_fee, 'Compliance Fee');
+console.log('cda-math and demo API checks passed');
           });
         });
       });

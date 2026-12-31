@@ -174,8 +174,13 @@
   }
   /* Suggest sometimes stores the fee explanation in admin_fee.note. That text is not a mailing
      address. Mail to is the ENESMA Realty office unless a real address is already stored. */
+  function mailToText(v) {
+    return String(v == null ? '' : v).split(/\r?\n/).map(function (s) {
+      return s.replace(/\s+/g, ' ').replace(/,\s*$/, '').trim();
+    }).filter(Boolean).join(', ');
+  }
   function adminFeeNote(note) {
-    var n = String(note || '').replace(/\s+/g, ' ').trim();
+    var n = mailToText(note);
     if (!n || /admin fee|compliance fee|per-transaction|per transaction|deducted from/i.test(n)) return OFFICE_MAIL;
     return n;
   }
@@ -411,22 +416,22 @@
       agent_represents: sideLabel(header.side, header.type),
       payee1_payee: bro.name || BROKER_NAME,
       payee1_amount: pdfAmount(bro.amount),
-      payee1_mail_to: bro.note || '',
+      payee1_mail_to: mailToText(bro.note),
       agent_payee: ag.name || header.agentName || '',
       agent_amount: pdfAmount(ag.amount),
-      agent_mail_to: ag.note || '',
+      agent_mail_to: mailToText(ag.note),
       tc_fee_payee: tc.name || '',
       tc_fee_amount: pdfAmount(tc.amount),
-      tc_fee_mail_to: tc.note || '',
+      tc_fee_mail_to: mailToText(tc.note),
       admin_fee_payee: ad.name || BROKER_NAME,
       admin_fee_amount: pdfAmount(ad.amount || ADMIN_FEE),
       admin_fee_mail_to: adminFeeNote(ad.note),
       referral_payee: joinBits(ref.map(function (l) { return l.name || LABELS[l.kind]; })),
       referral_amount: pdfAmount(refAmt),
-      referral_mail_to: joinBits(ref.map(function (l) { return l.note; })),
+      referral_mail_to: joinBits(ref.map(function (l) { return mailToText(l.note); })),
       other_payee: otherName,
       other_amount: pdfAmount(extraAmt),
-      other_mail_to: joinBits(extra.map(function (l) { return l.note; })),
+      other_mail_to: joinBits(extra.map(function (l) { return mailToText(l.note); })),
       total_gross_commission: header.totalGross ? usd(header.totalGross) : '',
       total_disbursed: disbursed ? usd(disbursed) : ''
     };
@@ -453,7 +458,7 @@
     ADMIN_FEE: ADMIN_FEE, BROKER_NAME: BROKER_NAME, OFFICE_MAIL: OFFICE_MAIL,
     KINDS: KINDS, EBOOKS_KINDS: EBOOKS, LABELS: LABELS, AGENT_KINDS: AGENT_KINDS, DEDUCT_FROM_PRIMARY: DEDUCT_FROM_PRIMARY,
     round2: round2, num: num, usd: usd, blank: blank, isCdaItem: isCdaItem, cloneLine: cloneLine,
-    ensureAdmin: ensureAdmin, sumLines: sumLines, settlement: settlement, rebalanceAmounts: rebalanceAmounts, grossOf: grossOf, enesmaPayable: enesmaPayable, splitOf: splitOf, splitAgentForEdit: splitAgentForEdit, overridesOf: overridesOf, agentAddress: agentAddress, adminFeeNote: adminFeeNote,
+    ensureAdmin: ensureAdmin, sumLines: sumLines, settlement: settlement, rebalanceAmounts: rebalanceAmounts, grossOf: grossOf, enesmaPayable: enesmaPayable, splitOf: splitOf, splitAgentForEdit: splitAgentForEdit, overridesOf: overridesOf, agentAddress: agentAddress, mailToText: mailToText, adminFeeNote: adminFeeNote,
     applySplitLines: applySplitLines, fallbackSuggest: fallbackSuggest, ensureSkeleton: ensureSkeleton, linesForEdit: linesForEdit, booksLines: booksLines,
     sideLabel: sideLabel, headerFromTxn: headerFromTxn, pdfFields: pdfFields, cdaSignHeading: cdaSignHeading, signRects: signRects
   };
