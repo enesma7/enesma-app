@@ -2,7 +2,7 @@ import * as pdfjsLib from "./pdfjs/pdf.min.mjs";
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFScriptingManager } = await import("./pdfjs/web/pdf_viewer.mjs");
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("./pdfjs/pdf.worker.min.mjs", import.meta.url).href;
-const FORMS = { cda: ["cda.pdf", "Commission_Disbursement_Authorization"], invoice: ["invoice.pdf?v=2", "General_Invoice"] };
+const FORMS = { cda: ["cda.pdf?v=2", "Commission_Disbursement_Authorization"], invoice: ["invoice.pdf?v=2", "General_Invoice"] };
 const key = document.body.dataset.form || new URLSearchParams(location.search).get("f") || "cda";
 const [file, outName] = FORMS[key] || FORMS.cda;
 const container = document.getElementById("viewerContainer");

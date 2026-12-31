@@ -41,5 +41,5 @@ test("invoice viewer sends the filled PDF into the existing E-Sign envelope", ()
 test("CDA keeps its own Share button", () => {
   assert.match(cda, /id="share">Share</);
   assert.equal(cda.includes('id="esign"'), false);
-  assert.match(viewer, /cda: \["cda\.pdf"/);
+  assert.match(viewer, /cda: \["cda\.pdf(\?v=\d+)?"/);
 });

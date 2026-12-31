@@ -73,7 +73,7 @@
     return '<div class="cda-line" data-i="' + i + '" data-kind="' + h(kind) + '"><div class="cda-k"><b>' + h(label) + '</b>' + (books ? '<small>E-Books</small>' : '<small>CDA only</small>') + (kind !== 'brokerage' && kind !== 'primary' && kind !== 'admin_fee' && kind !== 'tc_fee' && !locked ? '<button type="button" class="link cda-rm">Remove</button>' : '') + '</div>' +
       nameCell +
       '<input data-f="amount" inputmode="decimal" value="' + h(shown) + '" placeholder="$0.00" aria-label="' + h(label) + ' amount"' + (amtLock ? ' readonly' : '') + '>' +
-      '<input data-f="note" value="' + h(noteVal) + '" maxlength="250" placeholder="Mail to" aria-label="' + h(label) + ' mail to"' + (locked ? ' readonly' : '') + '></div>';
+      '<input data-f="note" value="' + h(noteVal) + '" maxlength="250" placeholder="Mail To" aria-label="' + h(label) + ' Mail To"' + (locked ? ' readonly' : '') + '></div>';
   }
 
   function readLines(root) {
@@ -128,7 +128,7 @@
   function cdaFormBytes(A) {
     var f = (A.S.pingData && A.S.pingData.features) || [];
     var fromStatic = function () {
-      return fetch('../forms/cda.pdf', { cache: 'no-store' }).then(function (r) {
+      return fetch('../forms/cda.pdf?v=2', { cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('Could not open the CDA form.');
         return r.arrayBuffer();
       });
