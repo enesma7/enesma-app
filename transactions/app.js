@@ -207,7 +207,8 @@ function setCookie(n, v, maxAge) {
 function clearCookie(n) {
   document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
 }
-var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+var SESSION_TOKEN_TTL = 30 * 24 * 60 * 60;
+var DEVICE_TOKEN_TTL = 90 * 24 * 60 * 60;
 function getDeviceToken() {
   var tok = getCookie('enesma_dt') || '';
   if (tok) return tok;
@@ -230,8 +231,14 @@ function storeToken(tok) {
   S.token = tok;
   sessionStorage.removeItem('tc_t');
   try { localStorage.removeItem('tc_t'); } catch (e) { /* clean up tokens saved by older versions */ }
-  if (tok) { sessionStorage.setItem('tc_t', tok); setCookie('enesma_sso', tok, 24 * 60 * 60); }
-  else clearCookie('enesma_sso');
+  if (tok) {
+    sessionStorage.setItem('tc_t', tok);
+    try { localStorage.setItem('enesma_sso', tok); } catch (e) { }
+    setCookie('enesma_sso', tok, SESSION_TOKEN_TTL);
+  } else {
+    try { localStorage.removeItem('enesma_sso'); } catch (e) { }
+    clearCookie('enesma_sso');
+  }
 }
 function finishLogin(d) {
   if (!d || !d.token) throw new Error('Sign-in did not complete. Please try again.');
@@ -4241,8 +4248,8 @@ function render() {
 }
 window.addEventListener('hashchange', function () { if (S.user && !S.user.mustChange) route(); });
 if (DEMO) sessionStorage.setItem('tc_demo', '1');
-S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || '';
-if (S.token) try { sessionStorage.setItem('tc_t', S.token); } catch (e) { }
+S.token = sessionStorage.getItem('tc_t') || getCookie('enesma_sso') || (function () { try { return localStorage.getItem('enesma_sso') || ''; } catch (e) { return ''; } })() || '';
+if (S.token) storeToken(S.token);
 try { localStorage.removeItem('tc_t'); } catch (e) { }
 refreshDeviceToken();
 window.TCApp = { api: api, modal: modal, h: h, qs: qs, qsa: qsa, toast: toast, uName: uName, bytesToB64: bytesToB64, loadPdfLib: loadPdfLib, isAdmin: isAdmin, refresh: refresh, ebAfter: ebAfter, S: S, page: page, loading: loading, failView: failView, confirmModal: confirmModal, cName: cName, fmtTs: fmtTs, canCrm: canCrm, feedModal: feedModal, crmScope: crmScope, crmWsBar: crmWsBar, wireCrmWs: wireCrmWs, get DEMO() { return DEMO; } };

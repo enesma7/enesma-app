@@ -9,7 +9,7 @@ var app = fs.readFileSync(__dirname + '/app.js', 'utf8');
 var css = fs.readFileSync(__dirname + '/app.css', 'utf8');
 var html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 
-assert.ok(html.indexOf('app.js?v=114') >= 0);
+assert.ok(html.indexOf('app.js?v=115') >= 0);
 assert.ok(app.indexOf('function mebClosedCount') >= 0);
 assert.ok(app.indexOf('var closed = mebClosedCount(com);') >= 0);
 assert.ok(app.indexOf('<small>Closed Files</small><b>\' + closed + \'</b>') >= 0);

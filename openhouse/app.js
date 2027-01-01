@@ -56,7 +56,8 @@
   function clearCookie(n) {
     document.cookie = n + '=; Path=/; Max-Age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '') + cookieDomain();
   }
-  var DEVICE_TOKEN_TTL = 30 * 24 * 60 * 60;
+  var SESSION_TOKEN_TTL = 30 * 24 * 60 * 60;
+  var DEVICE_TOKEN_TTL = 90 * 24 * 60 * 60;
   function getDeviceToken() {
     var tok = getCookie('enesma_dt') || '';
     if (tok) return tok;
@@ -80,8 +81,12 @@
     try { sessionStorage.removeItem('oh_t'); } catch (e) { /* ignore */ }
     if (tok) {
       try { sessionStorage.setItem('oh_t', tok); } catch (e2) { /* ignore */ }
-      setCookie('enesma_sso', tok, 24 * 60 * 60);
-    } else clearCookie('enesma_sso');
+      try { localStorage.setItem('enesma_sso', tok); } catch (e3) { /* ignore */ }
+      setCookie('enesma_sso', tok, SESSION_TOKEN_TTL);
+    } else {
+      try { localStorage.removeItem('enesma_sso'); } catch (e3) { /* ignore */ }
+      clearCookie('enesma_sso');
+    }
   }
   function signOutLocal() {
     storeToken('');
@@ -611,6 +616,7 @@
   var bootTok = '';
   try { bootTok = sessionStorage.getItem('oh_t') || ''; } catch (e2) { bootTok = ''; }
   if (!bootTok) bootTok = getCookie('enesma_sso') || '';
+  if (!bootTok) try { bootTok = localStorage.getItem('enesma_sso') || ''; } catch (e3) { bootTok = ''; }
   if (bootTok) storeToken(bootTok);
   refreshDeviceToken();
   render();
