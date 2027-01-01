@@ -125,7 +125,7 @@ FILES.forEach(function (file) {
   api.saveDeviceToken('trust-iphone-1');
   assert.strictEqual(saved.store.enesma_dt, 'trust-iphone-1', file + ' saveDeviceToken writes localStorage');
   assert.strictEqual(api.getCookie('enesma_dt'), 'trust-iphone-1', file + ' saveDeviceToken writes the cookie');
-  assert.ok(saved.writes.some(function (w) { return /enesma_dt=trust-iphone-1/.test(w) && /Max-Age=2592000/.test(w); }), file + ' cookie TTL is 30 days');
+  assert.ok(saved.writes.some(function (w) { return /enesma_dt=trust-iphone-1/.test(w) && /Max-Age=7776000/.test(w); }), file + ' cookie TTL is 90 days');
 
   const missingCookie = makeEnv({ store: { enesma_dt: 'trust-iphone-2' } });
   const fallback = loadHelpers(file, missingCookie);
@@ -146,4 +146,10 @@ FILES.forEach(function (file) {
   assert.strictEqual(safe.getCookie('enesma_dt'), 'trust-cookie', file + ' still writes the cookie when localStorage throws');
 });
 
+FILES.forEach(function (file) {
+  const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  assert.ok(src.indexOf('SESSION_TOKEN_TTL = 30 * 24 * 60 * 60') >= 0, file + ' should define 30-day SESSION_TOKEN_TTL');
+  assert.ok(src.indexOf("localStorage.getItem('enesma_sso')") >= 0, file + ' should fall back to localStorage enesma_sso');
+  assert.ok(src.indexOf("localStorage.setItem('enesma_sso'") >= 0, file + ' should back up enesma_sso in localStorage');
+});
 console.log('transactions/device-token.test.js: all checks passed');
