@@ -140,7 +140,7 @@ window.HubCalcs.net = function (host) {
   (function(){
 const G=[["Sale & Commissions",[["price","Sale price","d",800000],["listPct","Listing agent comm.","p",3],["sellPct","Selling agent comm.","p",2],["prorate","County tax proration","d",""]]],
 ["Title Charges",[["owners","Owner's title policy","d",0],["subEsc","Sub-escrow fee","d",68],["tWire","Title wire fee","d",30],["tMess","Title messenger fee","d",55],["tRec","Recording service fee","d",30],["xfer","County transfer tax","d",682],["half","1st half taxes","d",0]]],
-["Escrow & Recording",[["escrow","Escrow fee","d",0],["docs","Doc prep / demand fee","d",250],["eWire","Wire fee","d",100],["eMess","Overnight / messenger","d",75],["notary","Notary (grant deed)","d",150],["email","Email doc fee","d",100],["f593","593 processing fee","d",0],["lien","Release of lien","d",50]]],
+["Escrow & Recording",[["escrow","Escrow fee","d",0],["docs","Doc prep / demand fee","d",250],["eWire","Wire fee","d",100],["eMess","Overnight / messenger","d",75],["notary","Notary (grant deed)","d",150],["email","Email doc fee","d",100],["f593","593 Processing Fee","d",0],["lien","Release of lien","d",50]]],
 ["Payoffs & Disbursements",[["pay1","1st loan payoff","d",230000],["pay2","2nd loan payoff","d",0],["nhd","Natural hazard report","d",99],["warr","Home warranty","d",0],["tc","Transaction coordinator","d",400],["comp","Compliance fee","d",250],["risk","Risk management","d",99],["termite","Termite report","d",0],["ftb","FTB withholding","d",0]]]];
 const V={};G.forEach(g=>g[1].forEach(f=>V[f[0]]=f[3]));
 const n=v=>{v=parseFloat(v);return isFinite(v)?v:0},$=v=>(v<-.5?"−$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US");
@@ -148,15 +148,20 @@ let mobile=false;
 const AUTO={escrow:p=>350+3.5*p/1000,owners:p=>250+2.5*p/1000},HINT={escrow:"auto: $350 + $3.50/1k",owners:"auto: $250 + $2.50/1k"},man={};
 const r2=v=>Math.round(v*100)/100;Object.keys(AUTO).forEach(k=>V[k]=r2(AUTO[k](n(V.price))));
 const field=(k,l,t)=>`<label><span class="t">${l}${HINT[k]?`<small class="hint" data-h="${k}" style="display:block;font-size:11px;opacity:.6;font-weight:400">${HINT[k]}</small>`:""}</span><span class="box ${t}">${t==="d"?'<i class="pre">$</i>':'<i class="suf">%</i>'}<input type="number" step="any" min="0" inputmode="decimal" value="${V[k]}" placeholder="0" data-k="${k}" aria-label="${l}"></span></label>`;
-document.getElementById("cards").innerHTML=`<div class="card"><label class="tog" style="flex-direction:row"><span>Mobile home<small>Adds $300 593 processing fee, removes title insurance</small></span><span class="sw"><input type="checkbox" id="mh" aria-label="Mobile home"><b></b></span></label></div>`+
+document.getElementById("cards").innerHTML=`<div class="card mh-card"><div class="mh-q"><span class="mh-t" id="mhLabel">Mobile Home?</span><div class="seg mh-seg" id="mh" role="group" aria-labelledby="mhLabel"><button type="button" data-mh="0" class="on" aria-pressed="true">No</button><button type="button" data-mh="1" aria-pressed="false">Yes</button></div></div></div>`+
  G.map((g,i)=>`<div class="card"><h2>${g[0]}<span id="t${i}"></span></h2><div class="f">${g[1].map(f=>field(...f)).join("")}</div></div>`).join("");
 const inp=k=>document.querySelector(`[data-k=${k}]`);
 document.querySelectorAll("input[data-k]").forEach(e=>e.addEventListener("input",()=>{const k=e.dataset.k;V[k]=e.value;
  if(AUTO[k]){man[k]=e.value!=="";if(!man[k])V[k]=r2(AUTO[k](n(V.price)));hint(k)}
  if(k==="price")Object.keys(AUTO).forEach(a=>{if(!man[a]){V[a]=r2(AUTO[a](n(V.price)));if(!(a==="owners"&&mobile))inp(a).value=V[a]}});upd()}));
 Object.keys(AUTO).forEach(k=>inp(k).addEventListener("blur",e=>{if(e.target.value===""&&!e.target.disabled){e.target.value=V[k]}}));
-document.getElementById("mh").addEventListener("change",()=>{mobile=document.getElementById("mh").checked;inp("owners").disabled=mobile;inp("f593").disabled=mobile;
- inp("owners").value=mobile?0:V.owners;inp("f593").value=mobile?300:V.f593;upd()});
+const f593Label=inp("f593").closest("label");
+ function setMobile(on){mobile=on;document.querySelectorAll("#mh button").forEach(b=>{const sel=(b.dataset.mh==="1")===on;b.classList.toggle("on",sel);b.setAttribute("aria-pressed",sel?"true":"false")});
+  f593Label.hidden=!on;inp("owners").disabled=on;inp("f593").disabled=on;
+  inp("owners").value=on?0:V.owners;inp("f593").value=on?300:V.f593;upd()}
+ document.getElementById("mh").addEventListener("click",e=>{const b=e.target.closest("button[data-mh]");if(b)setMobile(b.dataset.mh==="1")});
+ setMobile(false);
+ if(!document.getElementById("mh-style")){const st=document.createElement("style");st.id="mh-style";st.textContent=".calc-root .mh-card{padding:12px 14px}.calc-root .mh-q{display:flex;align-items:center;justify-content:space-between;gap:12px}.calc-root .mh-t{font-size:13px;font-weight:600;color:var(--wht)}.calc-root .mh-seg{flex:none;width:168px}.calc-root .mh-seg button{min-height:34px;padding:6px 0}.calc-root .mh-seg button:focus-visible{outline:2px solid var(--wht);outline-offset:2px}.calc-root label[hidden]{display:none!important}@media(max-width:400px){.calc-root .mh-seg{width:140px}}";document.head.appendChild(st)}
 function hint(k){const h=document.querySelector(`[data-h=${k}]`);if(h)h.textContent=man[k]?"manual override (clear for auto)":HINT[k]}
 function calc(){const g=k=>n(V[k]),r={};
  const owners=mobile?0:g("owners"),f593=mobile?300:g("f593");r.price=g("price");
@@ -167,7 +172,7 @@ function calc(){const g=k=>n(V[k]),r={};
  r.costs=r.pror+r.comm+r.title+r.rec+r.esc+r.disb;r.net=r.price-r.costs-r.pay;return r}
 function upd(){const r=calc();document.getElementById("t0").innerHTML=`Comm. <b>${$(r.comm)}</b>`;document.getElementById("t1").innerHTML=`Total <b>${$(r.title)}</b>`;document.getElementById("t2").innerHTML=`Total <b>${$(r.esc+r.rec)}</b>`;document.getElementById("t3").innerHTML=`Total <b>${$(r.pay+r.disb)}</b>`;
  const seg=[["Payoffs",r.pay,"#FBFBFB"],["Commissions",r.comm,"linear-gradient(135deg,rgba(234,213,158,.75),rgba(213,190,135,.75))"],["Title, escrow & fees",r.costs-r.comm,"linear-gradient(135deg,rgba(234,213,158,.4),rgba(213,190,135,.4))"],["Net to seller",Math.max(0,r.net),"var(--gold)"]],tot=Math.max(1,seg.reduce((a,s)=>a+Math.max(0,s[1]),0));
- document.getElementById("res").innerHTML=`<div class="top"><div class="k">Approximate Net Proceeds</div><div class="big ${r.net<0?"neg":""}" id="out">${$(r.net)}</div><div class="note">${mobile?"Mobile home: 593 fee added, no title insurance":"On a "+$(r.price)+" sale"}</div></div>
+ document.getElementById("res").innerHTML=`<div class="top"><div class="k">Approximate Net Proceeds</div><div class="big ${r.net<0?"neg":""}" id="out">${$(r.net)}</div><div class="note">${"On a "+$(r.price)+" sale"}</div></div>
  <div class="kpis"><div class="kpi"><div class="k">Total Selling Costs</div><div class="v">${$(r.costs)}</div><div class="s">${r.price?(r.costs/r.price*100).toFixed(1):0}% of sale price</div></div><div class="kpi"><div class="k">Loan Payoffs</div><div class="v">${$(r.pay)}</div><div class="s">1st + 2nd</div></div></div>
  <div class="stack">${seg.map(s=>`<div style="width:${Math.max(0,s[1])/tot*100}%;background:${s[2]}"></div>`).join("")}</div>
  <div class="legend">${seg.map(s=>`<span><i style="background:${s[2]}"></i>${s[0]}</span>`).join("")}</div>
@@ -190,6 +195,7 @@ const own=e=>e?[...e.childNodes].filter(x=>x.nodeType===3).map(x=>x.textContent)
 function gather(){const sec=[];
  document.querySelectorAll("#cards .card").forEach(c=>{const items=[];const h=c.querySelector("h2");
   c.querySelectorAll("label").forEach(l=>{
+   if(l.hidden)return;
    if(l.classList.contains("tog")){const cb=l.querySelector("input[type=checkbox]");items.push([own(l.querySelector("span"))||T(l),cb&&cb.checked?"Yes":"No"]);return}
    const name=own(l.querySelector(".t"))||T(l.querySelector(".t"));const inp=l.querySelector("input"),seg=l.querySelector(".seg"),sel=l.querySelector("select");let v="";
    if(seg)v=T(seg.querySelector(".on"));else if(sel)v=sel.options[sel.selectedIndex].text;
@@ -197,7 +203,7 @@ function gather(){const sec=[];
     if(raw===""||!isFinite(num))v=pre?pre+"0":"0"+(suf==="%"?"%":suf?" "+suf:"");
     else v=pre?pre+num.toLocaleString("en-US",{maximumFractionDigits:2}):num.toLocaleString("en-US",{maximumFractionDigits:3})+(suf==="%"?"%":suf?" "+suf:"");}
    if(name)items.push([name,v]);});
-  sec.push([h?own(h):"Options",items]);});
+  if(items.length)sec.push([h?own(h):"Options",items]);});
  const res=document.getElementById("res");
  return{sec,title:T(document.querySelector("h1")),key:T(document.getElementById("res").querySelector(".top .k")),val:T(document.getElementById("out")),neg:document.getElementById("out").classList.contains("neg"),note:T(document.getElementById("res").querySelector(".top .note")),
   kpis:[...res.querySelectorAll(".kpi")].map(k=>[T(k.querySelector(".k")),T(k.querySelector(".v")),T(k.querySelector(".s"))]),
